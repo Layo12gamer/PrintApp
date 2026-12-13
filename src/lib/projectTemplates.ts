@@ -36,6 +36,42 @@ export const STARTER_PROJECT_TEMPLATES: StarterProjectTemplate[] = [
     badge: 'A4 · Libre',
   },
   {
+    id: 'invitation-double',
+    name: 'Invitación de Doble Cara',
+    category: 'marketing',
+    description: 'Diseño profesional con Frente y Reverso editables y marcas de orientación.',
+    paperPreset: 'A4',
+    orientation: 'horizontal',
+    badge: '2 caras · Evento',
+  },
+  {
+    id: 'branding-kit',
+    name: 'Kit de Identidad Visual',
+    category: 'marketing',
+    description: 'Paquete corporativo: Logotipo, Tarjeta de presentación y Hoja membretada.',
+    paperPreset: 'A4',
+    orientation: 'vertical',
+    badge: 'Kit 3 piezas',
+  },
+  {
+    id: 'certificate',
+    name: 'Diploma / Certificado',
+    category: 'educativo',
+    description: 'Reconocimiento formal con marco ornamental y tipografía clásica.',
+    paperPreset: 'A4',
+    orientation: 'horizontal',
+    badge: 'Diploma',
+  },
+  {
+    id: 'business-card',
+    name: 'Tarjetas de Presentación',
+    category: 'marketing',
+    description: '8 tarjetas profesionales con líneas de corte en formato A4.',
+    paperPreset: 'A4',
+    orientation: 'vertical',
+    badge: '8 tarjetas',
+  },
+  {
     id: 'grid-6x1',
     name: 'Cuadrícula 6×1',
     category: 'marketing',
@@ -442,4 +478,108 @@ export function buildPageFromStarterTemplate(
 
   basePage.elements = elements;
   return basePage;
+}
+
+export function buildProjectPagesFromStarterTemplate(
+  templateId: string,
+  options: {
+    preset: PaperPresetId;
+    orientation: PaperOrientation;
+    marginMm: number;
+    spacingMm: number;
+    customWidthMm?: number;
+    customHeightMm?: number;
+  }
+): PageDocument[] {
+  if (templateId === 'invitation-double') {
+    const page1 = buildPageFromStarterTemplate('invitation', options);
+    page1.title = 'Frente (Invitación)';
+    const page2 = buildPageFromStarterTemplate('blank', options);
+    page2.title = 'Reverso (Invitación)';
+    page2.elements = [
+      makeText({
+        name: 'Texto Reverso',
+        centerXMm: page2.widthMm / 2,
+        centerYMm: page2.heightMm / 2,
+        widthMm: page2.widthMm - 50,
+        heightMm: 70,
+        verticalAlign: 'middle',
+        html: '<p style="text-align:center"><span style="color:#6D28D9;font-size:16pt;font-weight:700">INFORMACIÓN ADICIONAL</span></p><p style="text-align:center"><span style="color:#475569;font-size:11pt">Confirma asistencia antes del 15 de Octubre.<br/>Código de vestimenta: Formal / Etiqueta</span></p>',
+      }),
+    ];
+    return [page1, page2];
+  }
+
+  if (templateId === 'branding-kit') {
+    const p1 = buildPageFromStarterTemplate('blank', options);
+    p1.title = 'Logotipo y Símbolo';
+    p1.elements = [
+      makeShape({
+        name: 'Símbolo Logo',
+        shapeType: 'circle',
+        centerXMm: p1.widthMm / 2,
+        centerYMm: p1.heightMm / 2 - 20,
+        widthMm: 50,
+        heightMm: 50,
+        fill: {
+          type: 'linear',
+          color: '#6D28D9',
+          secondaryColor: '#8B5CF6',
+          angle: 135,
+        },
+        stroke: { enabled: false, color: '', widthMm: 0, style: 'solid' },
+      }),
+      makeText({
+        name: 'Nombre de Marca',
+        centerXMm: p1.widthMm / 2,
+        centerYMm: p1.heightMm / 2 + 25,
+        widthMm: 140,
+        heightMm: 20,
+        verticalAlign: 'middle',
+        html: '<p style="text-align:center"><span style="color:#1E1B4B;font-size:24pt;font-weight:700;letter-spacing:3px">layCO BRAND</span></p>',
+      }),
+    ];
+
+    const p2 = buildPageFromStarterTemplate('label-tag', options);
+    p2.title = 'Tarjetas de Presentación (Kit)';
+    const p3 = buildPageFromStarterTemplate('todo-list', options);
+    p3.title = 'Hoja Membretada (Kit)';
+    return [p1, p2, p3];
+  }
+
+  if (templateId === 'certificate') {
+    const p = buildPageFromStarterTemplate('blank', options);
+    p.title = 'Diploma de Reconocimiento';
+    p.elements = [
+      makeShape({
+        name: 'Marco Diploma',
+        shapeType: 'rounded-rect',
+        centerXMm: p.widthMm / 2,
+        centerYMm: p.heightMm / 2,
+        widthMm: p.widthMm - 20,
+        heightMm: p.heightMm - 20,
+        cornerRadiusMm: 4,
+        fill: { type: 'solid', color: '#FAF5FF' },
+        stroke: { enabled: true, color: '#8B5CF6', widthMm: 1.2, style: 'solid' },
+      }),
+      makeText({
+        name: 'Texto Diploma',
+        centerXMm: p.widthMm / 2,
+        centerYMm: p.heightMm / 2,
+        widthMm: p.widthMm - 50,
+        heightMm: 100,
+        verticalAlign: 'middle',
+        html: '<p style="text-align:center"><span style="color:#6D28D9;font-size:14pt;font-weight:600">CERTIFICADO DE RECONOCIMIENTO</span></p><p style="text-align:center"><span style="color:#1E1B4B;font-size:26pt;font-weight:700">Otorgado a [Nombre]</span></p><p style="text-align:center"><span style="color:#475569;font-size:11pt">Por su destacada trayectoria y excelencia profesional</span></p>',
+      }),
+    ];
+    return [p];
+  }
+
+  if (templateId === 'business-card') {
+    const p = buildPageFromStarterTemplate('grid-6x1', options);
+    p.title = 'Tarjetas de Presentación (8x)';
+    return [p];
+  }
+
+  return [buildPageFromStarterTemplate(templateId, options)];
 }
