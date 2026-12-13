@@ -1,0 +1,144 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-display: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-sans: "DM Sans", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+:root {
+  --layco-accent: #6D28D9;
+  --layco-accent-2: #7C3AED;
+  --layco-accent-bg: linear-gradient(135deg, #6D28D9, #7C3AED);
+  --layco-surface-tint: #F7F7FC;
+  --layco-lavender-soft: #F5F3FF;
+  --layco-lavender-border: #EDE9FE;
+}
+
+@layer base {
+  html, body, #root {
+    height: 100%;
+    font-family: var(--font-sans);
+  }
+
+  h1, h2, h3, h4 {
+    font-family: var(--font-display);
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.layco-accent-btn {
+  background: var(--layco-accent-bg);
+  color: #ffffff;
+  box-shadow: 0 2px 8px -2px rgba(109, 40, 217, 0.32);
+}
+
+.layco-accent-btn:hover {
+  filter: brightness(1.07);
+}
+
+.layco-accent-text {
+  color: var(--layco-accent);
+}
+
+.layco-accent-border {
+  border-color: var(--layco-accent);
+}
+
+.layco-pill-active {
+  background-color: #F3E8FF;
+  color: #6D28D9;
+}
+
+.dark .layco-pill-active {
+  background-color: rgba(109, 40, 217, 0.25);
+  color: #C4B5FD;
+}
+
+/* Crisp custom range sliders matching studio purple */
+input[type="range"] {
+  accent-color: #6D28D9;
+}
+
+/* Custom crisp scrollbars */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #D8D4EC;
+  border-radius: 999px;
+}
+
+.dark ::-webkit-scrollbar-thumb {
+  background: #334155;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #A78BFA;
+}
+
+/* Checkerboard helper for opacity preview */
+.layco-checkerboard {
+  background-color: #ffffff;
+  background-image:
+    linear-gradient(45deg, #e2e8f0 25%, transparent 25%),
+    linear-gradient(-45deg, #e2e8f0 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #e2e8f0 75%),
+    linear-gradient(-45deg, transparent 75%, #e2e8f0 75%);
+  background-size: 10px 10px;
+  background-position: 0 0, 0 5px, 5px -5px, -5px 0;
+}
+
+/* WYSIWYG Document & Text Box Rich Text defaults */
+.layco-richtext-content p,
+.layco-richtext-content h1,
+.layco-richtext-content h2,
+.layco-richtext-content h3,
+.layco-richtext-content blockquote {
+  margin-top: 0;
+  margin-bottom: 4pt;
+}
+
+.layco-richtext-content ul,
+.layco-richtext-content ol {
+  margin: 2pt 0 4pt 0;
+  padding-left: 7mm;
+}
+
+.layco-richtext-content ul {
+  list-style-type: disc;
+}
+
+.layco-richtext-content ul ul {
+  list-style-type: circle;
+}
+
+.layco-richtext-content ul ul ul {
+  list-style-type: square;
+}
+
+.layco-richtext-content ol {
+  list-style-type: decimal;
+}
+
+.layco-richtext-content ol ol {
+  list-style-type: lower-alpha;
+}
+
+.layco-richtext-content ol ol ol {
+  list-style-type: lower-roman;
+}
+
+.layco-richtext-content li {
+  margin-bottom: 1.5pt;
+}

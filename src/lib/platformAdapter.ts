@@ -1,0 +1,165 @@
+/**
+ * Adaptador de plataforma para layCO Print App.
+ * Mantiene desacopladas las capacidades del navegador web (Windows 11)
+ * de una futura integración con Electron mediante preload IPC, sin requerir
+ * dependencias nativas en la versión web actual.
+ */
+
+export interface PlatformEnvironmentInfo {
+  runtime: 'web' | 'electron';
+  platformLabel: string;
+  supportsNativePrint: boolean;
+  supportsNativeFileSystem: boolean;
+}
+
+export interface SaveFileFilter {
+  name: string;
+  extensions: string[];
+}
+
+export interface LaycoDesktopBridge {
+  isElectron?: boolean;
+  saveFile?: (
+    bytes: Uint8Array,
+    defaultFileName: string,
+    filters?: SaveFileFilter[]
+  ) => Promise<boolean>;
+  printPdf?: (bytes: Uint8Array, jobTitle: string) => Promise<boolean>;
+  readClipboardImages?: () => Promise<
+    Array<{ name: string; mimeType: string; data: Uint8Array }>
+  >;
+}
+
+declare global {
+  interface Window {
+    laycoDesktop?: LaycoDesktopBridge;
+  }
+}
+
+function getDesktopBridge(): LaycoDesktopBridge | undefined {
+  if (typeof window === 'undefined') return undefined;
+  return window.laycoDesktop;
+}
+
+export function getPlatformEnvironmentInfo(): PlatformEnvironmentInfo {
+  const bridge = getDesktopBridge();
+  if (bridge?.isElectron) {
+    return {
+      runtime: 'electron',
+      platformLabel: 'Escritorio Windows 11',
+      supportsNativePrint: typeof bridge.printPdf === 'function',
+      supportsNativeFileSystem: typeof bridge.saveFile === 'function',
+    };
+  }
+  return {
+    runtime: 'web',
+    platformLabel: 'Aplicación web local (Windows 11)',
+    supportsNativePrint: false,
+    supportsNativeFileSystem: false,
+  };
+}
+
+export async function saveBlobToUserDevice(
+  blob: Blob,
+  filename: string,
+  filters?: SaveFileFilter[]
+): Promise<void> {
+  const bridge = getDesktopBridge();
+  if (bridge?.isElectron && typeof bridge.saveFile === 'function') {
+    const buffer = await blob.arrayBuffer();
+    const saved = await bridge.saveFile(
+      new Uint8Array(buffer),
+      filename,
+      filters
+    );
+    if (saved) return;
+  }
+
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+
+export async function triggerPlatformPdfPrint(options: {
+  iframeWindow?: Window | null;
+  pdfBytes?: Uint8Array | null;
+  jobTitle: string;
+}): Promise<{ usedNativeBridge: boolean }> {
+  const bridge = getDesktopBridge();
+  if (
+    bridge?.isElectron &&
+    typeof bridge.printPdf === 'function' &&
+    options.pdfBytes
+  ) {
+    const ok = await bridge.printPdf(options.pdfBytes, options.jobTitle);
+    if (ok) return { usedNativeBridge: true };
+  }
+
+  if (options.iframeWindow) {
+    options.iframeWindow.focus();
+    options.iframeWindow.print();
+  } else {
+    window.print();
+  }
+  return { usedNativeBridge: false };
+}
+
+export async function readPlatformClipboardImages(): Promise<
+  Array<{ blob: Blob; name: string; mimeType: string }>
+> {
+  const bridge = getDesktopBridge();
+  if (
+    bridge?.isElectron &&
+    typeof bridge.readClipboardImages === 'function'
+  ) {
+    const nativeImages = await bridge.readClipboardImages();
+    return nativeImages.map((img) => ({
+      blob: new Blob([img.data.slice()], { type: img.mimeType }),
+      name: img.name,
+      mimeType: img.mimeType,
+    }));
+  }
+
+  if (!navigator.clipboard || typeof navigator.clipboard.read !== 'function') {
+    throw new Error(
+      'Tu navegador no permite leer imágenes directamente del portapapeles. Puedes usar Ctrl+V si copiaste una imagen o importarla desde archivo.'
+    );
+  }
+
+  let items: ClipboardItems;
+  try {
+    items = await navigator.clipboard.read();
+  } catch {
+    throw new Error(
+      'El navegador denegó el permiso al portapapeles o no hay una imagen copiada.'
+    );
+  }
+
+  const results: Array<{ blob: Blob; name: string; mimeType: string }> = [];
+  for (const item of items) {
+    const imgType = item.types.find((t) =>
+      ['image/png', 'image/jpeg', 'image/webp'].includes(t)
+    );
+    if (imgType) {
+      const blob = await item.getType(imgType);
+      const ext =
+        imgType === 'image/png'
+          ? 'png'
+          : imgType === 'image/webp'
+            ? 'webp'
+            : 'jpg';
+      results.push({
+        blob,
+        name: `Portapapeles_${new Date().toLocaleTimeString('es-MX').replace(/:/g, '-')}.${ext}`,
+        mimeType: imgType,
+      });
+    }
+  }
+
+  return results;
+}

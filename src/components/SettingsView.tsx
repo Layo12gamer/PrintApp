@@ -1,0 +1,469 @@
+import React, { useRef, useState } from 'react';
+import {
+  Download,
+  HardDrive,
+  Moon,
+  Palette,
+  RotateCcw,
+  Sun,
+  Upload,
+} from 'lucide-react';
+import {
+  DEFAULT_SETTINGS,
+  exportFullWorkspaceBackup,
+  importFullWorkspaceBackup,
+} from '../lib/db';
+import { saveBlobToUserDevice } from '../lib/platformAdapter';
+import { PAPER_PRESETS } from '../lib/paperFormats';
+import type {
+  AppSettings,
+  PaperOrientation,
+  PaperPresetId,
+  UnitType,
+} from '../types/print';
+
+interface SettingsViewProps {
+  settings: AppSettings;
+  onSaveSettings: (settings: AppSettings) => Promise<void>;
+  onWorkspaceRestored: () => Promise<void>;
+}
+
+const ACCENT_PRESETS = [
+  { name: 'Violeta Estudio (layCO)', type: 'gradient' as const, c1: '#6D28D9', c2: '#7C3AED' },
+  { name: 'Azul Corporativo', type: 'solid' as const, c1: '#1E40AF', c2: '#0EA5E9' },
+  { name: 'Índigo Estudio', type: 'solid' as const, c1: '#3730A3', c2: '#6366F1' },
+  { name: 'Esmeralda', type: 'solid' as const, c1: '#047857', c2: '#10B981' },
+  { name: 'Degradado Océano', type: 'gradient' as const, c1: '#1E40AF', c2: '#0284C7' },
+  { name: 'Degradado Sunset', type: 'gradient' as const, c1: '#BE123C', c2: '#EA580C' },
+];
+
+const QUICK_ACTION_OPTIONS = [
+  { id: 'import', label: 'Importar imágenes' },
+  { id: 'templates', label: 'Plantillas' },
+  { id: 'save', label: 'Guardar proyecto' },
+  { id: 'pdf', label: 'Exportar PDF' },
+];
+
+export const SettingsView: React.FC<SettingsViewProps> = ({
+  settings,
+  onSaveSettings,
+  onWorkspaceRestored,
+}) => {
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const restoreInputRef = useRef<HTMLInputElement | null>(null);
+
+  const handleUpdate = async (patch: Partial<AppSettings>) => {
+    const next = { ...settings, ...patch };
+    await onSaveSettings(next);
+    setStatusMessage('Configuración guardada localmente.');
+    setTimeout(() => setStatusMessage(null), 2500);
+  };
+
+  const handleFullExport = async () => {
+    try {
+      setErrorMessage(null);
+      const json = await exportFullWorkspaceBackup();
+      const dateStr = new Date().toISOString().slice(0, 10);
+      await saveBlobToUserDevice(
+        new Blob([json], { type: 'application/json' }),
+        `layCO_Print_App_Respaldo_${dateStr}.json`,
+        [{ name: 'Respaldo JSON', extensions: ['json'] }]
+      );
+      setStatusMessage('Respaldo completo exportado correctamente.');
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error
+          ? err.message
+          : 'Error al exportar respaldo completo.'
+      );
+    }
+  };
+
+  const handleFullImport = async (file: File) => {
+    try {
+      setErrorMessage(null);
+      const text = await file.text();
+      const res = await importFullWorkspaceBackup(text);
+      await onWorkspaceRestored();
+      setStatusMessage(
+        `Respaldo restaurado: ${res.projectsCount} proyectos y ${res.jobsCount} trabajos.`
+      );
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error
+          ? err.message
+          : 'No se pudo importar el archivo de respaldo.'
+      );
+    }
+  };
+
+  const toggleQuickAction = (id: string) => {
+    const exists = settings.quickActions.includes(id);
+    const next = exists
+      ? settings.quickActions.filter((x) => x !== id)
+      : [...settings.quickActions, id];
+    handleUpdate({ quickActions: next });
+  };
+
+  return (
+    <div className="flex-1 overflow-y-auto p-6 max-w-4xl mx-auto w-full space-y-6">
+      <div className="pb-4 border-b border-slate-200 dark:border-slate-800">
+        <h1 className="text-xl font-semibold text-slate-900 dark:text-white">
+          Configuración de Print App — layCO
+        </h1>
+        <p className="text-sm text-slate-500 dark:text-slate-400 mt-0.5">
+          Personaliza la apariencia, valores predeterminados de papelería y copias de seguridad locales.
+        </p>
+      </div>
+
+      {statusMessage && (
+        <div className="p-3 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-xs text-emerald-800 dark:text-emerald-200">
+          {statusMessage}
+        </div>
+      )}
+      {errorMessage && (
+        <div className="p-3 rounded-lg bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800 text-xs text-red-700 dark:text-red-300">
+          {errorMessage}
+        </div>
+      )}
+
+      {/* Apariencia y personalización */}
+      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-5">
+        <div className="flex items-start gap-3">
+          <Palette className="w-5 h-5 layco-accent-text shrink-0 mt-0.5" />
+          <div>
+            <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
+              Apariencia y personalización
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              Cambia entre modo claro y oscuro y personaliza el color principal sólido o degradado de Print App.
+            </p>
+          </div>
+        </div>
+
+        {/* Light / Dark Mode */}
+        <div className="flex items-center justify-between gap-4 pt-2 border-t border-slate-100 dark:border-slate-800">
+          <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+            Tema de la interfaz
+          </span>
+          <div className="inline-flex rounded-lg border border-slate-200 dark:border-slate-700 p-1 bg-slate-100 dark:bg-slate-800 gap-1">
+            <button
+              type="button"
+              onClick={() => handleUpdate({ themeMode: 'light' })}
+              className={`inline-flex items-center gap-1.5 h-7 px-3 rounded-md text-xs font-medium cursor-pointer ${
+                settings.themeMode === 'light'
+                  ? 'bg-white text-slate-900 shadow-sm'
+                  : 'text-slate-600 dark:text-slate-300'
+              }`}
+            >
+              <Sun className="w-3.5 h-3.5" />
+              <span>Modo claro</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => handleUpdate({ themeMode: 'dark' })}
+              className={`inline-flex items-center gap-1.5 h-7 px-3 rounded-md text-xs font-medium cursor-pointer ${
+                settings.themeMode === 'dark'
+                  ? 'bg-slate-700 text-white shadow-sm'
+                  : 'text-slate-600 dark:text-slate-300'
+              }`}
+            >
+              <Moon className="w-3.5 h-3.5" />
+              <span>Modo oscuro</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Theme Presets */}
+        <div className="space-y-2">
+          <span className="text-xs font-medium text-slate-700 dark:text-slate-300 block">
+            Temas predefinidos
+          </span>
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+            {ACCENT_PRESETS.map((preset) => (
+              <button
+                key={preset.name}
+                type="button"
+                onClick={() =>
+                  handleUpdate({
+                    accentType: preset.type,
+                    accentColor: preset.c1,
+                    accentGradientTo: preset.c2,
+                  })
+                }
+                className="flex items-center gap-2.5 p-2 rounded-lg border border-slate-200 dark:border-slate-700 hover:border-slate-400 text-left cursor-pointer"
+              >
+                <span
+                  className="w-6 h-6 rounded-md shrink-0 border border-black/10"
+                  style={{
+                    background:
+                      preset.type === 'gradient'
+                        ? `linear-gradient(135deg, ${preset.c1}, ${preset.c2})`
+                        : preset.c1,
+                  }}
+                />
+                <span className="text-xs font-medium text-slate-800 dark:text-slate-200 truncate">
+                  {preset.name}
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Custom Accent Color & Gradient */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2 border-t border-slate-100 dark:border-slate-800">
+          <label className="block">
+            <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+              Tipo de acento
+            </span>
+            <select
+              value={settings.accentType}
+              onChange={(e) =>
+                handleUpdate({
+                  accentType: e.target.value as 'solid' | 'gradient',
+                })
+              }
+              className="mt-1 w-full h-9 px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs"
+            >
+              <option value="solid">Color sólido</option>
+              <option value="gradient">Degradado lineal</option>
+            </select>
+          </label>
+
+          <label className="block">
+            <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+              Color principal
+            </span>
+            <div className="mt-1 flex items-center gap-2">
+              <input
+                type="color"
+                value={settings.accentColor}
+                onChange={(e) => handleUpdate({ accentColor: e.target.value })}
+                className="w-10 h-9 rounded border border-slate-200 dark:border-slate-700 cursor-pointer"
+              />
+              <span className="font-mono text-xs text-slate-600 dark:text-slate-300">
+                {settings.accentColor}
+              </span>
+            </div>
+          </label>
+
+          {settings.accentType === 'gradient' && (
+            <label className="block">
+              <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                Color secundario
+              </span>
+              <div className="mt-1 flex items-center gap-2">
+                <input
+                  type="color"
+                  value={settings.accentGradientTo}
+                  onChange={(e) =>
+                    handleUpdate({ accentGradientTo: e.target.value })
+                  }
+                  className="w-10 h-9 rounded border border-slate-200 dark:border-slate-700 cursor-pointer"
+                />
+                <span className="font-mono text-xs text-slate-600 dark:text-slate-300">
+                  {settings.accentGradientTo}
+                </span>
+              </div>
+            </label>
+          )}
+        </div>
+
+        {/* Language & Bucket Tolerance & Reset Defaults */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2 border-t border-slate-100 dark:border-slate-800 items-end">
+          <div>
+            <span className="text-xs font-medium text-slate-700 dark:text-slate-300 block">
+              Idioma de la interfaz
+            </span>
+            <div className="mt-1 h-9 px-3 rounded-lg border border-[#EDE9FE] dark:border-slate-700 bg-[#FAF9FE] dark:bg-slate-800 text-xs flex items-center font-medium text-slate-700 dark:text-slate-200">
+              Español (México / Latino)
+            </div>
+          </div>
+
+          <label className="block">
+            <div className="flex justify-between text-xs font-medium text-slate-700 dark:text-slate-300">
+              <span>Tolerancia de cubeta</span>
+              <span className="font-mono text-[#6D28D9]">
+                {settings.bucketTolerance ?? 32}%
+              </span>
+            </div>
+            <input
+              type="range"
+              min="5"
+              max="80"
+              value={settings.bucketTolerance ?? 32}
+              onChange={(e) =>
+                handleUpdate({ bucketTolerance: Number(e.target.value) })
+              }
+              className="mt-2 w-full accent-[#6D28D9] cursor-pointer"
+            />
+          </label>
+
+          <div className="flex sm:justify-end">
+            <button
+              type="button"
+              onClick={() => handleUpdate(DEFAULT_SETTINGS)}
+              className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-[#DDD6FE] dark:border-slate-700 text-xs font-medium text-[#6D28D9] dark:text-violet-300 hover:bg-[#F5F3FF] dark:hover:bg-slate-800 cursor-pointer"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Restaurar predeterminados</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Configurable Quick Actions */}
+        <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-2">
+          <span className="text-xs font-medium text-slate-700 dark:text-slate-300 block">
+            Accesos rápidos en la barra superior
+          </span>
+          <div className="flex flex-wrap gap-3">
+            {QUICK_ACTION_OPTIONS.map((opt) => (
+              <label
+                key={opt.id}
+                className="inline-flex items-center gap-1.5 text-xs text-slate-700 dark:text-slate-300 cursor-pointer"
+              >
+                <input
+                  type="checkbox"
+                  checked={settings.quickActions.includes(opt.id)}
+                  onChange={() => toggleQuickAction(opt.id)}
+                />
+                <span>{opt.label}</span>
+              </label>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* Default Paper & Units */}
+      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-4">
+        <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
+          Valores predeterminados para nuevos proyectos
+        </h2>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <label className="block">
+            <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+              Unidad de medida preferida
+            </span>
+            <select
+              value={settings.defaultUnit}
+              onChange={(e) =>
+                handleUpdate({ defaultUnit: e.target.value as UnitType })
+              }
+              className="mt-1 w-full h-9 px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs"
+            >
+              <option value="mm">Milímetros (mm)</option>
+              <option value="cm">Centímetros (cm)</option>
+            </select>
+          </label>
+
+          <label className="block">
+            <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+              Formato de papel predeterminado
+            </span>
+            <select
+              value={settings.defaultPaperPreset}
+              onChange={(e) =>
+                handleUpdate({
+                  defaultPaperPreset: e.target.value as PaperPresetId,
+                })
+              }
+              className="mt-1 w-full h-9 px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs"
+            >
+              {PAPER_PRESETS.filter((p) => p.id !== 'Personalizado').map(
+                (p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.label} — {p.description}
+                  </option>
+                )
+              )}
+            </select>
+          </label>
+
+          <label className="block">
+            <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+              Orientación predeterminada
+            </span>
+            <select
+              value={settings.defaultOrientation}
+              onChange={(e) =>
+                handleUpdate({
+                  defaultOrientation: e.target.value as PaperOrientation,
+                })
+              }
+              className="mt-1 w-full h-9 px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs"
+            >
+              <option value="vertical">Vertical</option>
+              <option value="horizontal">Horizontal</option>
+            </select>
+          </label>
+
+          <label className="block">
+            <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+              Margen estándar (mm)
+            </span>
+            <input
+              type="number"
+              min="0"
+              max="50"
+              value={settings.defaultMarginMm}
+              onChange={(e) =>
+                handleUpdate({
+                  defaultMarginMm: Math.max(0, parseFloat(e.target.value) || 0),
+                })
+              }
+              className="mt-1 w-full h-9 px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-mono tabular-nums"
+            />
+          </label>
+        </div>
+      </section>
+
+      {/* Local Storage & Backups */}
+      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-4">
+        <div className="flex items-start gap-3">
+          <HardDrive className="w-5 h-5 layco-accent-text shrink-0 mt-0.5" />
+          <div>
+            <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
+              Almacenamiento local (IndexedDB) y respaldos
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
+              Todos tus proyectos, plantillas personalizadas, imágenes originales intactas e historial de impresión se conservan en el navegador sin servidores externos.
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3 pt-1">
+          <button
+            type="button"
+            onClick={handleFullExport}
+            className="inline-flex items-center gap-2 h-9 px-4 rounded-lg layco-accent-btn text-xs font-medium cursor-pointer"
+          >
+            <Download className="w-4 h-4" />
+            <span>Exportar respaldo completo</span>
+          </button>
+
+          <input
+            ref={restoreInputRef}
+            type="file"
+            accept=".json"
+            className="hidden"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (file) handleFullImport(file);
+              e.target.value = '';
+            }}
+          />
+          <button
+            type="button"
+            onClick={() => restoreInputRef.current?.click()}
+            className="inline-flex items-center gap-2 h-9 px-4 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-medium hover:bg-slate-50 dark:hover:bg-slate-700 cursor-pointer"
+          >
+            <Upload className="w-4 h-4" />
+            <span>Restaurar respaldo completo</span>
+          </button>
+        </div>
+      </section>
+    </div>
+  );
+};

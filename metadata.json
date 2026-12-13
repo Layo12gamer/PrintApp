@@ -1,0 +1,6 @@
+{
+  "name": "Print App — layCO",
+  "description": "Sistema profesional de preparación, plantillas inteligentes, edición gráfica y gestión de impresión local por layCO.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
