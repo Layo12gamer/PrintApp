@@ -78,7 +78,7 @@ import {
   exportPageElementToPngBlob,
   generateProjectPdf,
 } from './lib/pdfEngine';
-import { buildPageFromStarterTemplate } from './lib/projectTemplates';
+import { buildProjectPagesFromStarterTemplate } from './lib/projectTemplates';
 import {
   applySmartTemplateToPage,
   BUILT_IN_TEMPLATES,
@@ -452,8 +452,8 @@ export default function App() {
     customWidthMm?: number;
     customHeightMm?: number;
   }) => {
-    const firstPage = options.templateId
-      ? buildPageFromStarterTemplate(options.templateId, {
+    const pages = options.templateId
+      ? buildProjectPagesFromStarterTemplate(options.templateId, {
           preset: options.preset,
           orientation: options.orientation,
           marginMm: settings.defaultMarginMm,
@@ -461,22 +461,24 @@ export default function App() {
           customWidthMm: options.customWidthMm,
           customHeightMm: options.customHeightMm,
         })
-      : createDefaultPage(1, {
-          preset: options.preset,
-          orientation: options.orientation,
-          marginMm: settings.defaultMarginMm,
-          spacingMm: settings.defaultSpacingMm,
-          customWidthMm: options.customWidthMm,
-          customHeightMm: options.customHeightMm,
-        });
+      : [
+          createDefaultPage(1, {
+            preset: options.preset,
+            orientation: options.orientation,
+            marginMm: settings.defaultMarginMm,
+            spacingMm: settings.defaultSpacingMm,
+            customWidthMm: options.customWidthMm,
+            customHeightMm: options.customHeightMm,
+          }),
+        ];
     const now = Date.now();
     const project: PrintProject = {
       id: crypto.randomUUID(),
       name: options.name,
       clientName: options.clientName,
       unit: settings.defaultUnit,
-      pages: [firstPage],
-      activePageId: firstPage.id,
+      pages,
+      activePageId: pages[0].id,
       createdAt: now,
       updatedAt: now,
       lastAutoSavedAt: now,
