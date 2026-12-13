@@ -1,13 +1,10 @@
 # Print App — layCO Software (v3.0 Ultimate)
 
-<p align="left">
-  <img src="/assets/aistudio/AppIco_8f9019d8.jpeg" width="72" height="72" alt="Print App Icon" style="border-radius: 14px;" />
-</p>
-
 Sistema profesional de preparación, maquetación inteligente, diseño editorial y gestión de impresión para papelerías, centros de impresión y pequeños negocios, desarrollado para ejecutarse de forma local en navegadores modernos de Windows 11.
 
 ## Novedades principales (Versión 3.0)
 
+- **Nuevo logotipo e icono oficial**: actualización de la identidad visual de la aplicación con el nuevo icono oficial de Print App.
 - **Sistema de visualización multipágina avanzado**: visualización de una página, dos páginas o rejilla multipágina con zoom independiente de la rueda del desplazamiento (`Ctrl + rueda` para zoom, rueda normal para desplazamiento vertical/horizontal), reglas en vivo (`mm` / `cm`), guías de margen y centrado automático.
 - **Invitaciones de doble cara (Frente y Reverso)**: plantillas específicas con gestión independiente y simultánea de ambas caras, volteo por borde largo o corto, y copiado de elementos entre caras.
 - **Kits de Branding y Packaging**: paquetes profesionales para identidad visual corporativa, kits de cumpleaños, bodas, papelería personalizada y empaques con paletas de marca compartidas.
@@ -19,7 +16,7 @@ Sistema profesional de preparación, maquetación inteligente, diseño editorial
 ## Requisitos en Windows 11
 
 - **Node.js 20 LTS o superior** (incluye `npm`).
-- Navegador moderno en Windows 11 (**Microsoft Edge** o **Google Chrome**).
+- Navegador moderno en Windows 11 (**Microsoft Edge** ou **Google Chrome**).
 
 ## Instalación y ejecución local
 
