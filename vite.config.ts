@@ -6,6 +6,8 @@ import {defineConfig} from 'vite';
 
 export default defineConfig(() => {
   return {
+    // Relative asset paths allow the same Vite build to load from Electron's file:// URL.
+    base: './',
     plugins: [
       react(),
       tailwindcss(),
