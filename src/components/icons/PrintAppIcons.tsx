@@ -8,31 +8,14 @@ export function PrintAppBrandLogo({
   className?: string;
 }) {
   return (
-    <svg
+    <img
+      src="/assets/aistudio/AppIco_8f9019d8.jpeg"
+      alt="Print App Logo"
       width={size}
       height={size}
-      viewBox="0 0 40 40"
-      fill="none"
-      xmlns="http://www.w3.org/2000/svg"
-      className={className}
-      aria-label="Print App layCO"
-    >
-      <defs>
-        <linearGradient id="laycoBrandGrad" x1="0" y1="0" x2="40" y2="40" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#6D28D9" />
-          <stop offset="100%" stopColor="#8B5CF6" />
-        </linearGradient>
-      </defs>
-      <rect width="40" height="40" rx="11" fill="url(#laycoBrandGrad)" />
-      {/* Top paper feed */}
-      <rect x="13" y="7" width="14" height="8" rx="1.8" fill="#EDE9FE" />
-      {/* Printer body */}
-      <rect x="7" y="13.5" width="26" height="12.5" rx="3.2" fill="#FFFFFF" />
-      <circle cx="28.5" cy="17.5" r="1.4" fill="#6D28D9" />
-      {/* Printed page emerging */}
-      <rect x="12" y="21" width="16" height="11.5" rx="1.8" fill="#F5F3FF" stroke="#6D28D9" strokeWidth="1.5" />
-      <path d="M15.5 25.5h9M15.5 28.5h6" stroke="#7C3AED" strokeWidth="1.7" strokeLinecap="round" />
-    </svg>
+      style={{ width: size, height: size }}
+      className={`rounded-lg object-cover shadow-xs ${className}`}
+    />
   );
 }
 
