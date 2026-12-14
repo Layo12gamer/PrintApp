@@ -70,7 +70,7 @@ These observations can become outdated. Always inspect the live repository befor
 - Proposed on `feat/windows-desktop-distribution`; review the branch before merging.
 - Electron main/preload use `contextIsolation: true`, `nodeIntegration: false`, and a minimal IPC bridge.
 - NSIS `.exe` installer and GitHub updater configuration are included.
-- Vite uses relative asset paths only for the desktop build; normal web build keeps its existing base.
+- Electron serves the packaged Vite output through a loopback-only local HTTP server, preserving existing root-relative asset paths.
 - Auto-update checks GitHub Releases on packaged-app startup and installs downloaded updates when the app exits.
 - Manual update check is exposed through preload; an in-app settings control is not yet wired.
 - Preserve IndexedDB/local document data; web-browser and desktop origins have separate local storage, so existing browser projects are not automatically migrated.
