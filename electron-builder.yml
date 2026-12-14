@@ -3,7 +3,6 @@ productName: Print App
 artifactName: Print-App-Setup-${version}-${arch}.${ext}
 directories:
   output: release
-  buildResources: build
 files:
   - dist/**
   - electron/**
