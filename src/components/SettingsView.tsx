@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Download,
   HardDrive,
@@ -8,6 +8,8 @@ import {
   RotateCcw,
   Sun,
   Upload,
+  RefreshCw,
+  MonitorDown,
 } from 'lucide-react';
 import {
   applyCursorConfigToDocument,
@@ -31,6 +33,22 @@ import type {
   PaperPresetId,
   UnitType,
 } from '../types/print';
+
+declare global {
+  interface Window {
+    printAppDesktop?: {
+      getVersion: () => Promise<string>;
+      checkForUpdates: () => Promise<{ state: string; version?: string; message?: string }>;
+      onUpdateStatus: (callback: (payload: { state: string; version?: string; percent?: number; message?: string }) => void) => () => void;
+    };
+  }
+}
+
+type LatestRelease = {
+  tag_name: string;
+  name: string;
+  assets: Array<{ name: string; browser_download_url: string; size: number }>;
+};
 
 interface SettingsViewProps {
   settings: AppSettings;
@@ -62,6 +80,71 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const restoreInputRef = useRef<HTMLInputElement | null>(null);
+  const [appVersion, setAppVersion] = useState('Web');
+  const [release, setRelease] = useState<LatestRelease | null>(null);
+  const [updateStatus, setUpdateStatus] = useState('Consultando versión disponible…');
+  const [updateBusy, setUpdateBusy] = useState(false);
+  const [downloadUrl, setDownloadUrl] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    const loadRelease = async () => {
+      try {
+        const response = await fetch('https://api.github.com/repos/Layo12gamer/PrintApp/releases/latest', { headers: { Accept: 'application/vnd.github+json' } });
+        if (!response.ok) throw new Error('Todavía no hay una versión pública disponible.');
+        const data = (await response.json()) as LatestRelease;
+        const installer = data.assets.find((asset) => asset.name.toLowerCase().endsWith('.exe'));
+        if (!active) return;
+        setRelease(data);
+        setDownloadUrl(installer?.browser_download_url ?? null);
+        if (!window.printAppDesktop) setUpdateStatus(installer ? `Última versión disponible: ${data.tag_name}` : 'La publicación no incluye todavía el instalador.');
+      } catch (error) {
+        if (active && !window.printAppDesktop) setUpdateStatus(error instanceof Error ? error.message : 'No se pudo consultar la versión.');
+      }
+    };
+    if (window.printAppDesktop) {
+      window.printAppDesktop.getVersion().then((version) => { if (active) setAppVersion(version); }).catch(() => undefined);
+      const unsubscribe = window.printAppDesktop.onUpdateStatus((payload) => {
+        if (!active) return;
+        if (payload.state === 'checking') setUpdateStatus('Buscando actualizaciones…');
+        else if (payload.state === 'available') setUpdateStatus(`Nueva versión ${payload.version ?? ''} encontrada. Descargando…`);
+        else if (payload.state === 'downloading') setUpdateStatus(`Descargando actualización: ${payload.percent ?? 0}%`);
+        else if (payload.state === 'downloaded') setUpdateStatus(payload.message ?? 'Actualización descargada. Se instalará al cerrar Print App.');
+        else if (payload.state === 'current') setUpdateStatus(`Print App está actualizada (${payload.version ?? appVersion}).`);
+        else if (payload.state === 'error') setUpdateStatus(payload.message ?? 'No se pudo actualizar.');
+      });
+      void loadRelease();
+      return () => { active = false; unsubscribe(); };
+    }
+    void loadRelease();
+    return () => { active = false; };
+  }, []);
+
+  const handleCheckUpdates = async () => {
+    setUpdateBusy(true);
+    try {
+      if (window.printAppDesktop) {
+        const result = await window.printAppDesktop.checkForUpdates();
+        if (result.state === 'error') setUpdateStatus(result.message ?? 'No se pudo comprobar.');
+        else if (result.state === 'development') setUpdateStatus('Las actualizaciones automáticas funcionan en la versión de Windows instalada.');
+        else setUpdateStatus('Comprobación iniciada. Print App descargará la actualización si existe.');
+      } else {
+        const response = await fetch('https://api.github.com/repos/Layo12gamer/PrintApp/releases/latest', { headers: { Accept: 'application/vnd.github+json' } });
+        if (!response.ok) throw new Error('No hay una versión pública disponible todavía.');
+        const data = (await response.json()) as LatestRelease;
+        const installer = data.assets.find((asset) => asset.name.toLowerCase().endsWith('.exe'));
+        setRelease(data);
+        setDownloadUrl(installer?.browser_download_url ?? null);
+        setUpdateStatus(installer ? `Última versión disponible: ${data.tag_name}` : 'No se encontró el instalador en la última publicación.');
+      }
+    } catch (error) {
+      setUpdateStatus(error instanceof Error ? error.message : 'No se pudo comprobar la actualización.');
+    } finally {
+      setUpdateBusy(false);
+    }
+  };
+
+
 
   const handleUpdate = async (patch: Partial<AppSettings>) => {
     const next = { ...settings, ...patch };
@@ -611,6 +694,36 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </section>
         );
       })()}
+
+      {/* Print App updates and Windows installer */}
+      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-4">
+        <div className="flex items-start gap-3">
+          <MonitorDown className="w-5 h-5 layco-accent-text shrink-0 mt-0.5" />
+          <div className="min-w-0">
+            <h2 className="text-sm font-semibold text-slate-900 dark:text-white">Print App y actualizaciones</h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Descarga el instalador de Windows o comprueba actualizaciones sin salir de esta pantalla.</p>
+          </div>
+        </div>
+        <div className="rounded-lg border border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 p-3 space-y-1">
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-xs text-slate-500 dark:text-slate-400">Versión instalada</span>
+            <span className="text-xs font-semibold text-slate-800 dark:text-slate-100">{appVersion}</span>
+          </div>
+          <p className="text-xs text-slate-600 dark:text-slate-300" aria-live="polite">{updateStatus}</p>
+          {release && <p className="text-[11px] text-slate-500 dark:text-slate-400">Publicación más reciente: {release.name || release.tag_name}</p>}
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {downloadUrl ? (
+            <a href={downloadUrl} className="inline-flex items-center gap-2 h-9 px-4 rounded-lg layco-accent-btn text-xs font-medium">
+              <Download className="w-4 h-4" />Descargar instalador para Windows
+            </a>
+          ) : <span className="text-[11px] text-slate-500 dark:text-slate-400">El instalador aparecerá aquí cuando se publique una versión.</span>}
+          <button type="button" onClick={() => void handleCheckUpdates()} disabled={updateBusy} className="inline-flex items-center gap-2 h-9 px-4 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-medium hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-50 cursor-pointer">
+            <RefreshCw className={`w-3.5 h-3.5 ${updateBusy ? 'animate-spin' : ''}`} />Comprobar actualizaciones
+          </button>
+        </div>
+        <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">En Windows, las actualizaciones descargadas se aplican al cerrar y volver a abrir Print App. En la versión web, el botón descarga el instalador más reciente.</p>
+      </section>
 
       {/* Local Storage & Backups */}
       <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-4">
