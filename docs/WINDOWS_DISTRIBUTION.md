@@ -4,7 +4,7 @@
 
 Print App uses Electron to package the existing Vite/React renderer as a Windows NSIS installer. The browser build remains separate. Electron uses a sandboxed renderer, context isolation, disabled Node integration, and a narrow preload bridge.
 
-The installer is configured for per-user installation, Start Menu and desktop shortcuts, and preservation of application data on uninstall. The desktop build uses a relative Vite asset base so the renderer can load from the packaged app.
+The installer is configured for per-user installation, Start Menu and desktop shortcuts, and preservation of application data on uninstall. Electron serves the packaged Vite output through a temporary loopback-only HTTP server. This preserves the app's existing root-relative asset URLs and avoids changing the normal web build.
 
 ## First release
 
