@@ -328,6 +328,7 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({
             copies: config.copies,
             collate: config.collate,
             orientation: config.orientation,
+            paperFormat: config.paperFormat,
             duplex: config.duplex,
             colorMode: config.colorMode,
             quality: config.quality,
