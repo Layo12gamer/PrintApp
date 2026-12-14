@@ -4,6 +4,19 @@ This is a shared, append-only handoff log for assistants and maintainers. Newest
 
 ---
 
+## 2026-12-14 — Shared AI handoff, distribution status, and web CI
+
+- **Goal:** Create durable project context for Gemini/ChatGPT/other assistants, make distribution status obvious, and add a baseline web validation workflow.
+- **Files added:** `AI_HANDOFF.md`, `docs/PROJECT_CONTEXT.md`, `docs/AI_CHANGELOG.md`, `.github/workflows/ci.yml`.
+- **Files updated:** `README.md`.
+- **CI workflow:** On pushes to `main`, pull requests targeting `main`, and manual dispatch, GitHub Actions sets up Bun, installs from the committed lockfile with frozen-lockfile mode, runs `bun run lint`, runs `bun run build`, and uploads `dist/` as a short-retention artifact.
+- **Distribution status:** README now explicitly says that the Windows installer and automatic updates are not yet available and directs users to official Releases only after assets exist.
+- **Tests:** The workflow file was committed but has not yet been executed/verified in GitHub Actions. No local build or type-check was run through this GitHub connector.
+- **Visibility:** The repository was private at last metadata inspection. The available GitHub connector exposes file writes but no repository-visibility update action. The owner must change it in GitHub Settings.
+- **Next actions:** Change repository visibility to Public; inspect the Actions run; then implement and test desktop packaging and release automation. Do not label desktop downloads or auto-updates as ready until a real installer and update cycle have been verified.
+
+---
+
 ## 2026-12-14 — Initial repository inspection and collaboration protocol
 
 - **Goal:** Establish durable context for AI assistants and document the intended Windows distribution work.
