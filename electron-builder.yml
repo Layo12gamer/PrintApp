@@ -10,6 +10,7 @@ files:
 asar: true
 npmRebuild: true
 win:
+  icon: build/print-app.ico
   target:
     - target: nsis
       arch:
