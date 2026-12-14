@@ -51,8 +51,8 @@ Before substantial changes, state the intended files and risks in the task respo
 
 - `package.json` identifies the project as `react-example`, version `0.0.0`, and has Vite scripts: `dev`, `build`, `preview`, `clean`, and `lint`.
 - Dependencies include React, Vite, TypeScript, Fabric, JSZip, pdf-lib, pdfjs-dist, Tesseract.js, and idb.
-- No Electron, `electron-builder`, or `electron-updater` dependency was present in the inspected `package.json`.
-- No Electron main/preload files or `.github/workflows/release.yml` were found in the inspected paths/tree.
+- A Windows desktop packaging implementation is now proposed on branch `feat/windows-desktop-distribution`: Electron main/preload, electron-builder NSIS configuration, updater wiring, and a tag-triggered GitHub Actions release workflow.
+- These desktop changes have not yet been built or tested on Windows. The branch must be merged and CI/release behavior verified before downloads or auto-updates are advertised as ready.
 - No existing GitHub Releases or Actions workflow run was verified during this inspection.
 - The README describes the browser-based v4.0 application and local IndexedDB storage.
 - The repository was reported as **private** at inspection time. A maintainer must explicitly change its visibility in GitHub Settings before public downloads can be used by everyone.
@@ -67,12 +67,14 @@ These observations can become outdated. Always inspect the live repository befor
 - Keep release assets in this same repository's GitHub Releases unless the owner decides otherwise.
 
 ### B. Windows desktop packaging
-- Inspect whether the Vite app can run safely in Electron without relying on browser-only assumptions or a development server.
-- Add a secure Electron main process and preload bridge only where required.
-- Keep `contextIsolation: true`, `nodeIntegration: false`, and validate IPC.
-- Preserve IndexedDB/local document data; never store user documents in the installation directory.
-- Use a Windows NSIS `.exe` installer with electron-builder if compatible.
-- Use electron-updater with GitHub Releases only after a working packaged app and release metadata have been verified.
+- Proposed on `feat/windows-desktop-distribution`; review the branch before merging.
+- Electron main/preload use `contextIsolation: true`, `nodeIntegration: false`, and a minimal IPC bridge.
+- NSIS `.exe` installer and GitHub updater configuration are included.
+- Electron serves the packaged Vite output through a loopback-only local HTTP server, preserving existing root-relative asset paths.
+- Auto-update checks GitHub Releases on packaged-app startup and installs downloaded updates when the app exits.
+- Manual update check is exposed through preload; an in-app settings control is not yet wired.
+- Preserve IndexedDB/local document data; web-browser and desktop origins have separate local storage, so existing browser projects are not automatically migrated.
+- Run a real Windows build and a two-version update test before claiming production readiness.
 - Do not add a fake download button or claim auto-update works before a signed-off release test.
 
 ### C. Automated build and release

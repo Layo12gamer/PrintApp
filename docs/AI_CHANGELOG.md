@@ -1,3 +1,17 @@
+## 2026-12-14 — Windows desktop packaging implementation (branch, not yet merged)
+
+- **Goal:** Prepare a Windows installer and GitHub Releases update channel while preserving the existing web app.
+- **Branch:** `feat/windows-desktop-distribution`.
+- **Files added:** `electron/main.cjs`, `electron/preload.cjs`, `electron-builder.yml`, `scripts/build-desktop.mjs`, `.github/workflows/release-windows.yml`, `docs/WINDOWS_DISTRIBUTION.md`.
+- **Files updated:** `package.json` (name/version/main/scripts and Electron dependencies), `vite.config.ts` (relative base only for desktop builds), `.github/workflows/ci.yml` (dependency install no longer assumes frozen lockfile), `README.md`.
+- **Installer design:** Windows x64 NSIS per-user installer, optional install location, Start Menu/desktop shortcuts, and no removal of app data on uninstall.
+- **Updater design:** `electron-updater` configured for GitHub Releases; packaged app checks on startup, auto-downloads available updates, and installs on app exit. A minimal manual check API is exposed in preload; no in-app settings button is wired yet.
+- **Important limitations:** No Windows build, type-check, installer generation, release publication, or two-version update test has been run by this connector. `bun.lock` has not yet been regenerated for the added dependencies. The first dependency install must run `bun install` and the resulting lockfile should be committed after validation.
+- **Data note:** Browser IndexedDB and Electron's local app origin are separate stores; this packaging does not migrate existing browser projects automatically.
+- **Signing:** No code-signing certificate configured; Windows may show an unknown-publisher/SmartScreen warning.
+- **Next:** Run CI on the PR, regenerate and commit `bun.lock`, build on Windows, inspect installer contents, verify GitHub Release assets including `latest.yml`, then test update from one packaged version to the next.
+- **No release has been published.**
+  
 # Print App — AI Collaboration Changelog
 
 This is a shared, append-only handoff log for assistants and maintainers. Newest entries go first. Record verified work, not intentions.
