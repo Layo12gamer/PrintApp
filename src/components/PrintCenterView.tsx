@@ -654,7 +654,7 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({
                   Destino de impresión
                 </span>
                 <span
-                  title="El navegador gestiona la conexión real con la impresora seleccionada mediante el diálogo del sistema."
+                  title="En Windows, Print App envía el documento directamente a la impresora predeterminada sin abrir otro visor."
                   className="text-slate-400 hover:text-[#6D28D9]"
                 >
                   <Info className="w-3.5 h-3.5" />
@@ -672,7 +672,7 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({
                     className="w-full bg-transparent text-xs font-semibold text-slate-800 dark:text-slate-100 outline-hidden cursor-pointer truncate"
                   >
                     <option value="Impresora del sistema (Diálogo SO)">
-                      Impresora del sistema (Diálogo SO)
+                      Impresora predeterminada de Windows
                     </option>
                     <option value="Guardar como PDF (Print App)">
                       Guardar como PDF (Print App)
@@ -681,7 +681,7 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({
                   <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
                     {config.printerName === 'Guardar como PDF (Print App)'
                       ? 'Descarga archivo PDF listo para enviar'
-                      : 'Abre selector de impresora física al imprimir'}
+                      : 'Envía el trabajo directamente a la impresora predeterminada'}
                   </p>
                 </div>
                 <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
