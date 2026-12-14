@@ -1,8 +1,6 @@
 /**
- * Adaptador de plataforma para layCO Print App.
- * Mantiene desacopladas las capacidades del navegador web (Windows 11)
- * de una futura integración con Electron mediante preload IPC, sin requerir
- * dependencias nativas en la versión web actual.
+ * Adaptador de plataforma para Print App.
+ * Usa el puente seguro de Electron en escritorio y las APIs del navegador en web.
  */
 
 export interface PlatformEnvironmentInfo {
@@ -24,7 +22,10 @@ export interface LaycoDesktopBridge {
     defaultFileName: string,
     filters?: SaveFileFilter[]
   ) => Promise<boolean>;
-  printPdf?: (bytes: Uint8Array, jobTitle: string) => Promise<boolean>;
+  printPdf?: (
+    bytes: Uint8Array,
+    jobTitle: string
+  ) => Promise<{ opened: boolean; filePath?: string; message?: string }>;
   readClipboardImages?: () => Promise<
     Array<{ name: string; mimeType: string; data: Uint8Array }>
   >;
@@ -33,12 +34,13 @@ export interface LaycoDesktopBridge {
 declare global {
   interface Window {
     laycoDesktop?: LaycoDesktopBridge;
+    printAppDesktop?: LaycoDesktopBridge;
   }
 }
 
 function getDesktopBridge(): LaycoDesktopBridge | undefined {
   if (typeof window === 'undefined') return undefined;
-  return window.laycoDesktop;
+  return window.printAppDesktop ?? window.laycoDesktop;
 }
 
 export function getPlatformEnvironmentInfo(): PlatformEnvironmentInfo {
@@ -46,14 +48,14 @@ export function getPlatformEnvironmentInfo(): PlatformEnvironmentInfo {
   if (bridge?.isElectron) {
     return {
       runtime: 'electron',
-      platformLabel: 'Escritorio Windows 11',
+      platformLabel: 'Escritorio Windows',
       supportsNativePrint: typeof bridge.printPdf === 'function',
       supportsNativeFileSystem: typeof bridge.saveFile === 'function',
     };
   }
   return {
     runtime: 'web',
-    platformLabel: 'Aplicación web local (Windows 11)',
+    platformLabel: 'Aplicación web',
     supportsNativePrint: false,
     supportsNativeFileSystem: false,
   };
@@ -67,11 +69,7 @@ export async function saveBlobToUserDevice(
   const bridge = getDesktopBridge();
   if (bridge?.isElectron && typeof bridge.saveFile === 'function') {
     const buffer = await blob.arrayBuffer();
-    const saved = await bridge.saveFile(
-      new Uint8Array(buffer),
-      filename,
-      filters
-    );
+    const saved = await bridge.saveFile(new Uint8Array(buffer), filename, filters);
     if (saved) return;
   }
 
@@ -89,15 +87,12 @@ export async function triggerPlatformPdfPrint(options: {
   iframeWindow?: Window | null;
   pdfBytes?: Uint8Array | null;
   jobTitle: string;
-}): Promise<{ usedNativeBridge: boolean }> {
+}): Promise<{ usedNativeBridge: boolean; openedPdfViewer?: boolean }> {
   const bridge = getDesktopBridge();
-  if (
-    bridge?.isElectron &&
-    typeof bridge.printPdf === 'function' &&
-    options.pdfBytes
-  ) {
-    const ok = await bridge.printPdf(options.pdfBytes, options.jobTitle);
-    if (ok) return { usedNativeBridge: true };
+  if (bridge?.isElectron && typeof bridge.printPdf === 'function' && options.pdfBytes) {
+    const result = await bridge.printPdf(options.pdfBytes, options.jobTitle);
+    if (result.opened) return { usedNativeBridge: true, openedPdfViewer: true };
+    throw new Error(result.message || 'No se pudo abrir el documento para imprimir.');
   }
 
   if (options.iframeWindow) {
@@ -113,10 +108,7 @@ export async function readPlatformClipboardImages(): Promise<
   Array<{ blob: Blob; name: string; mimeType: string }>
 > {
   const bridge = getDesktopBridge();
-  if (
-    bridge?.isElectron &&
-    typeof bridge.readClipboardImages === 'function'
-  ) {
+  if (bridge?.isElectron && typeof bridge.readClipboardImages === 'function') {
     const nativeImages = await bridge.readClipboardImages();
     return nativeImages.map((img) => ({
       blob: new Blob([img.data.slice()], { type: img.mimeType }),
@@ -147,15 +139,10 @@ export async function readPlatformClipboardImages(): Promise<
     );
     if (imgType) {
       const blob = await item.getType(imgType);
-      const ext =
-        imgType === 'image/png'
-          ? 'png'
-          : imgType === 'image/webp'
-            ? 'webp'
-            : 'jpg';
+      const ext = imgType === 'image/png' ? 'png' : imgType === 'image/webp' ? 'webp' : 'jpg';
       results.push({
         blob,
-        name: `Portapapeles_${new Date().toLocaleTimeString('es-MX').replace(/:/g, '-')}.${ext}`,
+        name: `Portapapeles_${new Date().toLocaleTimeString('es-MX').replace(/:/g, '-') }.${ext}`,
         mimeType: imgType,
       });
     }
