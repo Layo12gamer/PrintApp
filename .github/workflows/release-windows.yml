@@ -38,7 +38,7 @@ jobs:
             $parts = $version.Split('.')
             $parts[2] = ([int]$parts[2] + 1).ToString()
             $nextVersion = $parts -join '.'
-            node -e "const fs=require('fs'); const p=JSON.parse(fs.readFileSync('package.json','utf8')); p.version='$nextVersion'; fs.writeFileSync('package.json', JSON.stringify(p,null,2)+'\\n');"
+            node -e "const fs=require('fs'); const p=JSON.parse(fs.readFileSync('package.json','utf8')); p.version='$nextVersion'; fs.writeFileSync('package.json', JSON.stringify(p,null,2)+'\n');"
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git add package.json
@@ -62,7 +62,7 @@ jobs:
           Add-Type -AssemblyName System.Drawing
           New-Item -ItemType Directory -Force -Path build | Out-Null
           $source = [System.Drawing.Image]::FromFile((Join-Path $PWD 'public/assets/aistudio/AppIco_8f9019d8.jpeg'))
-          $bitmap = New-Object System.Drawing.Bitmap 256, 256, ([System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
+          $bitmap = [System.Drawing.Bitmap]::new(256, 256, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
           $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
           $graphics.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
           $graphics.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::HighQuality
@@ -73,7 +73,7 @@ jobs:
           $source.Dispose()
           $png = [System.IO.File]::ReadAllBytes((Join-Path $PWD 'build/print-app.png'))
           $stream = [System.IO.File]::Create((Join-Path $PWD 'build/print-app.ico'))
-          $writer = New-Object System.IO.BinaryWriter($stream)
+          $writer = [System.IO.BinaryWriter]::new($stream)
           $writer.Write([UInt16]0)
           $writer.Write([UInt16]1)
           $writer.Write([UInt16]1)
