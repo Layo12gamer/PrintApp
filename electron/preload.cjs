@@ -1,8 +1,10 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('printAppDesktop', Object.freeze({
+  isElectron: true,
   platform: process.platform,
   getVersion: () => ipcRenderer.invoke('printapp:get-version'),
+  printPdf: (bytes, jobTitle) => ipcRenderer.invoke('printapp:print-pdf', bytes, jobTitle),
   checkForUpdates: () => ipcRenderer.invoke('printapp:check-for-updates'),
   onUpdateStatus: (callback) => {
     if (typeof callback !== 'function') return () => {};
