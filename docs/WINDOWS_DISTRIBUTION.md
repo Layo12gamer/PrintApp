@@ -10,8 +10,8 @@ The installer is configured for per-user installation, Start Menu and desktop sh
 
 1. Merge the desktop distribution pull request into `main`.
 2. Confirm the GitHub Actions workflow has permission to create releases.
-3. Create and push a semantic version tag matching `package.json`, for example `v1.0.0`.
-4. The `Release Windows installer` workflow builds the app on Windows and publishes the NSIS installer to this repository's GitHub Release.
+3. Open **Actions → Release Windows installer → Run workflow** on the `main` branch for the first release. The version is read from `package.json` (currently `1.0.0`). Alternatively, push a matching semantic version tag such as `v1.0.0`.
+4. The workflow builds the app on Windows and publishes the NSIS installer to this repository's GitHub Release.
 5. Verify the release contains `Print-App-Setup-1.0.0-x64.exe` and `latest.yml`.
 
 Download page: https://github.com/Layo12gamer/PrintApp/releases/latest
