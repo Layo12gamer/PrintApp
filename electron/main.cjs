@@ -70,10 +70,7 @@ function configureUpdater() {
   });
 }
 
-async function openPdfForPrinting(pdfBytes, jobTitle) {
-  if (!app.isPackaged && !app.isReady()) {
-    throw new Error('La aplicación todavía no está lista para abrir el documento.');
-  }
+async function printPdfSilently(pdfBytes, jobTitle, printOptions = {}) {
   const safeTitle = String(jobTitle || 'Documento')
     .replace(/[<>:"/\\|?*\x00-\x1F]/g, '_')
     .trim()
@@ -82,9 +79,42 @@ async function openPdfForPrinting(pdfBytes, jobTitle) {
   await fs.mkdir(tempDirectory, { recursive: true });
   const filePath = path.join(tempDirectory, `${safeTitle}-${Date.now()}.pdf`);
   await fs.writeFile(filePath, Buffer.from(pdfBytes));
-  const openError = await shell.openPath(filePath);
-  if (openError) throw new Error(`No se pudo abrir el PDF: ${openError}`);
-  return { opened: true, filePath };
+
+  const printWindow = new BrowserWindow({
+    show: false,
+    width: 900,
+    height: 1200,
+    autoHideMenuBar: true,
+    webPreferences: { plugins: true, contextIsolation: true, nodeIntegration: false, sandbox: true }
+  });
+
+  try {
+    await printWindow.loadURL(require('node:url').pathToFileURL(filePath).toString());
+    await new Promise(resolve => setTimeout(resolve, 900));
+
+    const options = {
+      silent: true,
+      printBackground: true,
+      copies: Math.max(1, Math.min(999, Number(printOptions.copies) || 1)),
+      collate: printOptions.collate !== false,
+      landscape: printOptions.orientation === 'horizontal',
+      color: printOptions.colorMode !== 'grayscale',
+      duplexMode: printOptions.duplex === 'double' ? 'longEdge' : 'simplex',
+      dpi: { horizontal: printOptions.quality === 'high' ? 300 : printOptions.quality === 'normal' ? 150 : 72,
+             vertical: printOptions.quality === 'high' ? 300 : printOptions.quality === 'normal' ? 150 : 72 }
+    };
+
+    await new Promise((resolve, reject) => {
+      printWindow.webContents.print(options, (success, failureReason) => {
+        if (success) resolve();
+        else reject(new Error(failureReason || 'Windows no pudo enviar el documento a la impresora predeterminada.'));
+      });
+    });
+    return { printed: true };
+  } finally {
+    if (!printWindow.isDestroyed()) printWindow.close();
+    setTimeout(() => fs.unlink(filePath).catch(() => undefined), 60000);
+  }
 }
 
 async function createWindow() {
@@ -119,11 +149,11 @@ async function createWindow() {
 }
 
 ipcMain.handle('printapp:get-version', () => app.getVersion());
-ipcMain.handle('printapp:print-pdf', async (_event, bytes, jobTitle) => {
+ipcMain.handle('printapp:print-pdf', async (_event, bytes, jobTitle, printOptions) => {
   try {
-    return await openPdfForPrinting(bytes, jobTitle);
+    return await printPdfSilently(bytes, jobTitle, printOptions);
   } catch (error) {
-    return { opened: false, message: error instanceof Error ? error.message : 'No se pudo abrir el PDF.' };
+    return { printed: false, message: error instanceof Error ? error.message : 'No se pudo enviar el PDF a imprimir.' };
   }
 });
 ipcMain.handle('printapp:check-for-updates', async () => {
