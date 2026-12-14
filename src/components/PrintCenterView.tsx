@@ -324,15 +324,31 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({
           iframeWindow: iframeRef.current?.contentWindow,
           pdfBytes,
           jobTitle: project.name,
+          printOptions: {
+            copies: config.copies,
+            collate: config.collate,
+            orientation: config.orientation,
+            duplex: config.duplex,
+            colorMode: config.colorMode,
+            quality: config.quality,
+          },
         });
+
+        if (printResult.printedDirectly) {
+          await onSavePrintJob({
+            ...job,
+            status: 'Enviado',
+            updatedAt: Date.now(),
+            notes: 'Enviado directamente a la impresora predeterminada de Windows desde la vista previa de Print App.',
+          });
+          onBackToEditor();
+          return;
+        }
+
         setNotificationToast({
-          title: printResult.openedPdfViewer ? 'PDF listo para imprimir' : 'Trabajo enviado al sistema',
-          message: printResult.openedPdfViewer
-            ? `"${project.name}" se abrió en el visor PDF de Windows para revisar la vista previa y elegir la impresora.`
-            : `"${project.name}" preparado (${config.copies} ${config.copies === 1 ? 'copia' : 'copias'}).`,
-          detail: printResult.openedPdfViewer
-            ? 'Desde el visor PDF puedes comprobar cada página y pulsar Imprimir.'
-            : 'El navegador gestiona el envío final a tu impresora física.',
+          title: 'Trabajo enviado al sistema',
+          message: `"${project.name}" preparado (${config.copies} ${config.copies === 1 ? 'copia' : 'copias'}).`,
+          detail: 'El navegador gestiona el envío final a tu impresora física.',
           canComplete: true,
         });
       }
