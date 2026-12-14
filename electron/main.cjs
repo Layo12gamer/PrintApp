@@ -1,5 +1,7 @@
 const { app, BrowserWindow, ipcMain, shell } = require('electron');
 const path = require('node:path');
+const fs = require('node:fs/promises');
+const os = require('node:os');
 const express = require('express');
 const http = require('node:http');
 const { autoUpdater } = require('electron-updater');
@@ -68,6 +70,23 @@ function configureUpdater() {
   });
 }
 
+async function openPdfForPrinting(pdfBytes, jobTitle) {
+  if (!app.isPackaged && !app.isReady()) {
+    throw new Error('La aplicación todavía no está lista para abrir el documento.');
+  }
+  const safeTitle = String(jobTitle || 'Documento')
+    .replace(/[<>:"/\\|?*\x00-\x1F]/g, '_')
+    .trim()
+    .slice(0, 90) || 'Documento';
+  const tempDirectory = path.join(os.tmpdir(), 'PrintApp', 'print-jobs');
+  await fs.mkdir(tempDirectory, { recursive: true });
+  const filePath = path.join(tempDirectory, `${safeTitle}-${Date.now()}.pdf`);
+  await fs.writeFile(filePath, Buffer.from(pdfBytes));
+  const openError = await shell.openPath(filePath);
+  if (openError) throw new Error(`No se pudo abrir el PDF: ${openError}`);
+  return { opened: true, filePath };
+}
+
 async function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1440,
@@ -100,6 +119,13 @@ async function createWindow() {
 }
 
 ipcMain.handle('printapp:get-version', () => app.getVersion());
+ipcMain.handle('printapp:print-pdf', async (_event, bytes, jobTitle) => {
+  try {
+    return await openPdfForPrinting(bytes, jobTitle);
+  } catch (error) {
+    return { opened: false, message: error instanceof Error ? error.message : 'No se pudo abrir el PDF.' };
+  }
+});
 ipcMain.handle('printapp:check-for-updates', async () => {
   if (!app.isPackaged) return { state: 'development', message: 'Las actualizaciones están disponibles en la versión instalada.' };
   try {
