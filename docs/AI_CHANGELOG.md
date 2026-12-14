@@ -4,6 +4,18 @@ This is a shared, append-only handoff log for assistants and maintainers. Newest
 
 ---
 
+## 2026-12-14 — Gemini and general coding-agent entry points
+
+- **Goal:** Make the shared handoff discoverable by Gemini and coding agents that automatically look for repository instruction files.
+- **Files added:** `GEMINI.md` and `AGENTS.md`.
+- **Protocol:** Both point assistants to `AI_HANDOFF.md`, `docs/PROJECT_CONTEXT.md`, and this changelog before work, and require a verified handoff after meaningful changes.
+- **Tests:** Documentation-only; no application tests run.
+- **CI status at this check:** The workflow is active. The newest run was still pending; an earlier run was cancelled by a subsequent push/concurrency. Check [GitHub Actions](https://github.com/Layo12gamer/PrintApp/actions) for the final result.
+- **Visibility status:** GitHub still reports the repository as private. The owner must change it manually in Settings; the available connector does not expose that setting.
+- **Next:** Change visibility after reviewing repository contents and history for secrets/licensing; wait for CI; then implement actual Electron packaging and updater release workflow.
+
+---
+
 ## 2026-12-14 — Shared AI handoff, distribution status, and web CI
 
 - **Goal:** Create durable project context for Gemini/ChatGPT/other assistants, make distribution status obvious, and add a baseline web validation workflow.
