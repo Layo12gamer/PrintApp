@@ -27,18 +27,26 @@ jobs:
         with:
           bun-version: latest
 
-      - name: Bump patch version and create release tag
+      - name: Select release version and create tag
         id: version
         shell: pwsh
         run: |
-          node -e "const fs=require('fs'); const p=JSON.parse(fs.readFileSync('package.json','utf8')); const v=p.version.split('.').map(Number); v[2]=(v[2]||0)+1; p.version=v.join('.'); fs.writeFileSync('package.json', JSON.stringify(p,null,2)+'\\n');"
           $version = node -p "require('./package.json').version"
           $tag = "v$version"
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add package.json
-          git commit -m "chore(release): $tag"
-          git push origin HEAD:main
+          $existingTag = git ls-remote --tags origin "refs/tags/$tag"
+          if ($existingTag) {
+            $parts = $version.Split('.')
+            $parts[2] = ([int]$parts[2] + 1).ToString()
+            $nextVersion = $parts -join '.'
+            node -e "const fs=require('fs'); const p=JSON.parse(fs.readFileSync('package.json','utf8')); p.version='$nextVersion'; fs.writeFileSync('package.json', JSON.stringify(p,null,2)+'\\n');"
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add package.json
+            git commit -m "chore(release): v$nextVersion"
+            git push origin HEAD:main
+            $version = $nextVersion
+            $tag = "v$version"
+          }
           git tag $tag
           git push origin $tag
           "VERSION=$version" >> $env:GITHUB_ENV
@@ -47,6 +55,39 @@ jobs:
 
       - name: Install dependencies
         run: bun install
+
+      - name: Create Windows app icon from the Print App logo
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Drawing
+          New-Item -ItemType Directory -Force -Path build | Out-Null
+          $source = [System.Drawing.Image]::FromFile((Join-Path $PWD 'public/assets/aistudio/AppIco_8f9019d8.jpeg'))
+          $bitmap = New-Object System.Drawing.Bitmap 256, 256, ([System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
+          $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+          $graphics.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+          $graphics.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::HighQuality
+          $graphics.DrawImage($source, 0, 0, 256, 256)
+          $bitmap.Save((Join-Path $PWD 'build/print-app.png'), [System.Drawing.Imaging.ImageFormat]::Png)
+          $graphics.Dispose()
+          $bitmap.Dispose()
+          $source.Dispose()
+          $png = [System.IO.File]::ReadAllBytes((Join-Path $PWD 'build/print-app.png'))
+          $stream = [System.IO.File]::Create((Join-Path $PWD 'build/print-app.ico'))
+          $writer = New-Object System.IO.BinaryWriter($stream)
+          $writer.Write([UInt16]0)
+          $writer.Write([UInt16]1)
+          $writer.Write([UInt16]1)
+          $writer.Write([byte]0)
+          $writer.Write([byte]0)
+          $writer.Write([byte]0)
+          $writer.Write([byte]0)
+          $writer.Write([UInt16]1)
+          $writer.Write([UInt16]32)
+          $writer.Write([UInt32]$png.Length)
+          $writer.Write([UInt32]22)
+          $writer.Write($png)
+          $writer.Dispose()
+          $stream.Dispose()
 
       - name: Build desktop web assets
         run: bun run build:desktop
