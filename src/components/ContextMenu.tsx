@@ -4,10 +4,12 @@ import {
   AlignCenterVertical,
   AlignEndHorizontal,
   AlignEndVertical,
+  AlignLeft,
   AlignStartHorizontal,
   AlignStartVertical,
   ArrowDown,
   ArrowUp,
+  Bold,
   CheckSquare,
   ClipboardPaste,
   Copy,
@@ -20,13 +22,17 @@ import {
   FlipVertical2,
   Grid2x2,
   Group,
+  Highlighter,
   ImagePlus,
+  Italic,
   Layers,
+  Link2,
   Lock,
   Maximize2,
   Move,
   Palette,
   PenTool,
+  Redo2,
   RefreshCw,
   RotateCw,
   Ruler,
@@ -35,13 +41,16 @@ import {
   SlidersHorizontal,
   Sparkles,
   Square,
+  Table2,
   Trash2,
   Type,
+  Underline,
+  Undo2,
   Ungroup,
   Unlock,
   Unlink,
 } from 'lucide-react';
-import type { PageDocument, PageElement } from '../types/print';
+import type { ImageWrapMode, PageDocument, PageElement } from '../types/print';
 import {
   isDrawingElement,
   isIconElement,
@@ -53,6 +62,7 @@ import {
 export type ContextMenuKind =
   | 'image'
   | 'text'
+  | 'text-selection'
   | 'shape'
   | 'multi'
   | 'grid'
@@ -60,6 +70,8 @@ export type ContextMenuKind =
   | 'empty';
 
 export type ContextMenuAction =
+  | 'undo'
+  | 'redo'
   | 'cut'
   | 'copy'
   | 'duplicate'
@@ -68,9 +80,25 @@ export type ContextMenuAction =
   | 'group'
   | 'ungroup'
   | 'editText'
+  | 'insertText'
   | 'toggleDocumentBody'
+  | 'bold'
+  | 'italic'
+  | 'underline'
+  | 'textColor'
+  | 'highlightColor'
+  | 'insertLink'
+  | 'paragraphOptions'
   | 'crop'
   | 'replaceImage'
+  | 'wrapInline'
+  | 'wrapSquare'
+  | 'wrapTight'
+  | 'wrapTopBottom'
+  | 'wrapBehind'
+  | 'wrapInFront'
+  | 'positionFixed'
+  | 'positionMoveWithText'
   | 'fitMargins'
   | 'fitPage'
   | 'openProperties'
@@ -78,6 +106,7 @@ export type ContextMenuAction =
   | 'openBorders'
   | 'flipH'
   | 'flipV'
+  | 'rotate90'
   | 'editVectorNodes'
   | 'saveAsImage'
   | 'toggleLock'
@@ -114,7 +143,8 @@ export type ContextMenuAction =
   | 'zoom100'
   | 'insertImage'
   | 'insertShape'
-  | 'insertTextBox';
+  | 'insertTextBox'
+  | 'insertTable';
 
 export interface ContextMenuState {
   x: number;
@@ -134,7 +164,10 @@ interface ContextMenuProps {
   activePage: PageDocument;
   totalPages: number;
   pageIndex?: number;
+  canUndo?: boolean;
+  canRedo?: boolean;
   canPaste: boolean;
+  canCutOrCopy?: boolean;
   showGrid: boolean;
   showRulers: boolean;
   showMarginGuides: boolean;
@@ -152,10 +185,10 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
   activePage,
   totalPages,
   pageIndex = 0,
+  canUndo = false,
+  canRedo = false,
   canPaste,
-  showGrid,
-  showRulers,
-  showMarginGuides,
+  canCutOrCopy = false,
   onAction,
   onClose,
 }) => {
@@ -239,14 +272,14 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
     <div className="px-3 py-1.5 flex items-center justify-between gap-2 text-[11px] text-slate-600 dark:text-slate-300">
       <span className="inline-flex items-center gap-1.5">
         <Layers className="w-3.5 h-3.5 text-slate-400" />
-        <span>Capas</span>
+        <span>Organizar</span>
       </span>
       <div className="flex items-center gap-1">
         <button
           type="button"
           title="Traer al frente"
           onClick={() => onAction('bringToFront')}
-          className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 hover:bg-blue-100 dark:hover:bg-blue-900/50 text-[10px] cursor-pointer"
+          className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 hover:bg-[#EDE9FE] dark:hover:bg-violet-950/60 text-[10px] cursor-pointer"
         >
           Frente
         </button>
@@ -254,7 +287,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
           type="button"
           title="Subir un nivel"
           onClick={() => onAction('bringForward')}
-          className="p-1 rounded bg-slate-100 dark:bg-slate-800 hover:bg-blue-100 dark:hover:bg-blue-900/50 cursor-pointer"
+          className="p-1 rounded bg-slate-100 dark:bg-slate-800 hover:bg-[#EDE9FE] dark:hover:bg-violet-950/60 cursor-pointer"
         >
           <ArrowUp className="w-3 h-3" />
         </button>
@@ -262,7 +295,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
           type="button"
           title="Bajar un nivel"
           onClick={() => onAction('sendBackward')}
-          className="p-1 rounded bg-slate-100 dark:bg-slate-800 hover:bg-blue-100 dark:hover:bg-blue-900/50 cursor-pointer"
+          className="p-1 rounded bg-slate-100 dark:bg-slate-800 hover:bg-[#EDE9FE] dark:hover:bg-violet-950/60 cursor-pointer"
         >
           <ArrowDown className="w-3 h-3" />
         </button>
@@ -270,7 +303,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
           type="button"
           title="Enviar al fondo"
           onClick={() => onAction('sendToBack')}
-          className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 hover:bg-blue-100 dark:hover:bg-blue-900/50 text-[10px] cursor-pointer"
+          className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 hover:bg-[#EDE9FE] dark:hover:bg-violet-950/60 text-[10px] cursor-pointer"
         >
           Fondo
         </button>
@@ -288,9 +321,11 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
         return `Cuadrícula · ${activeSubject?.name ?? 'Plantilla'}`;
       case 'image':
         return `Imagen · ${activeSubject?.name ?? ''}`;
+      case 'text-selection':
+        return 'Texto seleccionado';
       case 'text':
         return activeSubject
-          ? `Texto · ${activeSubject.name}`
+          ? `Cuadro de texto · ${activeSubject.name}`
           : 'Documento de página';
       case 'shape':
         if (activeSubject && isIconElement(activeSubject)) {
@@ -304,7 +339,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
         return `Página ${pageIndex + 1} · ${pageTarget.title}`;
       case 'empty':
       default:
-        return `Lienzo · ${activePage.title}`;
+        return `Página · ${activePage.title}`;
     }
   })();
 
@@ -313,13 +348,133 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
       ref={menuRef}
       onContextMenu={(e) => e.preventDefault()}
       style={{ left: coords.left, top: coords.top }}
-      className="fixed z-50 w-64 max-h-[85vh] overflow-y-auto rounded-2xl border border-[#DDD6FE] dark:border-slate-700 bg-white/98 dark:bg-slate-900/98 backdrop-blur-sm shadow-2xl py-1.5 select-none"
+      className="fixed z-50 w-68 max-h-[86vh] overflow-y-auto rounded-2xl border border-[#DDD6FE] dark:border-slate-700 bg-white/98 dark:bg-slate-900/98 backdrop-blur-sm shadow-2xl py-1.5 select-none"
     >
       <div className="px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wide text-[#6D28D9] dark:text-violet-300 truncate border-b border-[#EDE9FE] dark:border-slate-800 mb-1">
         {headerTitle}
       </div>
 
-      {/* CONTEXT: PAGE */}
+      {/* CONTEXT: TEXT SELECTION */}
+      {kind === 'text-selection' && (
+        <>
+          <button
+            type="button"
+            disabled={!canCutOrCopy}
+            className={itemCls}
+            onClick={() => onAction('cut')}
+          >
+            <span className={labelLeftCls}>
+              <Scissors className="w-3.5 h-3.5 text-slate-500" />
+              <span>Cortar</span>
+            </span>
+            <span className={kbdCls}>Ctrl+X</span>
+          </button>
+          <button
+            type="button"
+            disabled={!canCutOrCopy}
+            className={itemCls}
+            onClick={() => onAction('copy')}
+          >
+            <span className={labelLeftCls}>
+              <Copy className="w-3.5 h-3.5 text-slate-500" />
+              <span>Copiar</span>
+            </span>
+            <span className={kbdCls}>Ctrl+C</span>
+          </button>
+          <button
+            type="button"
+            disabled={!canPaste}
+            className={itemCls}
+            onClick={() => onAction('paste')}
+          >
+            <span className={labelLeftCls}>
+              <ClipboardPaste className="w-3.5 h-3.5 text-slate-500" />
+              <span>Pegar</span>
+            </span>
+            <span className={kbdCls}>Ctrl+V</span>
+          </button>
+          <button
+            type="button"
+            className={itemCls}
+            onClick={() => onAction('selectAll')}
+          >
+            <span className={labelLeftCls}>
+              <Layers className="w-3.5 h-3.5 text-slate-500" />
+              <span>Seleccionar todo</span>
+            </span>
+            <span className={kbdCls}>Ctrl+A</span>
+          </button>
+          {divider}
+          <div className="px-3 py-1 grid grid-cols-3 gap-1">
+            <button
+              type="button"
+              onClick={() => onAction('bold')}
+              className="h-7 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-[#F5F3FF] hover:text-[#6D28D9] text-[11px] font-medium inline-flex items-center justify-center gap-1 cursor-pointer"
+            >
+              <Bold className="w-3 h-3" />
+              <span>Negrita</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onAction('italic')}
+              className="h-7 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-[#F5F3FF] hover:text-[#6D28D9] text-[11px] font-medium inline-flex items-center justify-center gap-1 cursor-pointer"
+            >
+              <Italic className="w-3 h-3" />
+              <span>Cursiva</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onAction('underline')}
+              className="h-7 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-[#F5F3FF] hover:text-[#6D28D9] text-[11px] font-medium inline-flex items-center justify-center gap-1 cursor-pointer"
+            >
+              <Underline className="w-3 h-3" />
+              <span>Subray.</span>
+            </button>
+          </div>
+          <button
+            type="button"
+            className={itemCls}
+            onClick={() => onAction('textColor')}
+          >
+            <span className={labelLeftCls}>
+              <Palette className="w-3.5 h-3.5 text-[#6D28D9]" />
+              <span>Color de texto</span>
+            </span>
+          </button>
+          <button
+            type="button"
+            className={itemCls}
+            onClick={() => onAction('highlightColor')}
+          >
+            <span className={labelLeftCls}>
+              <Highlighter className="w-3.5 h-3.5 text-amber-500" />
+              <span>Resaltado</span>
+            </span>
+          </button>
+          <button
+            type="button"
+            className={itemCls}
+            onClick={() => onAction('insertLink')}
+          >
+            <span className={labelLeftCls}>
+              <Link2 className="w-3.5 h-3.5 text-[#6D28D9]" />
+              <span>Insertar enlace...</span>
+            </span>
+          </button>
+          <button
+            type="button"
+            className={itemCls}
+            onClick={() => onAction('paragraphOptions')}
+          >
+            <span className={labelLeftCls}>
+              <AlignLeft className="w-3.5 h-3.5 text-slate-500" />
+              <span>Opciones de párrafo</span>
+            </span>
+          </button>
+        </>
+      )}
+
+      {/* CONTEXT: PAGE THUMBNAIL / PAGE */}
       {kind === 'page' && (
         <>
           <button
@@ -329,7 +484,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
           >
             <span className={labelLeftCls}>
               {pageTarget.selectedForPrint ? (
-                <CheckSquare className="w-3.5 h-3.5 text-[#1E40AF]" />
+                <CheckSquare className="w-3.5 h-3.5 text-[#6D28D9]" />
               ) : (
                 <Square className="w-3.5 h-3.5 text-slate-400" />
               )}
@@ -347,11 +502,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
           >
             <span className={labelLeftCls}>
               <FileText className="w-3.5 h-3.5 text-slate-500" />
-              <span>
-                {pageTarget.documentContent?.enabled
-                  ? 'Desactivar escritura en hoja'
-                  : 'Activar escritura en hoja'}
-              </span>
+              <span>Escribir en página</span>
             </span>
           </button>
           {divider}
@@ -362,7 +513,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
           >
             <span className={labelLeftCls}>
               <FilePlus2 className="w-3.5 h-3.5 text-slate-500" />
-              <span>Añadir página nueva</span>
+              <span>Insertar página nueva</span>
             </span>
           </button>
           <button
@@ -415,7 +566,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
           >
             <span className={labelLeftCls}>
               <Ruler className="w-3.5 h-3.5 text-slate-500" />
-              <span>Papel y márgenes</span>
+              <span>Opciones de página</span>
             </span>
           </button>
           {divider}
@@ -464,7 +615,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
           {divider}
           <button type="button" className={itemCls} onClick={() => onAction('group')}>
             <span className={labelLeftCls}>
-              <Group className="w-3.5 h-3.5 text-[#1E40AF]" />
+              <Group className="w-3.5 h-3.5 text-[#6D28D9]" />
               <span>Agrupar elementos</span>
             </span>
             <span className={kbdCls}>Ctrl+G</span>
@@ -492,7 +643,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
                 type="button"
                 title="Alinear a la izquierda"
                 onClick={() => onAction('alignLeft')}
-                className="h-7 rounded border border-slate-200 dark:border-slate-700 hover:bg-blue-50 dark:hover:bg-slate-800 flex items-center justify-center cursor-pointer"
+                className="h-7 rounded border border-slate-200 dark:border-slate-700 hover:bg-[#F5F3FF] dark:hover:bg-slate-800 flex items-center justify-center cursor-pointer"
               >
                 <AlignStartHorizontal className="w-3.5 h-3.5" />
               </button>
@@ -500,7 +651,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
                 type="button"
                 title="Centrar horizontalmente"
                 onClick={() => onAction('alignCenterH')}
-                className="h-7 rounded border border-slate-200 dark:border-slate-700 hover:bg-blue-50 dark:hover:bg-slate-800 flex items-center justify-center cursor-pointer"
+                className="h-7 rounded border border-slate-200 dark:border-slate-700 hover:bg-[#F5F3FF] dark:hover:bg-slate-800 flex items-center justify-center cursor-pointer"
               >
                 <AlignCenterHorizontal className="w-3.5 h-3.5" />
               </button>
@@ -508,7 +659,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
                 type="button"
                 title="Alinear a la derecha"
                 onClick={() => onAction('alignRight')}
-                className="h-7 rounded border border-slate-200 dark:border-slate-700 hover:bg-blue-50 dark:hover:bg-slate-800 flex items-center justify-center cursor-pointer"
+                className="h-7 rounded border border-slate-200 dark:border-slate-700 hover:bg-[#F5F3FF] dark:hover:bg-slate-800 flex items-center justify-center cursor-pointer"
               >
                 <AlignEndHorizontal className="w-3.5 h-3.5" />
               </button>
@@ -516,7 +667,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
                 type="button"
                 title="Alinear arriba"
                 onClick={() => onAction('alignTop')}
-                className="h-7 rounded border border-slate-200 dark:border-slate-700 hover:bg-blue-50 dark:hover:bg-slate-800 flex items-center justify-center cursor-pointer"
+                className="h-7 rounded border border-slate-200 dark:border-slate-700 hover:bg-[#F5F3FF] dark:hover:bg-slate-800 flex items-center justify-center cursor-pointer"
               >
                 <AlignStartVertical className="w-3.5 h-3.5" />
               </button>
@@ -524,7 +675,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
                 type="button"
                 title="Centrar verticalmente"
                 onClick={() => onAction('alignCenterV')}
-                className="h-7 rounded border border-slate-200 dark:border-slate-700 hover:bg-blue-50 dark:hover:bg-slate-800 flex items-center justify-center cursor-pointer"
+                className="h-7 rounded border border-slate-200 dark:border-slate-700 hover:bg-[#F5F3FF] dark:hover:bg-slate-800 flex items-center justify-center cursor-pointer"
               >
                 <AlignCenterVertical className="w-3.5 h-3.5" />
               </button>
@@ -532,7 +683,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
                 type="button"
                 title="Alinear abajo"
                 onClick={() => onAction('alignBottom')}
-                className="h-7 rounded border border-slate-200 dark:border-slate-700 hover:bg-blue-50 dark:hover:bg-slate-800 flex items-center justify-center cursor-pointer"
+                className="h-7 rounded border border-slate-200 dark:border-slate-700 hover:bg-[#F5F3FF] dark:hover:bg-slate-800 flex items-center justify-center cursor-pointer"
               >
                 <AlignEndVertical className="w-3.5 h-3.5" />
               </button>
@@ -541,14 +692,14 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
               <button
                 type="button"
                 onClick={() => onAction('distributeH')}
-                className="h-6 rounded bg-slate-100 dark:bg-slate-800 hover:bg-blue-50 text-[10px] font-medium cursor-pointer"
+                className="h-6 rounded bg-slate-100 dark:bg-slate-800 hover:bg-[#F5F3FF] text-[10px] font-medium cursor-pointer"
               >
                 Distribuir H
               </button>
               <button
                 type="button"
                 onClick={() => onAction('distributeV')}
-                className="h-6 rounded bg-slate-100 dark:bg-slate-800 hover:bg-blue-50 text-[10px] font-medium cursor-pointer"
+                className="h-6 rounded bg-slate-100 dark:bg-slate-800 hover:bg-[#F5F3FF] text-[10px] font-medium cursor-pointer"
               >
                 Distribuir V
               </button>
@@ -600,7 +751,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
                   onClick={() => onAction('editText')}
                 >
                   <span className={labelLeftCls}>
-                    <Type className="w-3.5 h-3.5 text-[#1E40AF]" />
+                    <Type className="w-3.5 h-3.5 text-[#6D28D9]" />
                     <span className="font-medium">Editar texto en sitio</span>
                   </span>
                   <span className={kbdCls}>Doble clic</span>
@@ -638,33 +789,11 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
               </span>
               <span className={kbdCls}>Ctrl+D</span>
             </button>
-            <button
-              type="button"
-              disabled={!canPaste}
-              className={itemCls}
-              onClick={() => onAction('paste')}
-            >
-              <span className={labelLeftCls}>
-                <ClipboardPaste className="w-3.5 h-3.5 text-slate-500" />
-                <span>Pegar</span>
-              </span>
-              <span className={kbdCls}>Ctrl+V</span>
-            </button>
 
             {divider}
 
             {isImageElement(activeSubject) && (
               <>
-                <button
-                  type="button"
-                  className={itemCls}
-                  onClick={() => onAction('crop')}
-                >
-                  <span className={labelLeftCls}>
-                    <Crop className="w-3.5 h-3.5 text-slate-500" />
-                    <span>Recortar imagen</span>
-                  </span>
-                </button>
                 <button
                   type="button"
                   className={itemCls}
@@ -678,6 +807,75 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
                 <button
                   type="button"
                   className={itemCls}
+                  onClick={() => onAction('crop')}
+                >
+                  <span className={labelLeftCls}>
+                    <Crop className="w-3.5 h-3.5 text-slate-500" />
+                    <span>Recortar</span>
+                  </span>
+                </button>
+
+                <div className="px-3 py-1.5 space-y-1.5">
+                  <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-400 block">
+                    Ajustar texto
+                  </span>
+                  <div className="grid grid-cols-3 gap-1">
+                    {(
+                      [
+                        ['inline', 'wrapInline', 'En línea'],
+                        ['square', 'wrapSquare', 'Cuadrado'],
+                        ['tight', 'wrapTight', 'Estrecho'],
+                        ['top-bottom', 'wrapTopBottom', 'Arriba/abajo'],
+                        ['behind', 'wrapBehind', 'Detrás'],
+                        ['in-front', 'wrapInFront', 'Delante'],
+                      ] as Array<[ImageWrapMode, ContextMenuAction, string]>
+                    ).map(([mode, act, label]) => {
+                      const active = (activeSubject.wrapMode ?? 'in-front') === mode;
+                      return (
+                        <button
+                          key={mode}
+                          type="button"
+                          onClick={() => onAction(act)}
+                          className={`h-6 px-1 rounded border text-[9.5px] font-medium truncate cursor-pointer ${
+                            active
+                              ? 'border-[#6D28D9] bg-[#EDE9FE] text-[#6D28D9]'
+                              : 'border-slate-200 dark:border-slate-700 hover:bg-[#F5F3FF]'
+                          }`}
+                        >
+                          {label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="grid grid-cols-2 gap-1 pt-0.5">
+                    <button
+                      type="button"
+                      onClick={() => onAction('positionFixed')}
+                      className={`h-6 rounded border text-[9.5px] font-medium cursor-pointer ${
+                        (activeSubject.anchorMode ?? 'fixed') === 'fixed'
+                          ? 'border-[#6D28D9] bg-[#EDE9FE] text-[#6D28D9]'
+                          : 'border-slate-200 dark:border-slate-700'
+                      }`}
+                    >
+                      Fijo en página
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onAction('positionMoveWithText')}
+                      className={`h-6 rounded border text-[9.5px] font-medium cursor-pointer ${
+                        activeSubject.anchorMode === 'move-with-text'
+                          ? 'border-[#6D28D9] bg-[#EDE9FE] text-[#6D28D9]'
+                          : 'border-slate-200 dark:border-slate-700'
+                      }`}
+                    >
+                      Mover con texto
+                    </button>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  className={itemCls}
                   onClick={() => onAction('fitMargins')}
                 >
                   <span className={labelLeftCls}>
@@ -688,10 +886,25 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
               </>
             )}
 
+            {(isShapeElement(activeSubject) || isDrawingElement(activeSubject)) && (
+              <>
+                <button
+                  type="button"
+                  className={itemCls}
+                  onClick={() => onAction('openFormat')}
+                >
+                  <span className={labelLeftCls}>
+                    <Palette className="w-3.5 h-3.5 text-[#6D28D9]" />
+                    <span>Relleno, contorno y opacidad</span>
+                  </span>
+                </button>
+              </>
+            )}
+
             {hasGridContext && (
               <>
                 {divider}
-                <div className="px-3 py-0.5 text-[10px] font-semibold text-[#1E40AF] dark:text-blue-400">
+                <div className="px-3 py-0.5 text-[10px] font-semibold text-[#6D28D9] dark:text-violet-300">
                   Cuadrícula inteligente
                 </div>
                 <button
@@ -700,7 +913,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
                   onClick={() => onAction('syncGridSizes')}
                 >
                   <span className={labelLeftCls}>
-                    <Grid2x2 className="w-3.5 h-3.5 text-[#1E40AF]" />
+                    <Grid2x2 className="w-3.5 h-3.5 text-[#6D28D9]" />
                     <span>Sincronizar tamaños</span>
                   </span>
                 </button>
@@ -736,16 +949,6 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
                     </span>
                   </button>
                 )}
-                <button
-                  type="button"
-                  className={itemCls}
-                  onClick={() => onAction('openTemplatesPanel')}
-                >
-                  <span className={labelLeftCls}>
-                    <SlidersHorizontal className="w-3.5 h-3.5 text-slate-500" />
-                    <span>Configurar cuadrícula</span>
-                  </span>
-                </button>
               </>
             )}
 
@@ -768,22 +971,30 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
               </button>
             )}
 
-            <div className="px-3 py-1 flex items-center gap-1">
+            <div className="px-3 py-1 grid grid-cols-3 gap-1">
               <button
                 type="button"
                 onClick={() => onAction('flipH')}
-                className="flex-1 h-7 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-[#F5F3FF] hover:border-[#C4B5FD] hover:text-[#6D28D9] text-[11px] font-medium inline-flex items-center justify-center gap-1 cursor-pointer"
+                className="h-7 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-[#F5F3FF] hover:text-[#6D28D9] text-[10px] font-medium inline-flex items-center justify-center gap-1 cursor-pointer"
               >
                 <FlipHorizontal2 className="w-3 h-3" />
-                <span>Voltear H</span>
+                <span>Volt. H</span>
               </button>
               <button
                 type="button"
                 onClick={() => onAction('flipV')}
-                className="flex-1 h-7 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-[#F5F3FF] hover:border-[#C4B5FD] hover:text-[#6D28D9] text-[11px] font-medium inline-flex items-center justify-center gap-1 cursor-pointer"
+                className="h-7 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-[#F5F3FF] hover:text-[#6D28D9] text-[10px] font-medium inline-flex items-center justify-center gap-1 cursor-pointer"
               >
                 <FlipVertical2 className="w-3 h-3" />
-                <span>Voltear V</span>
+                <span>Volt. V</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onAction('rotate90')}
+                className="h-7 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-[#F5F3FF] hover:text-[#6D28D9] text-[10px] font-medium inline-flex items-center justify-center gap-1 cursor-pointer"
+              >
+                <RotateCw className="w-3 h-3" />
+                <span>90°</span>
               </button>
             </div>
 
@@ -794,7 +1005,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
             >
               <span className={labelLeftCls}>
                 <Download className="w-3.5 h-3.5 text-[#6D28D9]" />
-                <span>Guardar como imagen...</span>
+                <span>Guardar como PNG...</span>
               </span>
             </button>
 
@@ -805,23 +1016,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
             >
               <span className={labelLeftCls}>
                 <Move className="w-3.5 h-3.5 text-slate-500" />
-                <span>Tamaño y posición</span>
-              </span>
-            </button>
-            <button
-              type="button"
-              className={itemCls}
-              onClick={() => onAction('openFormat')}
-            >
-              <span className={labelLeftCls}>
-                <Palette className="w-3.5 h-3.5 text-slate-500" />
-                <span>
-                  {isImageElement(activeSubject)
-                    ? 'Ajustes y bordes'
-                    : isShapeElement(activeSubject)
-                      ? 'Relleno, borde y sombra'
-                      : 'Estilo y apariencia'}
-                </span>
+                <span>Propiedades</span>
               </span>
             </button>
 
@@ -853,7 +1048,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
                   <Lock className="w-3.5 h-3.5 text-slate-500" />
                 )}
                 <span>
-                  {allLocked ? 'Desbloquear elemento' : 'Bloquear elemento'}
+                  {allLocked ? 'Desbloquear' : 'Bloquear'}
                 </span>
               </span>
             </button>
@@ -876,9 +1071,58 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
           </>
         )}
 
-      {/* CONTEXT: DOCUMENT BODY OR EMPTY CANVAS */}
+      {/* CONTEXT: EMPTY PAGE / DOCUMENT AREA */}
       {(kind === 'empty' || (kind === 'text' && !activeSubject)) && (
         <>
+          <button
+            type="button"
+            disabled={!canUndo}
+            className={itemCls}
+            onClick={() => onAction('undo')}
+          >
+            <span className={labelLeftCls}>
+              <Undo2 className="w-3.5 h-3.5 text-slate-500" />
+              <span>Deshacer</span>
+            </span>
+            <span className={kbdCls}>Ctrl+Z</span>
+          </button>
+          <button
+            type="button"
+            disabled={!canRedo}
+            className={itemCls}
+            onClick={() => onAction('redo')}
+          >
+            <span className={labelLeftCls}>
+              <Redo2 className="w-3.5 h-3.5 text-slate-500" />
+              <span>Rehacer</span>
+            </span>
+            <span className={kbdCls}>Ctrl+Y</span>
+          </button>
+          {divider}
+          <button
+            type="button"
+            disabled={!canCutOrCopy}
+            className={itemCls}
+            onClick={() => onAction('cut')}
+          >
+            <span className={labelLeftCls}>
+              <Scissors className="w-3.5 h-3.5 text-slate-500" />
+              <span>Cortar</span>
+            </span>
+            <span className={kbdCls}>Ctrl+X</span>
+          </button>
+          <button
+            type="button"
+            disabled={!canCutOrCopy}
+            className={itemCls}
+            onClick={() => onAction('copy')}
+          >
+            <span className={labelLeftCls}>
+              <Copy className="w-3.5 h-3.5 text-slate-500" />
+              <span>Copiar</span>
+            </span>
+            <span className={kbdCls}>Ctrl+C</span>
+          </button>
           <button
             type="button"
             disabled={!canPaste}
@@ -887,13 +1131,12 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
           >
             <span className={labelLeftCls}>
               <ClipboardPaste className="w-3.5 h-3.5 text-slate-500" />
-              <span>Pegar aquí</span>
+              <span>Pegar</span>
             </span>
             <span className={kbdCls}>Ctrl+V</span>
           </button>
           <button
             type="button"
-            disabled={activePage.elements.length === 0}
             className={itemCls}
             onClick={() => onAction('selectAll')}
           >
@@ -904,6 +1147,16 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
             <span className={kbdCls}>Ctrl+A</span>
           </button>
           {divider}
+          <button
+            type="button"
+            className={itemCls}
+            onClick={() => onAction('insertText')}
+          >
+            <span className={labelLeftCls}>
+              <FileText className="w-3.5 h-3.5 text-[#6D28D9]" />
+              <span>Insertar texto</span>
+            </span>
+          </button>
           <button
             type="button"
             className={itemCls}
@@ -937,61 +1190,22 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
           <button
             type="button"
             className={itemCls}
-            onClick={() => onAction('toggleDocumentBody')}
+            onClick={() => onAction('insertTable')}
           >
             <span className={labelLeftCls}>
-              <FileText className="w-3.5 h-3.5 text-[#1E40AF]" />
-              <span>
-                {activePage.documentContent?.enabled
-                  ? 'Alternar modo Objetos / Texto'
-                  : 'Activar escritura directa en hoja'}
-              </span>
+              <Table2 className="w-3.5 h-3.5 text-slate-500" />
+              <span>Insertar tabla</span>
             </span>
           </button>
           {divider}
           <button
             type="button"
             className={itemCls}
-            onClick={() => onAction('toggleGrid')}
+            onClick={() => onAction('addPage')}
           >
             <span className={labelLeftCls}>
-              <Grid2x2 className="w-3.5 h-3.5 text-slate-500" />
-              <span>{showGrid ? 'Ocultar cuadrícula' : 'Mostrar cuadrícula'}</span>
-            </span>
-          </button>
-          <button
-            type="button"
-            className={itemCls}
-            onClick={() => onAction('toggleRulers')}
-          >
-            <span className={labelLeftCls}>
-              <Ruler className="w-3.5 h-3.5 text-slate-500" />
-              <span>{showRulers ? 'Ocultar reglas' : 'Mostrar reglas'}</span>
-            </span>
-          </button>
-          <button
-            type="button"
-            className={itemCls}
-            onClick={() => onAction('toggleMarginGuides')}
-          >
-            <span className={labelLeftCls}>
-              <Square className="w-3.5 h-3.5 text-slate-500" />
-              <span>
-                {showMarginGuides
-                  ? 'Ocultar guías de margen'
-                  : 'Mostrar guías de margen'}
-              </span>
-            </span>
-          </button>
-          {divider}
-          <button
-            type="button"
-            className={itemCls}
-            onClick={() => onAction('zoomFull')}
-          >
-            <span className={labelLeftCls}>
-              <Maximize2 className="w-3.5 h-3.5 text-slate-500" />
-              <span>Ajustar hoja a pantalla</span>
+              <FilePlus2 className="w-3.5 h-3.5 text-slate-500" />
+              <span>Insertar página</span>
             </span>
           </button>
           <button
@@ -1001,27 +1215,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
           >
             <span className={labelLeftCls}>
               <SlidersHorizontal className="w-3.5 h-3.5 text-slate-500" />
-              <span>Configurar papel y márgenes</span>
-            </span>
-          </button>
-          <button
-            type="button"
-            className={itemCls}
-            onClick={() => onAction('toggleOrientation')}
-          >
-            <span className={labelLeftCls}>
-              <RotateCw className="w-3.5 h-3.5 text-slate-500" />
-              <span>Cambiar orientación</span>
-            </span>
-          </button>
-          <button
-            type="button"
-            className={itemCls}
-            onClick={() => onAction('addPage')}
-          >
-            <span className={labelLeftCls}>
-              <FilePlus2 className="w-3.5 h-3.5 text-slate-500" />
-              <span>Añadir página nueva</span>
+              <span>Opciones de página</span>
             </span>
           </button>
         </>

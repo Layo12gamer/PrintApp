@@ -11,6 +11,7 @@ import {
   drawRoundedRectIndividual,
   drawShapePathOnCtx,
   drawVectorNodesPathOnCtx,
+  isLineLikeShape,
   normalizeCornerRadiiMm,
   resolveCanvasFill,
   VECTOR_ICONS,
@@ -23,6 +24,7 @@ import {
   isTextElement,
   type CornerRadiiMm,
   type ImageAsset,
+  type PageDocument,
   type PageDrawingElement,
   type PageElement,
   type PageIconElement,
@@ -34,13 +36,44 @@ import {
 
 export interface PdfGenerationOptions {
   pageIds?: string[];
+  pagesOverride?: PageDocument[];
   copies?: number;
   collate?: boolean;
+  colorMode?: 'color' | 'grayscale';
+  quality?: 'draft' | 'normal' | 'high';
+  pagesPerSheet?: 1 | 2 | 4;
 }
 
 const PDF_RASTER_PX_PER_MM = 11.811; // ~300 DPI for crisp rasterized shapes/borders/filters
 
-async function canvasToPngBytes(canvas: HTMLCanvasElement): Promise<Uint8Array> {
+function resolveDpiScale(quality?: 'draft' | 'normal' | 'high'): number {
+  if (quality === 'draft') return 5.5;
+  if (quality === 'normal') return 8.5;
+  return PDF_RASTER_PX_PER_MM;
+}
+
+function applyGrayscaleToCanvas(canvas: HTMLCanvasElement): HTMLCanvasElement {
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return canvas;
+  const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  const data = imgData.data;
+  for (let i = 0; i < data.length; i += 4) {
+    const lum = Math.round(data[i] * 0.299 + data[i + 1] * 0.587 + data[i + 2] * 0.114);
+    data[i] = lum;
+    data[i + 1] = lum;
+    data[i + 2] = lum;
+  }
+  ctx.putImageData(imgData, 0, 0);
+  return canvas;
+}
+
+async function canvasToPngBytes(
+  canvas: HTMLCanvasElement,
+  grayscale = false
+): Promise<Uint8Array> {
+  if (grayscale) {
+    applyGrayscaleToCanvas(canvas);
+  }
   const blob = await new Promise<Blob>((resolve, reject) => {
     canvas.toBlob((b) => {
       if (b) resolve(b);
@@ -52,7 +85,9 @@ async function canvasToPngBytes(canvas: HTMLCanvasElement): Promise<Uint8Array> 
 
 async function prepareImageBytesForPdf(
   asset: ImageAsset,
-  element: PageImageElement
+  element: PageImageElement,
+  dpiPxPerMm = PDF_RASTER_PX_PER_MM,
+  grayscale = false
 ): Promise<{
   bytes: Uint8Array;
   format: 'jpg' | 'png';
@@ -72,6 +107,7 @@ async function prepareImageBytesForPdf(
   const hasFlip = Boolean(element.flipX || element.flipY);
 
   const needsCanvasProcessing =
+    grayscale ||
     Boolean(element.crop) ||
     hasFilters ||
     hasBorder ||
@@ -100,8 +136,8 @@ async function prepareImageBytesForPdf(
   const sw = element.crop ? element.crop.widthPx : bitmap.width;
   const sh = element.crop ? element.crop.heightPx : bitmap.height;
 
-  // If no styling/shadow/border/radius/flip, render at native crop resolution for zero quality loss
-  if (!hasFilters && !hasBorder && !hasRadius && !hasShadow && !hasFlip) {
+  // If no styling/shadow/border/radius/flip/grayscale, render at native crop resolution for zero quality loss
+  if (!grayscale && !hasFilters && !hasBorder && !hasRadius && !hasShadow && !hasFlip) {
     const offscreen = document.createElement('canvas');
     offscreen.width = Math.max(1, Math.round(sw));
     offscreen.height = Math.max(1, Math.round(sh));
@@ -113,16 +149,16 @@ async function prepareImageBytesForPdf(
     ctx.drawImage(bitmap, sx, sy, sw, sh, 0, 0, offscreen.width, offscreen.height);
     bitmap.close();
     return {
-      bytes: await canvasToPngBytes(offscreen),
+      bytes: await canvasToPngBytes(offscreen, false),
       format: 'png',
       padXMm: 0,
       padYMm: 0,
     };
   }
 
-  // Render styled image at ~300 DPI relative to physical mm size (capped at 2400px)
+  // Render styled image at configured DPI relative to physical mm size (capped at 2400px)
   const scaleFactor = Math.min(
-    PDF_RASTER_PX_PER_MM,
+    dpiPxPerMm,
     2400 / Math.max(1, element.widthMm, element.heightMm)
   );
   const imgW = Math.max(1, Math.round(element.widthMm * scaleFactor));
@@ -186,6 +222,8 @@ async function prepareImageBytesForPdf(
     ctx.lineWidth = borderPx;
     if (element.border.style === 'dashed') {
       ctx.setLineDash([borderPx * 3, borderPx * 2]);
+    } else if (element.border.style === 'dotted') {
+      ctx.setLineDash([Math.max(1.5, borderPx), Math.max(2.5, borderPx * 1.8)]);
     }
     drawRoundedRectIndividual(ctx, padPx, padPx, imgW, imgH, radiiPx);
     ctx.stroke();
@@ -193,7 +231,7 @@ async function prepareImageBytesForPdf(
   }
 
   return {
-    bytes: await canvasToPngBytes(offscreen),
+    bytes: await canvasToPngBytes(offscreen, grayscale),
     format: 'png',
     padXMm: padMm,
     padYMm: padMm,
@@ -201,10 +239,12 @@ async function prepareImageBytesForPdf(
 }
 
 async function renderShapeToPngBytes(
-  el: PageShapeElement
+  el: PageShapeElement,
+  dpiPxPerMm = PDF_RASTER_PX_PER_MM,
+  grayscale = false
 ): Promise<{ bytes: Uint8Array; padMm: number }> {
   const scaleFactor = Math.min(
-    PDF_RASTER_PX_PER_MM,
+    dpiPxPerMm,
     2000 / Math.max(1, el.widthMm, el.heightMm)
   );
   const wPx = Math.max(4, Math.round(el.widthMm * scaleFactor));
@@ -245,18 +285,20 @@ async function renderShapeToPngBytes(
   ctx.lineJoin = 'round';
   if (el.stroke.style === 'dashed' || el.shapeType === 'dashed-line') {
     ctx.setLineDash([Math.max(4, strokePx * 3), Math.max(3, strokePx * 2)]);
+  } else if (el.stroke.style === 'dotted') {
+    ctx.setLineDash([Math.max(1.5, strokePx), Math.max(2.5, strokePx * 1.8)]);
   }
 
   drawShapePathOnCtx(ctx, el, cx, cy, wPx, hPx, scaleFactor);
 
-  if (el.shapeType === 'line' || el.shapeType === 'dashed-line') {
+  if (isLineLikeShape(el.shapeType)) {
     ctx.lineWidth = Math.max(2, strokePx || 1.2 * scaleFactor);
     ctx.strokeStyle = el.stroke.enabled
       ? el.stroke.color
       : el.fill.color || '#6D28D9';
     ctx.stroke();
     ctx.restore();
-    return { bytes: await canvasToPngBytes(canvas), padMm };
+    return { bytes: await canvasToPngBytes(canvas, grayscale), padMm };
   }
 
   const fillStyle = resolveCanvasFill(ctx, el.fill, padPx, padPx, wPx, hPx);
@@ -270,12 +312,16 @@ async function renderShapeToPngBytes(
   }
   ctx.restore();
 
-  return { bytes: await canvasToPngBytes(canvas), padMm };
+  return { bytes: await canvasToPngBytes(canvas, grayscale), padMm };
 }
 
-async function renderIconToPngBytes(el: PageIconElement): Promise<Uint8Array> {
+async function renderIconToPngBytes(
+  el: PageIconElement,
+  dpiPxPerMm = PDF_RASTER_PX_PER_MM,
+  grayscale = false
+): Promise<Uint8Array> {
   const scaleFactor = Math.min(
-    PDF_RASTER_PX_PER_MM,
+    dpiPxPerMm,
     1500 / Math.max(1, el.widthMm, el.heightMm)
   );
   const wPx = Math.max(16, Math.round(el.widthMm * scaleFactor));
@@ -337,14 +383,16 @@ async function renderIconToPngBytes(el: PageIconElement): Promise<Uint8Array> {
   }
 
   ctx.restore();
-  return canvasToPngBytes(canvas);
+  return canvasToPngBytes(canvas, grayscale);
 }
 
 async function renderDrawingToPngBytes(
-  el: PageDrawingElement
+  el: PageDrawingElement,
+  dpiPxPerMm = PDF_RASTER_PX_PER_MM,
+  grayscale = false
 ): Promise<{ bytes: Uint8Array; padMm: number }> {
   const scaleFactor = Math.min(
-    PDF_RASTER_PX_PER_MM,
+    dpiPxPerMm,
     2000 / Math.max(1, el.widthMm, el.heightMm)
   );
   const wPx = Math.max(4, Math.round(el.widthMm * scaleFactor));
@@ -367,6 +415,16 @@ async function renderDrawingToPngBytes(
     ctx.translate(-cx, -cy);
   }
 
+  const applyDrawDash = (strokePx: number) => {
+    if (el.strokeStyle === 'dashed') {
+      ctx.setLineDash([Math.max(4, strokePx * 3), Math.max(3, strokePx * 2)]);
+    } else if (el.strokeStyle === 'dotted') {
+      ctx.setLineDash([Math.max(1, strokePx * 0.4), Math.max(3, strokePx * 2.2)]);
+    } else {
+      ctx.setLineDash([]);
+    }
+  };
+
   if (el.vectorNodes && el.vectorNodes.length > 0) {
     drawVectorNodesPathOnCtx(
       ctx,
@@ -383,16 +441,20 @@ async function renderDrawingToPngBytes(
         ctx.fill();
       }
     }
+    const swPx = Math.max(1, el.strokeWidthMm * scaleFactor);
     ctx.strokeStyle = el.strokeColor;
-    ctx.lineWidth = Math.max(1, el.strokeWidthMm * scaleFactor);
+    ctx.lineWidth = swPx;
     ctx.lineCap = el.lineCap ?? 'round';
     ctx.lineJoin = 'round';
+    applyDrawDash(swPx);
     ctx.stroke();
   } else if (el.points.length > 0) {
+    const swPx = Math.max(1, el.strokeWidthMm * scaleFactor);
     ctx.strokeStyle = el.strokeColor;
-    ctx.lineWidth = Math.max(1, el.strokeWidthMm * scaleFactor);
+    ctx.lineWidth = swPx;
     ctx.lineCap = el.lineCap ?? 'round';
     ctx.lineJoin = 'round';
+    applyDrawDash(swPx);
     if (el.brushStyle === 'brush') {
       ctx.globalAlpha = 0.85;
     }
@@ -407,14 +469,16 @@ async function renderDrawingToPngBytes(
   }
 
   ctx.restore();
-  return { bytes: await canvasToPngBytes(canvas), padMm };
+  return { bytes: await canvasToPngBytes(canvas, grayscale), padMm };
 }
 
 async function renderTextBoxToPngBytes(
-  el: PageTextElement
+  el: PageTextElement,
+  dpiPxPerMm = PDF_RASTER_PX_PER_MM,
+  grayscale = false
 ): Promise<{ bytes: Uint8Array; padMm: number }> {
   const scaleFactor = Math.min(
-    PDF_RASTER_PX_PER_MM,
+    dpiPxPerMm,
     2200 / Math.max(1, el.widthMm, el.heightMm)
   );
   const canvas = renderRichHtmlToCanvas({
@@ -431,7 +495,7 @@ async function renderTextBoxToPngBytes(
     paddingMm: el.paddingMm ?? 2,
     verticalAlign: el.verticalAlign ?? 'top',
   });
-  return { bytes: await canvasToPngBytes(canvas), padMm: 0 };
+  return { bytes: await canvasToPngBytes(canvas, grayscale), padMm: 0 };
 }
 
 export async function exportPageElementToPngBlob(
@@ -477,18 +541,23 @@ export async function generateProjectPdf(
   pdfBytes: Uint8Array;
   renderedPageIds: string[];
 }> {
-  const pdfDoc = await PDFDocument.create();
-  pdfDoc.setTitle(project.name);
-  pdfDoc.setCreator('layCO Print App');
-  pdfDoc.setProducer('layCO Print App (pdf-lib)');
+  const sourcePdfDoc = await PDFDocument.create();
+  sourcePdfDoc.setTitle(project.name);
+  sourcePdfDoc.setCreator('layCO Print App');
+  sourcePdfDoc.setProducer('layCO Print App (pdf-lib)');
 
-  const targetPageIds = options?.pageIds?.length
-    ? new Set(options.pageIds)
-    : new Set(
-        project.pages.filter((p) => p.selectedForPrint).map((p) => p.id)
-      );
+  let pagesToExport: PageDocument[];
+  if (options?.pagesOverride && options.pagesOverride.length > 0) {
+    pagesToExport = options.pagesOverride;
+  } else {
+    const targetPageIds = options?.pageIds?.length
+      ? new Set(options.pageIds)
+      : new Set(
+          project.pages.filter((p) => p.selectedForPrint).map((p) => p.id)
+        );
+    pagesToExport = project.pages.filter((p) => targetPageIds.has(p.id));
+  }
 
-  const pagesToExport = project.pages.filter((p) => targetPageIds.has(p.id));
   if (pagesToExport.length === 0) {
     throw new Error(
       'No hay páginas seleccionadas para generar el documento PDF.'
@@ -497,12 +566,15 @@ export async function generateProjectPdf(
 
   const copies = Math.max(1, Math.min(99, options?.copies ?? 1));
   const collate = options?.collate ?? true;
+  const grayscale = options?.colorMode === 'grayscale';
+  const dpiPxPerMm = resolveDpiScale(options?.quality);
+  const pagesPerSheet = options?.pagesPerSheet ?? 1;
 
   const assetCache = new Map<string, ImageAsset>();
 
   const drawRotatedElement = (
     pdfPage: ReturnType<PDFDocument['addPage']>,
-    embedded: Awaited<ReturnType<typeof pdfDoc.embedPng>>,
+    embedded: Awaited<ReturnType<typeof sourcePdfDoc.embedPng>>,
     el: PageElement,
     pageHeightPt: number,
     padXMm = 0,
@@ -531,12 +603,14 @@ export async function generateProjectPdf(
     });
   };
 
-  const renderSinglePage = async (pageDoc: (typeof pagesToExport)[number]) => {
+  const renderSinglePage = async (
+    targetDoc: PDFDocument,
+    pageDoc: PageDocument
+  ) => {
     const pageWidthPt = mmToPt(pageDoc.widthMm);
     const pageHeightPt = mmToPt(pageDoc.heightMm);
-    const pdfPage = pdfDoc.addPage([pageWidthPt, pageHeightPt]);
+    const pdfPage = targetDoc.addPage([pageWidthPt, pageHeightPt]);
 
-    // 1. Render Document Body Rich Text (if enabled) inside printable margins
     if (
       pageDoc.documentContent?.enabled &&
       pageDoc.documentContent.html.trim()
@@ -550,13 +624,13 @@ export async function generateProjectPdf(
         pageDoc.heightMm - pageDoc.marginsMm.top - pageDoc.marginsMm.bottom
       );
       const docScale = Math.min(
-        PDF_RASTER_PX_PER_MM,
+        dpiPxPerMm,
         2400 / Math.max(1, printableW, printableH)
       );
       const docCanvas = renderPageDocumentBodyToCanvas(pageDoc, docScale);
       if (docCanvas) {
-        const docBytes = await canvasToPngBytes(docCanvas);
-        const embeddedDoc = await pdfDoc.embedPng(docBytes);
+        const docBytes = await canvasToPngBytes(docCanvas, grayscale);
+        const embeddedDoc = await targetDoc.embedPng(docBytes);
         pdfPage.drawImage(embeddedDoc, {
           x: mmToPt(pageDoc.marginsMm.left),
           y: pageHeightPt - mmToPt(pageDoc.marginsMm.top + printableH),
@@ -582,48 +656,118 @@ export async function generateProjectPdf(
         }
         const { bytes, format, padXMm, padYMm } = await prepareImageBytesForPdf(
           asset,
-          el
+          el,
+          dpiPxPerMm,
+          grayscale
         );
         const embedded =
           format === 'png'
-            ? await pdfDoc.embedPng(bytes)
-            : await pdfDoc.embedJpg(bytes);
+            ? await targetDoc.embedPng(bytes)
+            : await targetDoc.embedJpg(bytes);
         drawRotatedElement(pdfPage, embedded, el, pageHeightPt, padXMm, padYMm);
       } else if (isShapeElement(el)) {
-        const { bytes, padMm } = await renderShapeToPngBytes(el);
-        const embedded = await pdfDoc.embedPng(bytes);
+        const { bytes, padMm } = await renderShapeToPngBytes(el, dpiPxPerMm, grayscale);
+        const embedded = await targetDoc.embedPng(bytes);
         drawRotatedElement(pdfPage, embedded, el, pageHeightPt, padMm, padMm);
       } else if (isIconElement(el)) {
-        const bytes = await renderIconToPngBytes(el);
-        const embedded = await pdfDoc.embedPng(bytes);
+        const bytes = await renderIconToPngBytes(el, dpiPxPerMm, grayscale);
+        const embedded = await targetDoc.embedPng(bytes);
         drawRotatedElement(pdfPage, embedded, el, pageHeightPt, 0, 0);
       } else if (isDrawingElement(el)) {
-        const { bytes, padMm } = await renderDrawingToPngBytes(el);
-        const embedded = await pdfDoc.embedPng(bytes);
+        const { bytes, padMm } = await renderDrawingToPngBytes(el, dpiPxPerMm, grayscale);
+        const embedded = await targetDoc.embedPng(bytes);
         drawRotatedElement(pdfPage, embedded, el, pageHeightPt, padMm, padMm);
       } else if (isTextElement(el)) {
-        const { bytes, padMm } = await renderTextBoxToPngBytes(el);
-        const embedded = await pdfDoc.embedPng(bytes);
+        const { bytes, padMm } = await renderTextBoxToPngBytes(el, dpiPxPerMm, grayscale);
+        const embedded = await targetDoc.embedPng(bytes);
         drawRotatedElement(pdfPage, embedded, el, pageHeightPt, padMm, padMm);
+      }
+    }
+  };
+
+  if (pagesPerSheet === 1) {
+    if (collate) {
+      for (let copyIdx = 0; copyIdx < copies; copyIdx++) {
+        for (const pageDoc of pagesToExport) {
+          await renderSinglePage(sourcePdfDoc, pageDoc);
+        }
+      }
+    } else {
+      for (const pageDoc of pagesToExport) {
+        for (let copyIdx = 0; copyIdx < copies; copyIdx++) {
+          await renderSinglePage(sourcePdfDoc, pageDoc);
+        }
+      }
+    }
+    const pdfBytes = await sourcePdfDoc.save();
+    return {
+      pdfBytes,
+      renderedPageIds: pagesToExport.map((p) => p.id),
+    };
+  }
+
+  // N-Up imposition (2 or 4 pages per physical sheet)
+  for (const pageDoc of pagesToExport) {
+    await renderSinglePage(sourcePdfDoc, pageDoc);
+  }
+  const sheetDoc = await PDFDocument.create();
+  sheetDoc.setTitle(project.name);
+  sheetDoc.setCreator('layCO Print App');
+  sheetDoc.setProducer('layCO Print App (pdf-lib N-Up)');
+
+  const embeddedPages = await sheetDoc.embedPages(sourcePdfDoc.getPages());
+  const firstSheet = pagesToExport[0];
+  const baseW = mmToPt(firstSheet.widthMm);
+  const baseH = mmToPt(firstSheet.heightMm);
+
+  const buildSheetSequence = async () => {
+    const sheetWidthPt = pagesPerSheet === 2 ? Math.max(baseW, baseH) : baseW;
+    const sheetHeightPt = pagesPerSheet === 2 ? Math.min(baseW, baseH) : baseH;
+    const cols = 2;
+    const rows = pagesPerSheet === 2 ? 1 : 2;
+    const cellW = sheetWidthPt / cols;
+    const cellH = sheetHeightPt / rows;
+    const gapPt = mmToPt(4);
+
+    for (let i = 0; i < embeddedPages.length; i += pagesPerSheet) {
+      const sheetPage = sheetDoc.addPage([sheetWidthPt, sheetHeightPt]);
+      for (let slot = 0; slot < pagesPerSheet; slot++) {
+        const emb = embeddedPages[i + slot];
+        if (!emb) break;
+        const col = slot % cols;
+        const row = Math.floor(slot / cols);
+        const availW = cellW - gapPt * 2;
+        const availH = cellH - gapPt * 2;
+        const scale = Math.min(availW / emb.width, availH / emb.height);
+        const drawW = emb.width * scale;
+        const drawH = emb.height * scale;
+        const x = col * cellW + (cellW - drawW) / 2;
+        const y = sheetHeightPt - (row + 1) * cellH + (cellH - drawH) / 2;
+        sheetPage.drawPage(emb, { x, y, width: drawW, height: drawH });
       }
     }
   };
 
   if (collate) {
     for (let copyIdx = 0; copyIdx < copies; copyIdx++) {
-      for (const pageDoc of pagesToExport) {
-        await renderSinglePage(pageDoc);
-      }
+      await buildSheetSequence();
     }
   } else {
-    for (const pageDoc of pagesToExport) {
-      for (let copyIdx = 0; copyIdx < copies; copyIdx++) {
-        await renderSinglePage(pageDoc);
+    // Non-collated N-up repeats each sheet
+    await buildSheetSequence();
+    if (copies > 1) {
+      const baseCount = sheetDoc.getPageCount();
+      const pagesCopy = await sheetDoc.copyPages(
+        sheetDoc,
+        Array.from({ length: baseCount }, (_, idx) => idx)
+      );
+      for (let copyIdx = 1; copyIdx < copies; copyIdx++) {
+        pagesCopy.forEach((p) => sheetDoc.addPage(p));
       }
     }
   }
 
-  const pdfBytes = await pdfDoc.save();
+  const pdfBytes = await sheetDoc.save();
   return {
     pdfBytes,
     renderedPageIds: pagesToExport.map((p) => p.id),

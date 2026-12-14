@@ -3,12 +3,22 @@ import {
   drawRoundedRectIndividual,
   normalizeCornerRadiiMm,
 } from './vectorLibrary';
-import type {
-  CornerRadiiMm,
-  PageDocument,
-  StrokeStyle,
-  TextAlignType,
+import {
+  isImageElement,
+  type CornerRadiiMm,
+  type ImageWrapMode,
+  type PageDocument,
+  type StrokeStyle,
+  type TextAlignType,
 } from '../types/print';
+
+export interface TextWrapObstacle {
+  xMm: number;
+  yMm: number;
+  widthMm: number;
+  heightMm: number;
+  wrapMode: ImageWrapMode;
+}
 
 interface InlineStyleState {
   fontFamily: string;
@@ -46,6 +56,7 @@ interface ParsedBlock {
   borderColor?: string;
   borderLeftColor?: string;
   borderWidthMm?: number;
+  tableRows?: string[][];
 }
 
 interface MeasuredWordToken {
@@ -118,6 +129,10 @@ function parseInlineStyleFromElement(
   if (tag === 'i' || tag === 'em') next.italic = true;
   if (tag === 'u') next.underline = true;
   if (tag === 's' || tag === 'strike' || tag === 'del') next.strikethrough = true;
+  if (tag === 'a') {
+    next.color = '#6D28D9';
+    next.underline = true;
+  }
   if (tag === 'sup') next.script = 'sup';
   if (tag === 'sub') next.script = 'sub';
 
@@ -419,6 +434,32 @@ function parseHtmlToBlocks(html: string): ParsedBlock[] {
         return;
       }
 
+      if (tag === 'table') {
+        const tableRows: string[][] = [];
+        el.querySelectorAll('tr').forEach((tr) => {
+          const rowCells: string[] = [];
+          tr.querySelectorAll('th, td').forEach((cell) => {
+            rowCells.push((cell.textContent || '').trim());
+          });
+          if (rowCells.length > 0) tableRows.push(rowCells);
+        });
+        if (tableRows.length > 0) {
+          blocks.push({
+            runs: [],
+            align: 'left',
+            lineHeight: 1.3,
+            spaceBeforePt: 4,
+            spaceAfterPt: 6,
+            indentLevel: listDepth,
+            marginLeftMm: 0,
+            listType: 'none',
+            listIndex: 0,
+            tableRows,
+          });
+        }
+        return;
+      }
+
       if (
         tag === 'p' ||
         tag === 'div' ||
@@ -430,7 +471,7 @@ function parseHtmlToBlocks(html: string): ParsedBlock[] {
       ) {
         // Check if div wraps block children
         const hasBlockChildren = Array.from(el.children).some((c) =>
-          ['p', 'div', 'h1', 'h2', 'h3', 'ul', 'ol', 'blockquote'].includes(
+          ['p', 'div', 'h1', 'h2', 'h3', 'ul', 'ol', 'blockquote', 'table'].includes(
             c.tagName.toLowerCase()
           )
         );
@@ -543,6 +584,7 @@ export interface RichTextRenderOptions {
   paddingMm?: number;
   verticalAlign?: 'top' | 'middle' | 'bottom';
   clipToHeight?: boolean;
+  wrapObstacles?: TextWrapObstacle[];
 }
 
 export function renderRichHtmlToCanvas(
@@ -562,6 +604,7 @@ export function renderRichHtmlToCanvas(
     paddingMm = 2,
     verticalAlign = 'top',
     clipToHeight = true,
+    wrapObstacles = [],
   } = opts;
 
   const wPx = Math.max(12, Math.round(widthMm * pxPerMm));
@@ -602,7 +645,48 @@ export function renderRichHtmlToCanvas(
   const contentWidthPx = Math.max(12, wPx - padPx * 2);
   const tabStopPx = 12.7 * pxPerMm; // Standard 0.5 inch tab stop
 
-  // First pass: measure layout lines so verticalAlign can offset cleanly
+  const getObstacleSpanAtY = (
+    yPx: number,
+    lineHeightPx: number,
+    baseLeftPx: number,
+    baseWidthPx: number
+  ): { leftPx: number; widthPx: number; jumpToYPx?: number } => {
+    if (!wrapObstacles.length) return { leftPx: baseLeftPx, widthPx: baseWidthPx };
+    const padWrapPx = 2.5 * pxPerMm;
+    let curLeft = baseLeftPx;
+    let curRight = baseLeftPx + baseWidthPx;
+
+    for (const obs of wrapObstacles) {
+      if (obs.wrapMode === 'inline' || obs.wrapMode === 'behind' || obs.wrapMode === 'in-front') {
+        continue;
+      }
+      const oy1 = obs.yMm * pxPerMm - padWrapPx;
+      const oy2 = (obs.yMm + obs.heightMm) * pxPerMm + padWrapPx;
+      if (yPx + lineHeightPx <= oy1 || yPx >= oy2) continue;
+
+      if (obs.wrapMode === 'top-bottom') {
+        return { leftPx: baseLeftPx, widthPx: baseWidthPx, jumpToYPx: oy2 + 1 };
+      }
+
+      const ox1 = obs.xMm * pxPerMm - padWrapPx;
+      const ox2 = (obs.xMm + obs.widthMm) * pxPerMm + padWrapPx;
+      const leftAvail = ox1 - curLeft;
+      const rightAvail = curRight - ox2;
+      if (leftAvail < 18 * pxPerMm && rightAvail < 18 * pxPerMm) {
+        return { leftPx: baseLeftPx, widthPx: baseWidthPx, jumpToYPx: oy2 + 1 };
+      }
+      if (rightAvail >= leftAvail) {
+        curLeft = Math.max(curLeft, ox2);
+      } else {
+        curRight = Math.min(curRight, ox1);
+      }
+    }
+    return {
+      leftPx: curLeft,
+      widthPx: Math.max(16, curRight - curLeft),
+    };
+  };
+
   interface LayoutBlock {
     block: ParsedBlock;
     lines: LaidOutLine[];
@@ -611,17 +695,43 @@ export function renderRichHtmlToCanvas(
     totalHeightPx: number;
     spaceBeforePx: number;
     spaceAfterPx: number;
+    tableHeightPx?: number;
   }
 
   const laidOutBlocks: LayoutBlock[] = [];
   let totalDocumentHeightPx = 0;
 
   for (const block of blocks) {
+    if (block.tableRows && block.tableRows.length > 0) {
+      const rowHeightPx = 7.5 * pxPerMm;
+      const tableHeightPx = block.tableRows.length * rowHeightPx;
+      const spaceBeforePx = ptToMm(block.spaceBeforePt) * pxPerMm;
+      const spaceAfterPx = ptToMm(block.spaceAfterPt) * pxPerMm;
+      laidOutBlocks.push({
+        block,
+        lines: [],
+        blockLeftOffsetPx: block.marginLeftMm * pxPerMm,
+        totalHeightPx: tableHeightPx,
+        spaceBeforePx,
+        spaceAfterPx,
+        tableHeightPx,
+      });
+      totalDocumentHeightPx += spaceBeforePx + tableHeightPx + spaceAfterPx;
+      continue;
+    }
+
     const listIndentPx =
       (block.listType !== 'none' ? (block.indentLevel + 1) * 7 : block.indentLevel * 7) *
       pxPerMm;
     const blockLeftOffsetPx = listIndentPx + block.marginLeftMm * pxPerMm;
-    const availLineWidthPx = Math.max(16, contentWidthPx - blockLeftOffsetPx);
+    const estYForBlock = padPx + totalDocumentHeightPx;
+    const span = getObstacleSpanAtY(
+      estYForBlock,
+      ptToMm(block.runs[0]?.style.fontSizePt ?? 11) * pxPerMm * block.lineHeight,
+      padPx + blockLeftOffsetPx,
+      Math.max(16, contentWidthPx - blockLeftOffsetPx)
+    );
+    const availLineWidthPx = Math.max(16, span.widthPx);
 
     const lines: LaidOutLine[] = [];
     let currentTokens: MeasuredWordToken[] = [];
@@ -779,8 +889,62 @@ export function renderRichHtmlToCanvas(
   for (const lb of laidOutBlocks) {
     cursorY += lb.spaceBeforePx;
     const { block, lines, blockLeftOffsetPx, markerText } = lb;
-    const boxLeft = padPx + blockLeftOffsetPx;
-    const boxWidth = Math.max(12, contentWidthPx - blockLeftOffsetPx);
+
+    if (block.tableRows && block.tableRows.length > 0) {
+      const rowH = 7.5 * pxPerMm;
+      const colCount = Math.max(1, ...block.tableRows.map((r) => r.length));
+      const tblLeft = padPx + blockLeftOffsetPx;
+      const tblW = Math.max(20, contentWidthPx - blockLeftOffsetPx);
+      const colW = tblW / colCount;
+      const fontPx = Math.max(6, ptToMm(10) * pxPerMm);
+      ctx.save();
+      ctx.font = `${fontPx.toFixed(1)}px "Segoe UI", system-ui, sans-serif`;
+      ctx.lineWidth = Math.max(0.8, 0.25 * pxPerMm);
+      ctx.strokeStyle = '#CBD5E1';
+      ctx.textBaseline = 'middle';
+      ctx.textAlign = 'left';
+
+      block.tableRows.forEach((row, rIdx) => {
+        const ry = cursorY + rIdx * rowH;
+        for (let cIdx = 0; cIdx < colCount; cIdx++) {
+          const cx = tblLeft + cIdx * colW;
+          ctx.strokeRect(cx, ry, colW, rowH);
+          const cellTxt = row[cIdx] || '';
+          if (cellTxt) {
+            ctx.save();
+            ctx.beginPath();
+            ctx.rect(cx + 1.5, ry + 1, colW - 3, rowH - 2);
+            ctx.clip();
+            ctx.fillStyle = '#1E293B';
+            ctx.fillText(cellTxt, cx + 2.2 * pxPerMm, ry + rowH / 2);
+            ctx.restore();
+          }
+        }
+      });
+      ctx.restore();
+      cursorY += block.tableRows.length * rowH + lb.spaceAfterPx;
+      continue;
+    }
+
+    const baseBoxLeft = padPx + blockLeftOffsetPx;
+    const baseBoxWidth = Math.max(12, contentWidthPx - blockLeftOffsetPx);
+    const wrapBand = getObstacleSpanAtY(
+      cursorY,
+      lines[0]?.heightPx ?? 6 * pxPerMm,
+      baseBoxLeft,
+      baseBoxWidth
+    );
+    if (wrapBand.jumpToYPx && wrapBand.jumpToYPx > cursorY) {
+      cursorY = wrapBand.jumpToYPx;
+    }
+    const afterJumpBand = getObstacleSpanAtY(
+      cursorY,
+      lines[0]?.heightPx ?? 6 * pxPerMm,
+      baseBoxLeft,
+      baseBoxWidth
+    );
+    const boxLeft = afterJumpBand.leftPx;
+    const boxWidth = afterJumpBand.widthPx;
 
     // Paragraph shading / background
     if (block.backgroundColor) {
@@ -979,6 +1143,26 @@ export function renderRichHtmlToCanvas(
   return canvas;
 }
 
+export function extractWrapObstaclesForPage(
+  page: PageDocument
+): TextWrapObstacle[] {
+  const obstacles: TextWrapObstacle[] = [];
+  for (const el of page.elements) {
+    if (!isImageElement(el) || el.visible === false) continue;
+    const mode = el.wrapMode ?? 'in-front';
+    if (mode === 'square' || mode === 'tight' || mode === 'top-bottom') {
+      obstacles.push({
+        xMm: el.centerXMm - el.widthMm / 2 - page.marginsMm.left,
+        yMm: el.centerYMm - el.heightMm / 2 - page.marginsMm.top,
+        widthMm: el.widthMm,
+        heightMm: el.heightMm,
+        wrapMode: mode,
+      });
+    }
+  }
+  return obstacles;
+}
+
 export function renderPageDocumentBodyToCanvas(
   page: PageDocument,
   pxPerMm: number
@@ -1002,5 +1186,6 @@ export function renderPageDocumentBodyToCanvas(
     paddingMm: 0,
     verticalAlign: 'top',
     clipToHeight: true,
+    wrapObstacles: extractWrapObstaclesForPage(page),
   });
 }

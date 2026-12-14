@@ -1,9 +1,13 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   Clock,
+  FileInput,
+  FilePlus2,
+  FileText,
   FolderOpen,
   LayoutGrid,
   Ruler,
+  Upload,
   X,
 } from 'lucide-react';
 import { PAPER_PRESETS } from '../lib/paperFormats';
@@ -27,6 +31,8 @@ interface NewProjectTemplateModalProps {
     customHeightMm?: number;
   }) => void;
   onOpenProject: (projectId: string) => void;
+  onImportDocumentFiles?: (files: File[]) => void;
+  onImportBackupFile?: (file: File) => void;
   onClose: () => void;
 }
 
@@ -127,11 +133,16 @@ export const NewProjectTemplateModal: React.FC<NewProjectTemplateModalProps> = (
   projects,
   onCreate,
   onOpenProject,
+  onImportDocumentFiles,
+  onImportBackupFile,
   onClose,
 }) => {
   const [section, setSection] = useState<'templates' | 'custom' | 'recent' | 'projects'>(
     initialSection
   );
+  const pdfInputRef = useRef<HTMLInputElement | null>(null);
+  const docxInputRef = useRef<HTMLInputElement | null>(null);
+  const backupInputRef = useRef<HTMLInputElement | null>(null);
   const [category, setCategory] = useState<StarterTemplateCategory>('todas');
   const [selectedTpl, setSelectedTpl] = useState<StarterProjectTemplate>(
     STARTER_PROJECT_TEMPLATES[0]
@@ -205,31 +216,128 @@ export const NewProjectTemplateModal: React.FC<NewProjectTemplateModalProps> = (
         {/* Body */}
         <div className="flex-1 flex min-h-0">
           {/* Left Section Rail */}
-          <aside className="w-48 bg-[#FAF9FE] dark:bg-slate-900/60 border-r border-slate-100 dark:border-slate-800 p-3 space-y-1 shrink-0 hidden sm:block">
-            {[
-              { id: 'templates', label: 'Plantillas', icon: LayoutGrid },
-              { id: 'custom', label: 'Tamaño personalizado', icon: Ruler },
-              { id: 'recent', label: 'Recientes', icon: Clock },
-              { id: 'projects', label: 'Mis proyectos', icon: FolderOpen },
-            ].map((item) => {
-              const Icon = item.icon;
-              const active = section === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => setSection(item.id as typeof section)}
-                  className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium transition-colors cursor-pointer ${
-                    active
-                      ? 'bg-[#EDE9FE] dark:bg-violet-950/60 text-[#6D28D9] dark:text-violet-200 font-semibold'
-                      : 'text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800'
-                  }`}
-                >
-                  <Icon className="w-4 h-4 shrink-0" />
-                  <span>{item.label}</span>
-                </button>
-              );
-            })}
+          <aside className="w-52 bg-[#FAF9FE] dark:bg-slate-900/60 border-r border-slate-100 dark:border-slate-800 p-3 flex flex-col justify-between shrink-0 hidden sm:flex">
+            <div className="space-y-1">
+              {[
+                { id: 'templates', label: 'Crear desde plantilla', icon: LayoutGrid },
+                { id: 'custom', label: 'Tamaño personalizado', icon: Ruler },
+                { id: 'recent', label: 'Proyectos recientes', icon: Clock },
+                { id: 'projects', label: 'Abrir proyecto existente', icon: FolderOpen },
+              ].map((item) => {
+                const Icon = item.icon;
+                const active = section === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setSection(item.id as typeof section)}
+                    className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium transition-colors cursor-pointer ${
+                      active
+                        ? 'bg-[#EDE9FE] dark:bg-violet-950/60 text-[#6D28D9] dark:text-violet-200 font-semibold'
+                        : 'text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800'
+                    }`}
+                  >
+                    <Icon className="w-4 h-4 shrink-0" />
+                    <span className="truncate">{item.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="pt-3 border-t border-slate-200/80 dark:border-slate-800 space-y-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  onCreate({
+                    name: `Documento ${projects.length + 1}`,
+                    preset: 'A4',
+                    orientation: 'vertical',
+                    templateId: 'blank',
+                  });
+                  onClose();
+                }}
+                className="w-full flex items-center gap-2 px-3 py-2 rounded-xl layco-accent-btn text-xs font-semibold cursor-pointer"
+              >
+                <FilePlus2 className="w-3.5 h-3.5 shrink-0" />
+                <span>Documento en blanco</span>
+              </button>
+
+              {onImportDocumentFiles && (
+                <>
+                  <input
+                    ref={pdfInputRef}
+                    type="file"
+                    accept=".pdf,application/pdf"
+                    className="hidden"
+                    onChange={(e) => {
+                      const files = Array.from(e.target.files ?? []);
+                      if (files.length > 0) {
+                        onImportDocumentFiles(files);
+                        onClose();
+                      }
+                      e.target.value = '';
+                    }}
+                  />
+                  <input
+                    ref={docxInputRef}
+                    type="file"
+                    accept=".docx,.doc,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                    className="hidden"
+                    onChange={(e) => {
+                      const files = Array.from(e.target.files ?? []);
+                      if (files.length > 0) {
+                        onImportDocumentFiles(files);
+                        onClose();
+                      }
+                      e.target.value = '';
+                    }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => pdfInputRef.current?.click()}
+                    className="w-full flex items-center gap-2 px-3 py-2 rounded-xl border border-[#DDD6FE] dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-[#F5F3FF] cursor-pointer"
+                  >
+                    <FileText className="w-3.5 h-3.5 text-[#6D28D9] shrink-0" />
+                    <span>Importar PDF</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => docxInputRef.current?.click()}
+                    className="w-full flex items-center gap-2 px-3 py-2 rounded-xl border border-[#DDD6FE] dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-[#F5F3FF] cursor-pointer"
+                  >
+                    <FileInput className="w-3.5 h-3.5 text-[#6D28D9] shrink-0" />
+                    <span>Importar DOCX</span>
+                  </button>
+                </>
+              )}
+
+              {onImportBackupFile && (
+                <>
+                  <input
+                    ref={backupInputRef}
+                    type="file"
+                    accept=".json,.laicoprint,.laycoprint"
+                    className="hidden"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (f) {
+                        onImportBackupFile(f);
+                        onClose();
+                      }
+                      e.target.value = '';
+                    }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => backupInputRef.current?.click()}
+                    className="w-full flex items-center gap-2 px-3 py-1.5 rounded-xl text-[11px] font-medium text-slate-500 hover:bg-white dark:hover:bg-slate-800 cursor-pointer"
+                  >
+                    <Upload className="w-3.5 h-3.5 shrink-0" />
+                    <span>Cargar respaldo</span>
+                  </button>
+                </>
+              )}
+            </div>
           </aside>
 
           {/* Main Area */}

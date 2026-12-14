@@ -239,7 +239,7 @@ export const CropModal: React.FC<CropModalProps> = ({
                 style={{
                   width: dispW,
                   height: dispH,
-                  cursor: showPreview ? 'default' : CURSOR_URI.crop,
+                  cursor: showPreview ? CURSOR_URI.default : CURSOR_URI.crop,
                 }}
               >
                 <img

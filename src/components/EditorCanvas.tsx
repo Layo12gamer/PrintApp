@@ -12,9 +12,10 @@ import {
   util,
 } from 'fabric';
 import {
+  ChevronLeft,
+  ChevronRight,
   Maximize2,
-  Move,
-  UploadCloud,
+  Plus,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
@@ -35,6 +36,7 @@ import {
   scenePxToMm,
 } from '../lib/paperFormats';
 import {
+  extractWrapObstaclesForPage,
   renderPageDocumentBodyToCanvas,
   renderRichHtmlToCanvas,
 } from '../lib/richTextRenderer';
@@ -42,6 +44,7 @@ import {
   drawRoundedRectIndividual,
   drawShapePathOnCtx,
   drawVectorNodesPathOnCtx,
+  isLineLikeShape,
   normalizeCornerRadiiMm,
   resolveCanvasFill,
   VECTOR_ICONS,
@@ -60,10 +63,12 @@ import {
   type PageIconElement,
   type PageImageElement,
   type PageShapeElement,
+  type ShapeKind,
   type UnitType,
   type VectorPathNode,
 } from '../types/print';
 import type { ContextMenuKind } from './ContextMenu';
+import { PageSheetRenderer } from './PageSheetRenderer';
 import {
   RichTextSurface,
   type ActiveTextFormatState,
@@ -88,6 +93,10 @@ interface EditorCanvasProps {
   drawingTool: DrawingTool;
   drawingColor: string;
   drawingWidthMm: number;
+  drawingOpacity?: number;
+  drawingStrokeStyle?: 'solid' | 'dashed' | 'dotted';
+  eraserSizeMm?: number;
+  pendingShapeToDraw?: ShapeKind | null;
   activeFill: FillStyle;
   editingVectorElementId: string | null;
   spellCheckEnabled: boolean;
@@ -111,6 +120,20 @@ interface EditorCanvasProps {
   onChangeDocumentHtml: (html: string) => void;
   onChangeTextBoxHtml: (elementId: string, html: string) => void;
   onInsertTextBoxAt: (xMm: number, yMm: number) => void;
+  onFinishDrawShape?: (
+    shapeType: ShapeKind,
+    bounds: {
+      centerXMm: number;
+      centerYMm: number;
+      widthMm: number;
+      heightMm: number;
+    }
+  ) => void;
+  onCancelPendingShape?: () => void;
+  onDocumentOverflow?: (overflowHtml: string) => void;
+  onDocumentPageBreak?: (trailingHtml: string) => void;
+  onDocumentMergePrevious?: () => void;
+  onPasteImageBlob?: (blob: Blob) => void;
   onConsumeFormatPainter: () => void;
   onSelectionFormatChange: (state: ActiveTextFormatState) => void;
   onPickEyedropperColor: (hex: string) => void;
@@ -142,6 +165,10 @@ interface EditorCanvasProps {
   zoomCommandRef?: React.MutableRefObject<
     ((mode: 'fit' | 'full' | 'width' | 'center') => void) | null
   >;
+  allPages?: PageDocument[];
+  viewLayout?: 'single' | 'double' | 'continuous';
+  onSelectPage?: (pageId: string) => void;
+  onAddPage?: () => void;
 }
 
 type TaggedFabricObject = FabricImage & {
@@ -254,7 +281,7 @@ function renderShapeToCanvas(el: PageShapeElement): HTMLCanvasElement {
 
   drawShapePathOnCtx(ctx, el, cx, cy, wPx, hPx, pxPerMm);
 
-  if (el.shapeType === 'line' || el.shapeType === 'dashed-line') {
+  if (isLineLikeShape(el.shapeType)) {
     ctx.lineWidth = Math.max(2, strokePx || 1.2 * pxPerMm);
     ctx.strokeStyle = el.stroke.enabled ? el.stroke.color : el.fill.color;
     ctx.stroke();
@@ -359,10 +386,16 @@ function renderDrawingToCanvas(el: PageDrawingElement): HTMLCanvasElement {
     ctx.translate(-cx, -cy);
   }
 
+  const swPx = Math.max(1, el.strokeWidthMm * pxPerMm);
   ctx.strokeStyle = el.strokeColor;
-  ctx.lineWidth = Math.max(1, el.strokeWidthMm * pxPerMm);
+  ctx.lineWidth = swPx;
   ctx.lineCap = el.lineCap ?? 'round';
   ctx.lineJoin = 'round';
+  if (el.strokeStyle === 'dashed') {
+    ctx.setLineDash([Math.max(4, swPx * 3), Math.max(3, swPx * 2)]);
+  } else if (el.strokeStyle === 'dotted') {
+    ctx.setLineDash([Math.max(1, swPx * 0.4), Math.max(3, swPx * 2.2)]);
+  }
   if (el.brushStyle === 'brush') ctx.globalAlpha = 0.85;
 
   if (el.vectorNodes && el.vectorNodes.length > 0) {
@@ -413,6 +446,10 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
   drawingTool,
   drawingColor,
   drawingWidthMm,
+  drawingOpacity = 1,
+  drawingStrokeStyle = 'solid',
+  eraserSizeMm = 6,
+  pendingShapeToDraw = null,
   activeFill,
   editingVectorElementId,
   spellCheckEnabled,
@@ -431,6 +468,12 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
   onChangeDocumentHtml,
   onChangeTextBoxHtml,
   onInsertTextBoxAt,
+  onFinishDrawShape,
+  onCancelPendingShape,
+  onDocumentOverflow,
+  onDocumentPageBreak,
+  onDocumentMergePrevious,
+  onPasteImageBlob,
   onConsumeFormatPainter,
   onSelectionFormatChange,
   onPickEyedropperColor,
@@ -441,10 +484,14 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
   onConvertDrawingToShape,
   onExitVectorEditing,
   zoomCommandRef,
+  allPages,
+  viewLayout,
+  onSelectPage,
+  onAddPage,
 }) => {
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const sheetWrapperRef = useRef<HTMLDivElement | null>(null);
-  const canvasElRef = useRef<HTMLCanvasElement | null>(null);
+  const canvasContainerRef = useRef<HTMLDivElement | null>(null);
   const fabricRef = useRef<Canvas | null>(null);
   const isSyncingFromPropsRef = useRef(false);
   const isShiftHeldRef = useRef(false);
@@ -457,6 +504,10 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
     snapToGrid,
     gridSizeMm,
     drawingTool,
+    drawingOpacity,
+    drawingStrokeStyle,
+    eraserSizeMm,
+    pendingShapeToDraw,
     textEditingTarget,
     unit,
     zoom,
@@ -466,6 +517,10 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
     snapToGrid,
     gridSizeMm,
     drawingTool,
+    drawingOpacity,
+    drawingStrokeStyle,
+    eraserSizeMm,
+    pendingShapeToDraw,
     textEditingTarget,
     unit,
     zoom,
@@ -478,6 +533,8 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
     onThumbnailGenerated,
     onSetTextEditingTarget,
     onInsertTextBoxAt,
+    onFinishDrawShape,
+    onCancelPendingShape,
     onZoomChange,
     onPickEyedropperColor,
     onBucketFillElement,
@@ -490,6 +547,8 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
     onThumbnailGenerated,
     onSetTextEditingTarget,
     onInsertTextBoxAt,
+    onFinishDrawShape,
+    onCancelPendingShape,
     onZoomChange,
     onPickEyedropperColor,
     onBucketFillElement,
@@ -497,11 +556,36 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
   };
 
   const [isDragOver, setIsDragOver] = useState(false);
-  const [wheelMode, setWheelMode] = useState<'zoom' | 'scroll'>('zoom');
+  const exactZoomRef = useRef<number>(zoom);
+  useEffect(() => {
+    if (Math.abs(exactZoomRef.current - zoom) >= 0.015) {
+      exactZoomRef.current = zoom;
+    }
+  }, [zoom]);
   const [spacePressed, setSpacePressed] = useState(false);
   const [altPressed, setAltPressed] = useState(false);
   const [isPanning, setIsPanning] = useState(false);
   const [cursorMm, setCursorMm] = useState<{ xMm: number; yMm: number } | null>(null);
+  const [eyedropperSample, setEyedropperSample] = useState<{
+    xPx: number;
+    yPx: number;
+    hex: string;
+  } | null>(null);
+  const [shapeDraftBox, setShapeDraftBox] = useState<{
+    active: boolean;
+    startXMm: number;
+    startYMm: number;
+    endXMm: number;
+    endYMm: number;
+  } | null>(null);
+  const shapeDragRef = useRef(false);
+  const eraserSweepRef = useRef(false);
+  const blankClickStartRef = useRef<{
+    clientX: number;
+    clientY: number;
+    hadTarget: boolean;
+  } | null>(null);
+
   const [transformHud, setTransformHud] = useState<{
     xPx: number;
     yPx: number;
@@ -763,14 +847,19 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
 
   // Initialize Fabric Canvas
   useEffect(() => {
-    if (!canvasElRef.current) return;
+    const container = canvasContainerRef.current;
+    if (!container) return;
+
+    container.innerHTML = '';
+    const canvasEl = document.createElement('canvas');
+    container.appendChild(canvasEl);
 
     const sceneW = mmToScenePx(pageRef.current.widthMm);
     const sceneH = mmToScenePx(pageRef.current.heightMm);
 
-    const canvas = new Canvas(canvasElRef.current, {
-      width: sceneW * zoom,
-      height: sceneH * zoom,
+    const canvas = new Canvas(canvasEl, {
+      width: Math.round(sceneW * flagsRef.current.zoom),
+      height: Math.round(sceneH * flagsRef.current.zoom),
       backgroundColor: 'rgba(255,255,255,0)',
       preserveObjectStacking: true,
       selection: true,
@@ -779,7 +868,7 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
       snapThreshold: 4,
     });
 
-    canvas.setZoom(zoom);
+    canvas.setZoom(flagsRef.current.zoom);
     fabricRef.current = canvas;
 
     const syncSelectionToReact = () => {
@@ -1117,18 +1206,98 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
           widthMm: Number(Math.max(2, scenePxToMm(br.width)).toFixed(2)),
           heightMm: Number(Math.max(2, scenePxToMm(br.height)).toFixed(2)),
           angle: 0,
-          opacity: 1,
+          opacity: Math.max(0.05, Math.min(1, flagsRef.current.drawingOpacity ?? 1)),
           visible: true,
           points: pts,
           strokeColor: (pathObj.stroke as string) || '#1E40AF',
           strokeWidthMm: Number(
             Math.max(0.3, scenePxToMm(pathObj.strokeWidth || 4)).toFixed(2)
           ),
+          strokeStyle: flagsRef.current.drawingStrokeStyle ?? 'solid',
           brushStyle:
             flagsRef.current.drawingTool === 'brush' ? 'brush' : 'pencil',
         };
         const curPage = pageRef.current;
         callbacksRef.current.onUpdateElements([...curPage.elements, newDrawing]);
+      }
+    };
+
+    const sampleHexAtClientPoint = (clientX: number, clientY: number): string => {
+      const lowerEl = canvas.lowerCanvasEl;
+      const rect = lowerEl.getBoundingClientRect();
+      const dprX = lowerEl.width / Math.max(1, rect.width);
+      const dprY = lowerEl.height / Math.max(1, rect.height);
+      const px = Math.max(0, Math.min(lowerEl.width - 1, Math.round((clientX - rect.left) * dprX)));
+      const py = Math.max(0, Math.min(lowerEl.height - 1, Math.round((clientY - rect.top) * dprY)));
+      const ctx2d = lowerEl.getContext('2d');
+      if (ctx2d) {
+        const data = ctx2d.getImageData(px, py, 1, 1).data;
+        if (data[3] > 20) {
+          return `#${[data[0], data[1], data[2]]
+            .map((n) => n.toString(16).padStart(2, '0'))
+            .join('')}`.toUpperCase();
+        }
+      }
+      // Fallback: inspect underlying text/page DOM color
+      const hitDom = document.elementFromPoint(clientX, clientY) as HTMLElement | null;
+      if (hitDom && hitDom.closest('.layco-richtext-content')) {
+        const cs = window.getComputedStyle(hitDom);
+        const rgbMatch = cs.color.match(/\d+/g);
+        if (rgbMatch && rgbMatch.length >= 3 && hitDom.textContent?.trim()) {
+          return `#${[rgbMatch[0], rgbMatch[1], rgbMatch[2]]
+            .map((n) => Number(n).toString(16).padStart(2, '0'))
+            .join('')}`.toUpperCase();
+        }
+      }
+      return '#FFFFFF';
+    };
+
+    const eraseAtScenePoint = (pt: Point) => {
+      const radiusMm = Math.max(1.5, (flagsRef.current.eraserSizeMm ?? 6) / 2);
+      const xMm = scenePxToMm(pt.x);
+      const yMm = scenePxToMm(pt.y);
+      const curPage = pageRef.current;
+      let changed = false;
+
+      const nextElements: PageElement[] = [];
+      for (const el of curPage.elements) {
+        if (el.visible === false || el.anchoring?.lockPosition) {
+          nextElements.push(el);
+          continue;
+        }
+        if (isDrawingElement(el) && el.points.length > 0) {
+          const remaining = el.points.filter((p) => {
+            const px = el.centerXMm + p.xMm;
+            const py = el.centerYMm + p.yMm;
+            return Math.hypot(px - xMm, py - yMm) > radiusMm;
+          });
+          if (remaining.length === 0) {
+            changed = true;
+            continue;
+          }
+          if (remaining.length < el.points.length) {
+            changed = true;
+            if (remaining.length < 2) continue;
+            nextElements.push({ ...el, points: remaining });
+            continue;
+          }
+          nextElements.push(el);
+        } else {
+          const hw = el.widthMm / 2 + radiusMm;
+          const hh = el.heightMm / 2 + radiusMm;
+          if (
+            Math.abs(xMm - el.centerXMm) <= hw &&
+            Math.abs(yMm - el.centerYMm) <= hh
+          ) {
+            changed = true;
+            continue;
+          }
+          nextElements.push(el);
+        }
+      }
+
+      if (changed) {
+        callbacksRef.current.onUpdateElements(nextElements);
       }
     };
 
@@ -1140,24 +1309,10 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
 
       if (tool === 'eyedropper' && opt.e) {
         const ev = opt.e as MouseEvent;
-        const lowerEl = canvas.lowerCanvasEl;
-        const rect = lowerEl.getBoundingClientRect();
-        const dprX = lowerEl.width / Math.max(1, rect.width);
-        const dprY = lowerEl.height / Math.max(1, rect.height);
-        const px = Math.max(0, Math.min(lowerEl.width - 1, Math.round((ev.clientX - rect.left) * dprX)));
-        const py = Math.max(0, Math.min(lowerEl.height - 1, Math.round((ev.clientY - rect.top) * dprY)));
-        const ctx2d = lowerEl.getContext('2d');
-        if (ctx2d) {
-          const data = ctx2d.getImageData(px, py, 1, 1).data;
-          if (data[3] > 20) {
-            const hex = `#${[data[0], data[1], data[2]]
-              .map((n) => n.toString(16).padStart(2, '0'))
-              .join('')}`.toUpperCase();
-            callbacksRef.current.onPickEyedropperColor(hex);
-          } else {
-            callbacksRef.current.onPickEyedropperColor('#FFFFFF');
-          }
-        }
+        if (ev.button !== 0) return;
+        const hex = sampleHexAtClientPoint(ev.clientX, ev.clientY);
+        setEyedropperSample(null);
+        callbacksRef.current.onPickEyedropperColor(hex);
         return;
       }
 
@@ -1196,13 +1351,13 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
         return;
       }
 
-      if (tool === 'eraser' && opt.target) {
-        const tagged = opt.target as TaggedFabricObject;
-        if (tagged.dataElementId) {
-          callbacksRef.current.onDeleteElementById(tagged.dataElementId);
-        }
+      if (tool === 'eraser' && opt.e) {
+        eraserSweepRef.current = true;
+        const pt = canvas.getScenePoint(opt.e as MouseEvent);
+        eraseAtScenePoint(pt);
         return;
       }
+
       if (tool === 'text' && opt.e) {
         const pt = canvas.getScenePoint(opt.e as MouseEvent);
         callbacksRef.current.onInsertTextBoxAt(
@@ -1211,6 +1366,7 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
         );
         return;
       }
+
       if (tool === 'zoom' && opt.e) {
         const ev = opt.e as MouseEvent;
         if (ev.button !== 0) return;
@@ -1220,10 +1376,30 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
           Math.min(3.0, Number((flagsRef.current.zoom + step).toFixed(2)))
         );
         callbacksRef.current.onZoomChange(nextZ);
+        return;
+      }
+
+      if (
+        tool === 'select' &&
+        !flagsRef.current.pendingShapeToDraw &&
+        opt.e &&
+        'clientX' in opt.e
+      ) {
+        const ev = opt.e as MouseEvent;
+        if (ev.button === 0) {
+          blankClickStartRef.current = {
+            clientX: ev.clientX,
+            clientY: ev.clientY,
+            hadTarget: Boolean(opt.target),
+          };
+        }
       }
     };
 
-    const handleDblClick = (opt: { target?: FabricObject }) => {
+    const handleDblClick = (opt: {
+      target?: FabricObject;
+      e?: MouseEvent | PointerEvent | TouchEvent;
+    }) => {
       if (flagsRef.current.drawingTool !== 'select') return;
       if (opt.target) {
         const tagged = opt.target as TaggedFabricObject;
@@ -1233,14 +1409,68 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
         if (found && isTextElement(found)) {
           callbacksRef.current.onSetTextEditingTarget(found.id);
         }
-      } else if (pageRef.current.documentContent?.enabled) {
+      } else {
         callbacksRef.current.onSetTextEditingTarget('document');
+        if (opt.e && 'clientX' in opt.e) {
+          const ev = opt.e as MouseEvent;
+          requestAnimationFrame(() =>
+            richTextApiRef.current?.focusAtClientPoint(ev.clientX, ev.clientY)
+          );
+        }
       }
     };
 
-    const handleMouseUp = () => {
+    const handleMouseMove = (opt: { e?: MouseEvent | PointerEvent | TouchEvent }) => {
+      if (flagsRef.current.drawingTool === 'eyedropper' && opt.e && 'clientX' in opt.e) {
+        const ev = opt.e as MouseEvent;
+        const hex = sampleHexAtClientPoint(ev.clientX, ev.clientY);
+        setEyedropperSample({ xPx: ev.clientX, yPx: ev.clientY, hex });
+      } else if (eyedropperSample !== null) {
+        setEyedropperSample(null);
+      }
+
+      if (flagsRef.current.drawingTool === 'eraser' && eraserSweepRef.current && opt.e) {
+        const pt = canvas.getScenePoint(opt.e as MouseEvent);
+        eraseAtScenePoint(pt);
+      }
+    };
+
+    const handleMouseUp = (opt: { e?: MouseEvent | PointerEvent | TouchEvent }) => {
       clearSnapLines();
       setTransformHud(null);
+      eraserSweepRef.current = false;
+
+      if (blankClickStartRef.current && opt.e && 'clientX' in opt.e) {
+        const start = blankClickStartRef.current;
+        blankClickStartRef.current = null;
+        const ev = opt.e as MouseEvent;
+        const moved = Math.hypot(ev.clientX - start.clientX, ev.clientY - start.clientY);
+        if (
+          !start.hadTarget &&
+          moved < 4 &&
+          flagsRef.current.drawingTool === 'select' &&
+          !flagsRef.current.pendingShapeToDraw
+        ) {
+          const curPage = pageRef.current;
+          const ptMm = {
+            xMm: scenePxToMm(canvas.getScenePoint(ev).x),
+            yMm: scenePxToMm(canvas.getScenePoint(ev).y),
+          };
+          const insidePrintable =
+            ptMm.xMm >= curPage.marginsMm.left - 2 &&
+            ptMm.xMm <= curPage.widthMm - curPage.marginsMm.right + 2 &&
+            ptMm.yMm >= curPage.marginsMm.top - 2 &&
+            ptMm.yMm <= curPage.heightMm - curPage.marginsMm.bottom + 2;
+
+          if (insidePrintable) {
+            callbacksRef.current.onSelectElements([]);
+            callbacksRef.current.onSetTextEditingTarget('document');
+            requestAnimationFrame(() =>
+              richTextApiRef.current?.focusAtClientPoint(ev.clientX, ev.clientY)
+            );
+          }
+        }
+      }
     };
 
     canvas.on('selection:created', syncSelectionToReact);
@@ -1252,16 +1482,24 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
     canvas.on('object:modified', commitCanvasTransformsToState);
     canvas.on('path:created', handlePathCreated);
     canvas.on('mouse:down', handleMouseDown);
+    canvas.on('mouse:move', handleMouseMove);
     canvas.on('mouse:up', handleMouseUp);
     canvas.on('mouse:dblclick', handleDblClick);
 
     return () => {
-      canvas.dispose();
+      try {
+        canvas.dispose();
+      } catch {
+        // ignore
+      }
       fabricRef.current = null;
+      if (container) {
+        container.innerHTML = '';
+      }
     };
-  }, []);
+  }, [page.id]);
 
-  // Configure Drawing Mode, Eraser, Bucket, Eyedropper & Coherent Cursor System
+  // Configure Drawing Mode, Eraser, Bucket, Eyedropper, Pending Shape & Coherent Cursor System
   useEffect(() => {
     const canvas = fabricRef.current;
     if (!canvas) return;
@@ -1270,6 +1508,9 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
       spacePressed,
       isPanning,
       altPressed,
+      eraserSizeMm,
+      zoom,
+      hasPendingShape: Boolean(pendingShapeToDraw),
     });
 
     canvas.defaultCursor = toolCursor;
@@ -1278,9 +1519,17 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
     if (drawingTool === 'pencil' || drawingTool === 'brush') {
       const brush = new PencilBrush(canvas);
       brush.color = drawingColor;
-      brush.width = mmToScenePx(
+      const baseW = mmToScenePx(
         drawingTool === 'brush' ? drawingWidthMm * 2.2 : drawingWidthMm
       );
+      brush.width = baseW;
+      if (drawingStrokeStyle === 'dashed') {
+        brush.strokeDashArray = [Math.max(4, baseW * 3), Math.max(3, baseW * 2)];
+      } else if (drawingStrokeStyle === 'dotted') {
+        brush.strokeDashArray = [Math.max(1, baseW * 0.4), Math.max(3, baseW * 2.2)];
+      } else {
+        brush.strokeDashArray = null;
+      }
       canvas.freeDrawingBrush = brush;
       canvas.isDrawingMode = true;
       canvas.selection = false;
@@ -1288,16 +1537,27 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
       canvas.hoverCursor = toolCursor;
     } else {
       canvas.isDrawingMode = false;
-      canvas.selection = drawingTool === 'select' && !spacePressed;
+      canvas.selection =
+        drawingTool === 'select' && !spacePressed && !pendingShapeToDraw;
+      // CRITICAL: Eyedropper & pending shape creation NEVER select objects!
       canvas.skipTargetFind =
+        Boolean(pendingShapeToDraw) ||
         spacePressed ||
+        drawingTool === 'eyedropper' ||
+        drawingTool === 'eraser' ||
         drawingTool === 'pan' ||
         drawingTool === 'zoom' ||
         drawingTool === 'measure' ||
         drawingTool === 'text' ||
         drawingTool === 'pen';
       canvas.hoverCursor =
-        drawingTool === 'select' && !spacePressed ? 'move' : toolCursor;
+        drawingTool === 'select' && !spacePressed && !pendingShapeToDraw
+          ? CURSOR_URI.move
+          : toolCursor;
+    }
+
+    if (drawingTool !== 'eyedropper') {
+      setEyedropperSample(null);
     }
 
     canvas.requestRenderAll();
@@ -1305,6 +1565,10 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
     drawingTool,
     drawingColor,
     drawingWidthMm,
+    drawingStrokeStyle,
+    eraserSizeMm,
+    zoom,
+    pendingShapeToDraw,
     spacePressed,
     isPanning,
     altPressed,
@@ -1517,8 +1781,8 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
             borderScaleFactor: 1.5,
             padding: 0,
             hasControls: !fullyLocked,
-            hoverCursor: fullyLocked ? 'not-allowed' : 'move',
-            moveCursor: lockPos ? 'not-allowed' : 'move',
+            hoverCursor: fullyLocked ? CURSOR_URI['not-allowed'] : CURSOR_URI.move,
+            moveCursor: lockPos ? CURSOR_URI['not-allowed'] : CURSOR_URI.move,
             lockUniScaling: lockRatio,
             lockMovementX: lockPos,
             lockMovementY: lockPos,
@@ -1541,10 +1805,10 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
           }
 
           fabObj.setControlsVisibility({
-            mt: !lockRatio && !lockSz,
-            mb: !lockRatio && !lockSz,
-            ml: !lockRatio && !lockSz,
-            mr: !lockRatio && !lockSz,
+            mt: !lockSz,
+            mb: !lockSz,
+            ml: !lockSz,
+            mr: !lockSz,
             tl: !lockSz,
             tr: !lockSz,
             bl: !lockSz,
@@ -1636,15 +1900,84 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
     }
   }, [selectedElementIds]);
 
-  // Wheel & Ctrl+Wheel Zoom
-  const handleWheel = (e: React.WheelEvent) => {
-    if (e.ctrlKey || e.metaKey || wheelMode === 'zoom') {
+  // Vertical-only mouse wheel scroll + Ctrl+Wheel / Touchpad Pinch-to-Zoom (non-passive)
+  useEffect(() => {
+    const vp = viewportRef.current;
+    if (!vp) return;
+
+    let gestureBaseZoom = exactZoomRef.current;
+
+    const applyZoomDelta = (nextExact: number, clientX?: number, clientY?: number) => {
+      const clampedExact = Math.max(0.2, Math.min(3.0, nextExact));
+      const prevRounded = flagsRef.current.zoom;
+      const nextRounded = Number(clampedExact.toFixed(2));
+      exactZoomRef.current = clampedExact;
+
+      if (nextRounded !== prevRounded) {
+        // Keep pointer anchor position stable when zooming
+        if (clientX !== undefined && clientY !== undefined && prevRounded > 0) {
+          const rect = vp.getBoundingClientRect();
+          const offsetX = clientX - rect.left + vp.scrollLeft;
+          const offsetY = clientY - rect.top + vp.scrollTop;
+          const ratio = nextRounded / prevRounded;
+          requestAnimationFrame(() => {
+            vp.scrollLeft = Math.max(0, offsetX * ratio - (clientX - rect.left));
+            vp.scrollTop = Math.max(0, offsetY * ratio - (clientY - rect.top));
+            updateRulerOffsets();
+          });
+        }
+        callbacksRef.current.onZoomChange(nextRounded);
+      }
+    };
+
+    const onNativeWheel = (e: WheelEvent) => {
+      let dy = e.deltaY;
+      if (e.deltaMode === 1) dy *= 32;
+      else if (e.deltaMode === 2) dy *= vp.clientHeight;
+
+      // Touchpad pinch-to-zoom (browser sets ctrlKey=true) OR Ctrl/Cmd + Mouse Wheel
+      if (e.ctrlKey || e.metaKey) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (dy === 0) return;
+
+        // Smooth proportional step for both continuous touchpad pinch & discrete wheel ticks
+        const scaleFactor = Math.exp(-dy * 0.0022);
+        const nextExact = exactZoomRef.current * scaleFactor;
+        applyZoomDelta(nextExact, e.clientX, e.clientY);
+        return;
+      }
+
+      // Regular mouse wheel / touchpad two-finger scroll: STRICTLY vertical only
       e.preventDefault();
-      const delta = e.deltaY < 0 ? 0.08 : -0.08;
-      const next = Math.max(0.2, Math.min(3.0, Number((zoom + delta).toFixed(2))));
-      onZoomChange(next);
-    }
-  };
+      if (dy !== 0) {
+        vp.scrollTop += dy;
+      }
+    };
+
+    const onGestureStart = (e: Event) => {
+      e.preventDefault();
+      gestureBaseZoom = exactZoomRef.current;
+    };
+
+    const onGestureChange = (e: Event) => {
+      e.preventDefault();
+      const ge = e as Event & { scale?: number; clientX?: number; clientY?: number };
+      if (typeof ge.scale === 'number') {
+        applyZoomDelta(gestureBaseZoom * ge.scale, ge.clientX, ge.clientY);
+      }
+    };
+
+    vp.addEventListener('wheel', onNativeWheel, { passive: false });
+    vp.addEventListener('gesturestart', onGestureStart, { passive: false });
+    vp.addEventListener('gesturechange', onGestureChange, { passive: false });
+
+    return () => {
+      vp.removeEventListener('wheel', onNativeWheel);
+      vp.removeEventListener('gesturestart', onGestureStart);
+      vp.removeEventListener('gesturechange', onGestureChange);
+    };
+  }, []);
 
   // Spacebar / Middle-Mouse / Pan-Tool Dragging + Measure Tool
   const getSheetCoordsMm = (clientX: number, clientY: number) => {
@@ -1673,6 +2006,24 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
         scrollLeft: viewportRef.current.scrollLeft,
         scrollTop: viewportRef.current.scrollTop,
       };
+      return;
+    }
+
+    if (pendingShapeToDraw && e.button === 0) {
+      const coords = getSheetCoordsMm(e.clientX, e.clientY);
+      if (coords) {
+        e.preventDefault();
+        e.stopPropagation();
+        (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+        shapeDragRef.current = true;
+        setShapeDraftBox({
+          active: true,
+          startXMm: coords.xMm,
+          startYMm: coords.yMm,
+          endXMm: coords.xMm,
+          endYMm: coords.yMm,
+        });
+      }
       return;
     }
 
@@ -1706,6 +2057,23 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
       return;
     }
 
+    if (shapeDragRef.current && coords) {
+      setShapeDraftBox((prev) => {
+        if (!prev) return null;
+        let nextEndX = coords.xMm;
+        let nextEndY = coords.yMm;
+        if (isShiftHeldRef.current) {
+          const dx = coords.xMm - prev.startXMm;
+          const dy = coords.yMm - prev.startYMm;
+          const side = Math.max(Math.abs(dx), Math.abs(dy));
+          nextEndX = prev.startXMm + Math.sign(dx || 1) * side;
+          nextEndY = prev.startYMm + Math.sign(dy || 1) * side;
+        }
+        return { ...prev, endXMm: nextEndX, endYMm: nextEndY };
+      });
+      return;
+    }
+
     if (measureDragRef.current && coords) {
       setMeasureBox((prev) =>
         prev
@@ -1723,6 +2091,29 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
     panDragRef.current.active = false;
     setIsPanning(false);
     measureDragRef.current = false;
+
+    if (shapeDragRef.current && shapeDraftBox && pendingShapeToDraw) {
+      shapeDragRef.current = false;
+      const x1 = Math.min(shapeDraftBox.startXMm, shapeDraftBox.endXMm);
+      const y1 = Math.min(shapeDraftBox.startYMm, shapeDraftBox.endYMm);
+      const wRaw = Math.abs(shapeDraftBox.endXMm - shapeDraftBox.startXMm);
+      const hRaw = Math.abs(shapeDraftBox.endYMm - shapeDraftBox.startYMm);
+      const isLine = isLineLikeShape(pendingShapeToDraw);
+
+      const finalW = wRaw >= 3 ? wRaw : isLine ? 60 : 40;
+      const finalH = hRaw >= 3 ? hRaw : isLine ? 6 : 28;
+      const centerXMm = wRaw >= 3 ? x1 + finalW / 2 : shapeDraftBox.startXMm;
+      const centerYMm = hRaw >= 3 ? y1 + finalH / 2 : shapeDraftBox.startYMm;
+
+      const kind = pendingShapeToDraw;
+      setShapeDraftBox(null);
+      onFinishDrawShape?.(kind, {
+        centerXMm: Number(centerXMm.toFixed(2)),
+        centerYMm: Number(centerYMm.toFixed(2)),
+        widthMm: Number(finalW.toFixed(2)),
+        heightMm: Number(finalH.toFixed(2)),
+      });
+    }
   };
 
   // Right-click Context Menu Handler (only inside canvas/sheet, never blocking normal UI inputs/text edit)
@@ -1871,7 +2262,6 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
         <div
           ref={viewportRef}
           onScroll={updateRulerOffsets}
-          onWheel={handleWheel}
           onPointerDown={handleViewportPointerDown}
           onPointerMove={handleViewportPointerMove}
           onPointerUp={handleViewportPointerUp}
@@ -1899,99 +2289,252 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
               spacePressed,
               isPanning,
               altPressed,
+              eraserSizeMm,
+              zoom,
+              hasPendingShape: Boolean(pendingShapeToDraw),
             }),
           }}
-          className="flex-1 overflow-auto flex items-start justify-center p-8 select-none"
+          className="flex-1 overflow-auto flex items-start justify-center p-6 select-none bg-[#F0EEF8] dark:bg-slate-900"
         >
           <div
-            ref={sheetWrapperRef}
-            className={`relative bg-white my-auto transition-shadow duration-150 ${
-              isDragOver
-                ? 'ring-2 ring-[#2563EB] shadow-xl'
-                : 'shadow-[0_6px_28px_rgba(15,23,42,0.14)] ring-1 ring-slate-300 dark:ring-slate-700'
-            } ${spacePressed || drawingTool === 'pan' ? 'pointer-events-none' : ''}`}
-            style={{
-              width: sheetPxW,
-              height: sheetPxH,
-              cursor: getCanvasToolCursor(drawingTool, {
-                spacePressed,
-                isPanning,
-                altPressed,
-              }),
-            }}
+            className={`py-4 w-full ${
+              viewLayout === 'single'
+                ? 'flex flex-col items-center gap-6'
+                : viewLayout === 'double'
+                  ? 'flex flex-row flex-wrap items-start justify-center gap-7 max-w-[1400px]'
+                  : 'flex flex-row flex-wrap items-start justify-center gap-6'
+            }`}
           >
-            {/* Document Body Layer (behind Fabric when moving objects, above when writing) */}
-            {page.documentContent?.enabled && (
-              <div
-                style={{
-                  position: 'absolute',
-                  inset: 0,
-                  zIndex: textEditingTarget === 'document' ? 25 : 0,
-                  pointerEvents:
-                    textEditingTarget === 'document' ? 'auto' : 'none',
-                }}
-              >
-                <RichTextSurface
-                  ref={
-                    textEditingTarget === 'document' ? richTextApiRef : undefined
-                  }
-                  html={page.documentContent.html}
-                  widthMm={Math.max(
-                    10,
-                    page.widthMm - page.marginsMm.left - page.marginsMm.right
-                  )}
-                  heightMm={Math.max(
-                    10,
-                    page.heightMm - page.marginsMm.top - page.marginsMm.bottom
-                  )}
-                  zoom={zoom}
-                  leftMm={page.marginsMm.left}
-                  topMm={page.marginsMm.top}
-                  spellCheck={spellCheckEnabled}
-                  interactive={textEditingTarget === 'document'}
-                  formatPainterArmed={formatPainterArmed}
-                  onConsumeFormatPainter={onConsumeFormatPainter}
-                  onChangeHtml={onChangeDocumentHtml}
-                  onSelectionFormatChange={onSelectionFormatChange}
-                  className={
-                    textEditingTarget === 'document'
-                      ? 'ring-1 ring-[#2563EB]/60 bg-white/10'
-                      : ''
-                  }
-                />
-              </div>
-            )}
+            {(() => {
+              const pagesToRender =
+                viewLayout === 'single'
+                  ? [page]
+                  : allPages && allPages.length > 0
+                    ? allPages
+                    : [page];
+              const totalCount = allPages?.length || 1;
 
-            {/* Fabric Interactive Objects Layer */}
-            <div
-              className="relative z-10"
-              style={{
-                pointerEvents:
-                  textEditingTarget === 'document' ? 'none' : 'auto',
-              }}
-            >
-              <canvas ref={canvasElRef} />
-            </div>
+              return (
+                <>
+                  {pagesToRender.map((p, idx) => {
+                    const isActive = p.id === page.id;
+                    const pWidthPx = Math.round(p.widthMm * SCENE_PX_PER_MM * zoom);
+                    const pHeightPx = Math.round(p.heightMm * SCENE_PX_PER_MM * zoom);
+                    const actualIdx = allPages
+                      ? allPages.findIndex((ap) => ap.id === p.id)
+                      : idx;
+                    const displayIdx = actualIdx >= 0 ? actualIdx + 1 : idx + 1;
 
-            {/* Vector Pen Creation & Bézier Node Editing Overlay */}
-            <VectorPenOverlay
-              active={drawingTool === 'pen' || Boolean(editingVectorElement)}
-              mode={editingVectorElement ? 'edit' : 'create'}
-              pageWidthMm={page.widthMm}
-              pageHeightMm={page.heightMm}
-              zoom={zoom}
-              strokeColor={
-                activeFill.type === 'none'
-                  ? drawingColor
-                  : activeFill.color || drawingColor
-              }
-              strokeWidthMm={drawingWidthMm}
-              editingElement={editingVectorElement}
-              onCreateVectorPath={onCreateVectorPath}
-              onUpdateVectorElement={onUpdateVectorElement}
-              onConvertToShape={onConvertDrawingToShape}
-              onExit={onExitVectorEditing}
-            />
+                  return (
+                    <div key={p.id} className="flex flex-col items-center group">
+                      <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400 mb-1.5 flex items-center gap-2.5">
+                        <span>
+                          Página {displayIdx} de {totalCount} · {p.title}
+                        </span>
+                        {!isActive && (
+                          <button
+                            type="button"
+                            onClick={() => onSelectPage?.(p.id)}
+                            className="px-2 py-0.5 rounded-md bg-white/80 dark:bg-slate-800 border border-[#DDD6FE] dark:border-slate-700 text-[#6D28D9] dark:text-violet-300 text-[10px] font-medium hover:bg-[#F5F3FF] cursor-pointer"
+                          >
+                            Activar hoja
+                          </button>
+                        )}
+                        {viewLayout === 'single' && allPages && allPages.length > 1 && (
+                          <div className="inline-flex items-center gap-1 ml-1">
+                            <button
+                              type="button"
+                              disabled={actualIdx <= 0}
+                              onClick={() => {
+                                if (actualIdx > 0 && allPages[actualIdx - 1]) {
+                                  onSelectPage?.(allPages[actualIdx - 1].id);
+                                }
+                              }}
+                              className="p-1 rounded hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed text-slate-600 dark:text-slate-300"
+                              title="Página anterior"
+                            >
+                              <ChevronLeft className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={actualIdx >= allPages.length - 1}
+                              onClick={() => {
+                                if (actualIdx < allPages.length - 1 && allPages[actualIdx + 1]) {
+                                  onSelectPage?.(allPages[actualIdx + 1].id);
+                                }
+                              }}
+                              className="p-1 rounded hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed text-slate-600 dark:text-slate-300"
+                              title="Página siguiente"
+                            >
+                              <ChevronRight className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                      <div
+                        ref={isActive ? sheetWrapperRef : undefined}
+                        onClick={() => {
+                          if (!isActive) onSelectPage?.(p.id);
+                        }}
+                        onMouseDownCapture={(e) => {
+                          if (!isActive || textEditingTarget !== 'document') return;
+                          const canvas = fabricRef.current;
+                          if (!canvas) return;
+                          const pt = canvas.getScenePoint(e.nativeEvent);
+                          const fgObjs = (canvas.getObjects() as TaggedFabricObject[])
+                            .filter((o) => !(o as TaggedGuideObject).isPrintAppGuide && o.dataElementId)
+                            .reverse();
+                          const hitObj = fgObjs.find((o) => {
+                            if (!o.containsPoint(pt)) return false;
+                            const el = page.elements.find((x) => x.id === o.dataElementId);
+                            if (!el) return false;
+                            if (isImageElement(el) && el.wrapMode === 'behind') return false;
+                            return true;
+                          });
+                          if (hitObj && hitObj.dataElementId) {
+                            onSetTextEditingTarget('none');
+                            onSelectElements([hitObj.dataElementId]);
+                          }
+                        }}
+                        className={`relative bg-white transition-shadow duration-150 ${
+                          isActive
+                            ? isDragOver
+                              ? 'ring-2 ring-[#6D28D9] shadow-xl'
+                              : 'shadow-[0_10px_32px_rgba(109,40,217,0.16)] ring-2 ring-[#7C3AED]/85'
+                            : 'shadow-[0_6px_24px_rgba(15,23,42,0.08)] ring-1 ring-slate-200 dark:ring-slate-700 opacity-95 hover:opacity-100 hover:ring-[#A78BFA] cursor-pointer'
+                        } ${isActive && (spacePressed || drawingTool === 'pan') ? 'pointer-events-none' : ''}`}
+                        style={{
+                          width: pWidthPx,
+                          height: pHeightPx,
+                          cursor: isActive
+                            ? getCanvasToolCursor(drawingTool, {
+                                spacePressed,
+                                isPanning,
+                                altPressed,
+                                eraserSizeMm,
+                                zoom,
+                                hasPendingShape: Boolean(pendingShapeToDraw),
+                              })
+                            : undefined,
+                        }}
+                      >
+                        {isActive ? (
+                          <>
+                            {/* Document Body Layer */}
+                            {(page.documentContent?.enabled ?? true) && (
+                              <div
+                                style={{
+                                  position: 'absolute',
+                                  inset: 0,
+                                  zIndex: textEditingTarget === 'document' ? 14 : 5,
+                                  pointerEvents:
+                                    textEditingTarget === 'document' ? 'auto' : 'none',
+                                }}
+                              >
+                                <RichTextSurface
+                                  ref={
+                                    textEditingTarget === 'document' ? richTextApiRef : undefined
+                                  }
+                                  html={page.documentContent?.html ?? '<p><br></p>'}
+                                  widthMm={Math.max(
+                                    10,
+                                    page.widthMm - page.marginsMm.left - page.marginsMm.right
+                                  )}
+                                  heightMm={Math.max(
+                                    10,
+                                    page.heightMm - page.marginsMm.top - page.marginsMm.bottom
+                                  )}
+                                  zoom={zoom}
+                                  leftMm={page.marginsMm.left}
+                                  topMm={page.marginsMm.top}
+                                  spellCheck={spellCheckEnabled}
+                                  interactive={textEditingTarget === 'document'}
+                                  wrapObstacles={extractWrapObstaclesForPage(page)}
+                                  autoPaginateOverflow={true}
+                                  formatPainterArmed={formatPainterArmed}
+                                  onConsumeFormatPainter={onConsumeFormatPainter}
+                                  onChangeHtml={onChangeDocumentHtml}
+                                  onSelectionFormatChange={onSelectionFormatChange}
+                                  onOverflowContent={onDocumentOverflow}
+                                  onRequestPageBreak={onDocumentPageBreak}
+                                  onRequestMergePreviousPage={onDocumentMergePrevious}
+                                  onPasteImageBlob={onPasteImageBlob}
+                                  onContextMenuRequested={(ev, hasSel) =>
+                                    onOpenContextMenu(
+                                      ev.clientX,
+                                      ev.clientY,
+                                      hasSel ? 'text-selection' : 'empty',
+                                      null
+                                    )
+                                  }
+                                  className={
+                                    textEditingTarget === 'document'
+                                      ? 'ring-1 ring-[#6D28D9]/35 bg-transparent'
+                                      : ''
+                                  }
+                                />
+                              </div>
+                            )}
+
+                            {/* Fabric Interactive Objects Layer */}
+                            <div
+                              ref={canvasContainerRef}
+                              className="relative z-10"
+                              style={{
+                                pointerEvents:
+                                  textEditingTarget === 'document' ? 'none' : 'auto',
+                              }}
+                            />
+
+                            {/* Vector Pen Creation & Bézier Node Editing Overlay */}
+                            <VectorPenOverlay
+                              active={drawingTool === 'pen' || Boolean(editingVectorElement)}
+                              mode={editingVectorElement ? 'edit' : 'create'}
+                              pageWidthMm={page.widthMm}
+                              pageHeightMm={page.heightMm}
+                              zoom={zoom}
+                              strokeColor={
+                                activeFill.type === 'none'
+                                  ? drawingColor
+                                  : activeFill.color || drawingColor
+                              }
+                              strokeWidthMm={drawingWidthMm}
+                              editingElement={editingVectorElement}
+                              onCreateVectorPath={onCreateVectorPath}
+                              onUpdateVectorElement={onUpdateVectorElement}
+                              onConvertToShape={onConvertDrawingToShape}
+                              onExit={onExitVectorEditing}
+                            />
+                          </>
+                        ) : (
+                          <PageSheetRenderer
+                            page={p}
+                            widthPx={pWidthPx}
+                            heightPx={pHeightPx}
+                            showMarginGuides={showMarginGuides}
+                            className="absolute inset-0"
+                          />
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+
+                {onAddPage && (
+                  <div className="flex items-center justify-center pt-2 pb-12 w-full">
+                    <button
+                      type="button"
+                      onClick={onAddPage}
+                      className="h-9 px-4 rounded-xl border border-dashed border-[#A78BFA] bg-white/90 dark:bg-slate-900/90 hover:bg-[#F5F3FF] dark:hover:bg-violet-950/40 text-[#6D28D9] dark:text-violet-300 text-xs font-semibold shadow-xs flex items-center gap-2 cursor-pointer transition-all"
+                    >
+                      <Plus className="w-4 h-4" />
+                      <span>Añadir nueva página</span>
+                    </button>
+                  </div>
+                )}
+              </>
+            );
+          })()}
 
             {/* Active Floating Text Box Inline Editor Overlay */}
             {(() => {
@@ -2062,22 +2605,65 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
               );
             })()}
 
-            {page.elements.length === 0 &&
-              !page.documentContent?.enabled &&
-              drawingTool !== 'pen' &&
-              !isDragOver && (
-                <div className="pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-center p-6 text-center">
-                  <div className="max-w-xs border border-dashed border-[#DDD6FE] rounded-2xl bg-[#FAF9FF]/90 px-6 py-7">
-                    <UploadCloud className="w-8 h-8 text-[#7C3AED]/70 mx-auto mb-2.5" />
-                    <p className="text-sm font-semibold text-slate-700">
-                      Hoja lista para escribir, diseñar e imprimir
-                    </p>
-                    <p className="text-xs text-slate-500 mt-1 leading-relaxed">
-                      Arrastra imágenes, inserta un cuadro de texto o activa la escritura directa en hoja desde Inicio.
-                    </p>
-                  </div>
-                </div>
-              )}
+            {/* Interactive Draw-to-Create Shape Preview */}
+            {pendingShapeToDraw && shapeDraftBox && shapeDraftBox.active && (
+              <div className="pointer-events-none absolute inset-0 z-35">
+                {(() => {
+                  const x1 = Math.min(shapeDraftBox.startXMm, shapeDraftBox.endXMm);
+                  const y1 = Math.min(shapeDraftBox.startYMm, shapeDraftBox.endYMm);
+                  const wMm = Math.max(1, Math.abs(shapeDraftBox.endXMm - shapeDraftBox.startXMm));
+                  const hMm = Math.max(1, Math.abs(shapeDraftBox.endYMm - shapeDraftBox.startYMm));
+                  return (
+                    <div
+                      style={{
+                        left: mmToScenePx(x1) * zoom,
+                        top: mmToScenePx(y1) * zoom,
+                        width: mmToScenePx(wMm) * zoom,
+                        height: mmToScenePx(hMm) * zoom,
+                      }}
+                      className="absolute border-2 border-dashed border-violet-600 bg-violet-500/10 rounded-xs"
+                    >
+                      <div className="absolute -top-6 left-0 px-1.5 py-0.5 rounded bg-slate-900 text-white text-[10px] font-mono tabular-nums whitespace-nowrap">
+                        {fromMm(wMm, unit)} × {fromMm(hMm, unit)} {unit}
+                      </div>
+                    </div>
+                  );
+                })()}
+              </div>
+            )}
+
+            {/* Eyedropper Floating Color Loupe */}
+            {drawingTool === 'eyedropper' && eyedropperSample && (
+              <div
+                style={{
+                  position: 'fixed',
+                  left: eyedropperSample.xPx + 18,
+                  top: eyedropperSample.yPx - 36,
+                }}
+                className="pointer-events-none z-[130] flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-slate-900/95 text-white text-[11px] font-mono tabular-nums shadow-xl border border-white/15"
+              >
+                <span
+                  className="w-4 h-4 rounded-md border border-white/40 shrink-0"
+                  style={{ backgroundColor: eyedropperSample.hex }}
+                />
+                <span>{eyedropperSample.hex}</span>
+              </div>
+            )}
+
+            {pendingShapeToDraw && (
+              <div className="absolute top-3 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-900/90 text-white text-xs shadow-lg">
+                <span>
+                  Arrastra en la hoja para dibujar la forma (Shift = 1:1)
+                </span>
+                <button
+                  type="button"
+                  onClick={() => onCancelPendingShape?.()}
+                  className="px-2 py-0.5 rounded bg-white/15 hover:bg-white/25 text-[11px] font-semibold"
+                >
+                  Cancelar
+                </button>
+              </div>
+            )}
 
             {transformHud && (
               <div
@@ -2232,17 +2818,12 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={() =>
-              setWheelMode((m) => (m === 'zoom' ? 'scroll' : 'zoom'))
-            }
-            title="Alternar acción de la rueda del ratón (Ctrl+Rueda siempre hace zoom)"
-            className="hidden sm:inline-flex items-center gap-1 h-6 px-2 rounded border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+          <span
+            title="Rueda del ratón: desplazamiento vertical · Ctrl+Rueda o pellizco en touchpad: zoom"
+            className="hidden sm:inline-flex items-center h-6 px-2 rounded border border-slate-200 dark:border-slate-700 text-[11px] text-slate-500 dark:text-slate-400"
           >
-            <Move className="w-3 h-3" />
-            <span>Rueda: {wheelMode === 'zoom' ? 'Zoom' : 'Desplazar'}</span>
-          </button>
+            Rueda: Vertical · Ctrl+Rueda / Touchpad: Zoom
+          </span>
 
           <button
             type="button"

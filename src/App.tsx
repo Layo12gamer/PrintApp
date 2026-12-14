@@ -4,19 +4,29 @@ import {
   Check,
   Download,
   FileEdit,
+  FolderOpen,
   FolderKanban,
   HelpCircle,
-  ImagePlus,
   LayoutGrid,
   Link2,
   ListChecks,
+  Loader2,
   Printer,
   Redo2,
-  Save,
   Settings,
   Undo2,
   X,
 } from 'lucide-react';
+import { applyCursorConfigToDocument } from './lib/cursors';
+import {
+  materializeSelectedImportPages,
+  parseDocumentForImport,
+  type ParsedImportDocument,
+} from './lib/documentImporter';
+import {
+  ImportPageSelectorModal,
+  type ImportInsertionMode,
+} from './components/ImportPageSelectorModal';
 import {
   ContextMenu,
   type ContextMenuAction,
@@ -29,7 +39,7 @@ import { FindReplaceModal } from './components/FindReplaceModal';
 import { HelpModal } from './components/HelpModal';
 import { PrintAppBrandLogo } from './components/icons/PrintAppIcons';
 import { LeftStudioPanel } from './components/LeftStudioPanel';
-import { PrintPreviewModal } from './components/PrintPreviewModal';
+import { PrintCenterView } from './components/PrintCenterView';
 import { PrintQueueView } from './components/PrintQueueView';
 import { ProjectsDashboard } from './components/ProjectsDashboard';
 import { PropertiesPanel } from './components/PropertiesPanel';
@@ -66,6 +76,7 @@ import {
   fitElementToBoxContain,
   fitElementToBoxCoverCrop,
   floodFillImageAsset,
+  getAssetObjectUrl,
   importImageBlob,
   importImageFiles,
   importImageFromUrl,
@@ -91,7 +102,7 @@ import {
   createDefaultTextBoxHtml,
   extractDocumentHeadings,
 } from './lib/textStyles';
-import { SHAPE_CATALOG } from './lib/vectorLibrary';
+import { isLineLikeShape, SHAPE_CATALOG } from './lib/vectorLibrary';
 import {
   isDrawingElement,
   isIconElement,
@@ -106,6 +117,7 @@ import {
   type FillStyle,
   type ImageAsset,
   type ImageCropRect,
+  type ImageWrapMode,
   type LeftPanelTab,
   type PageDocument,
   type PageDrawingElement,
@@ -120,7 +132,6 @@ import {
   type PrintProject,
   type ProjectVersionSnapshot,
   type RibbonCategory,
-  type RightInspectorTab,
   type SavedTemplate,
   type ShapeKind,
   type SmartTemplateConfig,
@@ -144,18 +155,32 @@ export default function App() {
 
   // Studio UI layout state
   const [ribbonTab, setRibbonTab] = useState<RibbonCategory>('inicio');
-  const [leftTab, setLeftTab] = useState<LeftPanelTab>('pages');
-  const [rightTab, setRightTab] = useState<RightInspectorTab>('properties');
-  const [leftCollapsed, setLeftCollapsed] = useState(false);
+  const [leftTab, setLeftTab] = useState<LeftPanelTab>('images');
+  const [leftDrawerOpen, setLeftDrawerOpen] = useState(false);
   const [rightCollapsed, setRightCollapsed] = useState(false);
+  const [viewLayout, setViewLayout] = useState<
+    'single' | 'double' | 'continuous'
+  >('continuous');
 
   // Editor transient state
   const [selectedElementIds, setSelectedElementIds] = useState<string[]>([]);
   const [clipboardElements, setClipboardElements] = useState<PageElement[]>([]);
+  const [clipboardText, setClipboardText] = useState<{
+    text: string;
+    html: string;
+  } | null>(null);
   const [zoom, setZoom] = useState<number>(0.65);
   const [drawingTool, setDrawingTool] = useState<DrawingTool>('select');
   const [drawingColor, setDrawingColor] = useState<string>('#6D28D9');
   const [drawingWidthMm, setDrawingWidthMm] = useState<number>(1.2);
+  const [drawingOpacity, setDrawingOpacity] = useState<number>(1);
+  const [drawingStrokeStyle, setDrawingStrokeStyle] = useState<
+    'solid' | 'dashed' | 'dotted'
+  >('solid');
+  const [eraserSizeMm, setEraserSizeMm] = useState<number>(6);
+  const [pendingShapeToDraw, setPendingShapeToDraw] = useState<ShapeKind | null>(
+    null
+  );
   const [activeFill, setActiveFill] = useState<FillStyle>({
     type: 'solid',
     color: '#6D28D9',
@@ -172,9 +197,8 @@ export default function App() {
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [statusToast, setStatusToast] = useState<string | null>(null);
 
-  // Modals & Floating Menus
-  const [printModalOpen, setPrintModalOpen] = useState(false);
-  const [printModalPageIds, setPrintModalPageIds] = useState<
+  // Print Center, Unified Importer & Floating Modals
+  const [printCenterPageIds, setPrintCenterPageIds] = useState<
     string[] | undefined
   >(undefined);
   const [resumeJobContext, setResumeJobContext] = useState<PrintJob | null>(
@@ -187,6 +211,19 @@ export default function App() {
   const [urlModalOpen, setUrlModalOpen] = useState(false);
   const [urlModalInput, setUrlModalInput] = useState('');
   const [urlModalLoading, setUrlModalLoading] = useState(false);
+  const [linkModalOpen, setLinkModalOpen] = useState(false);
+  const [linkUrlInput, setLinkUrlInput] = useState('https://');
+  const [linkLabelInput, setLinkLabelInput] = useState('');
+  const [importSelectorOpen, setImportSelectorOpen] = useState(false);
+  const [importLoading, setImportLoading] = useState(false);
+  const [importLoadingFileName, setImportLoadingFileName] = useState<
+    string | undefined
+  >(undefined);
+  const [parsedImportDoc, setParsedImportDoc] =
+    useState<ParsedImportDocument | null>(null);
+  const [dashboardImportingName, setDashboardImportingName] = useState<
+    string | null
+  >(null);
   const [findReplaceOpen, setFindReplaceOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
@@ -204,12 +241,17 @@ export default function App() {
   >([]);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const documentInputRef = useRef<HTMLInputElement | null>(null);
   const replaceImageInputRef = useRef<HTMLInputElement | null>(null);
   const autoSaveTimerRef = useRef<number | null>(null);
   const richTextApiRef = useRef<RichTextCommandApi | null>(null);
   const zoomCommandRef = useRef<
     ((mode: 'fit' | 'full' | 'width' | 'center') => void) | null
   >(null);
+  const previousToolRef = useRef<{
+    drawingTool: DrawingTool;
+    pendingShapeToDraw: ShapeKind | null;
+  } | null>(null);
 
   const showToast = useCallback((msg: string) => {
     setStatusToast(msg);
@@ -264,6 +306,11 @@ export default function App() {
     settings.accentColor,
     settings.accentGradientTo,
   ]);
+
+  // Synchronize customized SVG cursors across document & tools
+  useEffect(() => {
+    applyCursorConfigToDocument(settings.cursorConfig);
+  }, [settings.cursorConfig]);
 
   const updateAndPersistSettings = useCallback(
     async (next: AppSettings) => {
@@ -627,6 +674,182 @@ export default function App() {
     [activePage, commitProjectChange, showToast]
   );
 
+  // Unified Import: Word (.docx), PDF (with OCR fallback), TXT or Image files
+  const handleImportDocumentFiles = async (
+    files: File[],
+    options?: { forceNewProject?: boolean }
+  ) => {
+    if (files.length === 0) return;
+
+    const imageFiles: File[] = [];
+    const docFiles: File[] = [];
+    for (const f of files) {
+      const lower = f.name.toLowerCase();
+      if (
+        lower.endsWith('.pdf') ||
+        lower.endsWith('.docx') ||
+        lower.endsWith('.doc') ||
+        lower.endsWith('.txt') ||
+        f.type === 'application/pdf' ||
+        f.type ===
+          'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+      ) {
+        docFiles.push(f);
+      } else {
+        imageFiles.push(f);
+      }
+    }
+
+    if (imageFiles.length > 0 && currentProject && activePage && view === 'editor') {
+      await handleImportImageFiles(imageFiles);
+    }
+
+    if (docFiles.length === 0) return;
+
+    const createAsNewProject =
+      options?.forceNewProject || view === 'projects' || !currentProject;
+
+    if (createAsNewProject) {
+      for (const docFile of docFiles) {
+        try {
+          setErrorBanner(null);
+          setDashboardImportingName(docFile.name);
+          const parsed = await parseDocumentForImport(docFile);
+          const createdPages = await materializeSelectedImportPages(
+            parsed,
+            parsed.pages.map((p) => p.pageNumber)
+          );
+          if (createdPages.length === 0) {
+            throw new Error('No se detectaron páginas utilizables en el documento.');
+          }
+          const now = Date.now();
+          const newProj: PrintProject = {
+            id: crypto.randomUUID(),
+            name: docFile.name.replace(/\.[^/.]+$/, '') || 'Documento importado',
+            unit: settings.defaultUnit,
+            pages: createdPages,
+            activePageId: createdPages[0].id,
+            createdAt: now,
+            updatedAt: now,
+            lastAutoSavedAt: now,
+          };
+          await saveProject(newProj);
+          const latestAssets = await listImageAssets();
+          setAssets(latestAssets);
+          setProjects((prev) => [newProj, ...prev]);
+          setCurrentProject(newProj);
+          setHistoryPast([]);
+          setHistoryFuture([]);
+          setSelectedElementIds([]);
+          setTextEditingTarget('none');
+          setEditingVectorElementId(null);
+          setView('editor');
+          showToast(
+            `${docFile.name} importado (${createdPages.length} ${
+              createdPages.length === 1 ? 'página' : 'páginas'
+            }).`
+          );
+        } catch (err) {
+          setErrorBanner(
+            err instanceof Error
+              ? err.message
+              : `No se pudo importar "${docFile.name}".`
+          );
+        } finally {
+          setDashboardImportingName(null);
+        }
+      }
+      return;
+    }
+
+    // Inside an open project -> open selective multi-page importer modal
+    const firstDoc = docFiles[0];
+    try {
+      setErrorBanner(null);
+      setParsedImportDoc(null);
+      setImportLoadingFileName(firstDoc.name);
+      setImportLoading(true);
+      setImportSelectorOpen(true);
+
+      const parsed = await parseDocumentForImport(firstDoc);
+      setParsedImportDoc(parsed);
+      setImportLoading(false);
+    } catch (err) {
+      setImportLoading(false);
+      setImportSelectorOpen(false);
+      setParsedImportDoc(null);
+      setErrorBanner(
+        err instanceof Error
+          ? err.message
+          : `No se pudo analizar "${firstDoc.name}".`
+      );
+    }
+  };
+
+  const handleConfirmImportPages = async (
+    selectedPageNumbers: number[],
+    insertionMode: ImportInsertionMode
+  ) => {
+    if (!parsedImportDoc || !currentProject || selectedPageNumbers.length === 0) {
+      setImportSelectorOpen(false);
+      return;
+    }
+    try {
+      setImportLoading(true);
+      const createdPages = await materializeSelectedImportPages(
+        parsedImportDoc,
+        selectedPageNumbers
+      );
+      if (createdPages.length === 0) {
+        setImportLoading(false);
+        setImportSelectorOpen(false);
+        return;
+      }
+
+      const refreshedAssets = await listImageAssets();
+      setAssets(refreshedAssets);
+
+      commitProjectChange((prev) => {
+        const curIdx = Math.max(
+          0,
+          prev.pages.findIndex((p) => p.id === prev.activePageId)
+        );
+        let nextPages: PageDocument[];
+        if (insertionMode === 'prepend') {
+          nextPages = [...createdPages, ...prev.pages];
+        } else if (insertionMode === 'after-current') {
+          nextPages = [...prev.pages];
+          nextPages.splice(curIdx + 1, 0, ...createdPages);
+        } else {
+          nextPages = [...prev.pages, ...createdPages];
+        }
+        return {
+          ...prev,
+          pages: nextPages,
+          activePageId: createdPages[0].id,
+        };
+      });
+
+      setSelectedElementIds([]);
+      setTextEditingTarget('none');
+      setImportLoading(false);
+      setImportSelectorOpen(false);
+      setParsedImportDoc(null);
+      showToast(
+        `${createdPages.length} ${
+          createdPages.length === 1 ? 'página importada' : 'páginas importadas'
+        } de "${parsedImportDoc.fileName}".`
+      );
+    } catch (err) {
+      setImportLoading(false);
+      setErrorBanner(
+        err instanceof Error
+          ? err.message
+          : 'Ocurrió un error al insertar las páginas seleccionadas.'
+      );
+    }
+  };
+
   // Import Images from Device
   const handleImportImageFiles = async (files: File[]) => {
     if (!activePage || files.length === 0) return;
@@ -710,22 +933,126 @@ export default function App() {
     }
   };
 
-  // Read Image from System Clipboard
+  // Clean Clipboard Reader (no nagging errors when empty)
   const handlePasteSystemClipboard = useCallback(async () => {
     try {
-      setErrorBanner(null);
       const imported = await readImagesFromSystemClipboard();
-      const refreshed = await listImageAssets();
-      setAssets(refreshed);
-      insertAssetsIntoProject(imported);
-    } catch (err) {
-      setErrorBanner(
-        err instanceof Error
-          ? err.message
-          : 'No se pudo leer ninguna imagen del portapapeles.'
-      );
+      if (imported.length > 0) {
+        const refreshed = await listImageAssets();
+        setAssets(refreshed);
+        if (textEditingTarget === 'document' && richTextApiRef.current) {
+          const first = imported[0];
+          const url = await getAssetObjectUrl(first.id);
+          if (url) {
+            const wMm = Math.min(115, Math.max(25, (first.widthPx * 25.4) / 96));
+            const hMm = wMm * (first.heightPx / Math.max(1, first.widthPx));
+            richTextApiRef.current.insertInlineImage(
+              url,
+              Number(wMm.toFixed(1)),
+              Number(hMm.toFixed(1)),
+              first.id,
+              first.name
+            );
+            if (imported.length > 1) {
+              insertAssetsIntoProject(imported.slice(1));
+            }
+          } else {
+            insertAssetsIntoProject(imported);
+          }
+        } else {
+          insertAssetsIntoProject(imported);
+        }
+        return;
+      }
+    } catch {
+      // Fall through cleanly to text/element clipboard
     }
-  }, [insertAssetsIntoProject]);
+
+    if (textEditingTarget !== 'none' && richTextApiRef.current) {
+      try {
+        const clipTxt = await navigator.clipboard?.readText();
+        if (clipTxt) {
+          richTextApiRef.current.insertCleanHtmlOrText('', clipTxt);
+          return;
+        }
+      } catch {
+        // Fallback to internal text clipboard
+      }
+      if (clipboardText?.text) {
+        richTextApiRef.current.insertCleanHtmlOrText(
+          clipboardText.html,
+          clipboardText.text
+        );
+      }
+      return;
+    }
+
+    if (clipboardElements.length > 0 && activePage) {
+      const pasted = clipboardElements.map((el) => ({
+        ...el,
+        id: crypto.randomUUID(),
+        centerXMm: Number((el.centerXMm + 8).toFixed(2)),
+        centerYMm: Number((el.centerYMm + 8).toFixed(2)),
+      }));
+      commitProjectChange((prev) => ({
+        ...prev,
+        pages: prev.pages.map((p) =>
+          p.id === activePage.id
+            ? { ...p, elements: [...p.elements, ...pasted] }
+            : p
+        ),
+      }));
+      setSelectedElementIds(pasted.map((p) => p.id));
+    }
+  }, [
+    activePage,
+    clipboardElements,
+    clipboardText,
+    commitProjectChange,
+    insertAssetsIntoProject,
+    textEditingTarget,
+  ]);
+
+  const handlePasteImageBlob = useCallback(
+    async (blob: Blob) => {
+      try {
+        const ext =
+          blob.type === 'image/png'
+            ? 'png'
+            : blob.type === 'image/webp'
+              ? 'webp'
+              : 'jpg';
+        const asset = await importImageBlob(
+          blob,
+          `Pegado_${new Date().toLocaleTimeString('es-MX').replace(/:/g, '-')}.${ext}`,
+          blob.type || 'image/png'
+        );
+        const refreshed = await listImageAssets();
+        setAssets(refreshed);
+        if (textEditingTarget === 'document' && richTextApiRef.current) {
+          const url = await getAssetObjectUrl(asset.id);
+          if (url) {
+            const wMm = Math.min(115, Math.max(25, (asset.widthPx * 25.4) / 96));
+            const hMm = wMm * (asset.heightPx / Math.max(1, asset.widthPx));
+            richTextApiRef.current.insertInlineImage(
+              url,
+              Number(wMm.toFixed(1)),
+              Number(hMm.toFixed(1)),
+              asset.id,
+              asset.name
+            );
+          } else {
+            insertAssetsIntoProject([asset]);
+          }
+        } else {
+          insertAssetsIntoProject([asset]);
+        }
+      } catch {
+        // Ignore unreadable paste blob
+      }
+    },
+    [insertAssetsIntoProject, textEditingTarget]
+  );
 
   // Element Editing Actions
   const updateActivePageElements = useCallback(
@@ -742,6 +1069,15 @@ export default function App() {
   );
 
   const handleCopySelected = useCallback(() => {
+    if (textEditingTarget !== 'none' && richTextApiRef.current) {
+      const sel = richTextApiRef.current.getSelectedTextAndHtml();
+      if (sel.text) {
+        setClipboardText(sel);
+        void navigator.clipboard?.writeText(sel.text).catch(() => {});
+        showToast('Texto copiado.');
+        return;
+      }
+    }
     if (selectedElements.length === 0) return;
     setClipboardElements(selectedElements.map((el) => ({ ...el })));
     showToast(
@@ -749,9 +1085,19 @@ export default function App() {
         ? 'Elemento copiado.'
         : `${selectedElements.length} elementos copiados.`
     );
-  }, [selectedElements, showToast]);
+  }, [selectedElements, showToast, textEditingTarget]);
 
   const handleCutSelected = useCallback(() => {
+    if (textEditingTarget !== 'none' && richTextApiRef.current) {
+      const sel = richTextApiRef.current.getSelectedTextAndHtml();
+      if (sel.text) {
+        setClipboardText(sel);
+        void navigator.clipboard?.writeText(sel.text).catch(() => {});
+        richTextApiRef.current.deleteSelection();
+        showToast('Texto cortado.');
+        return;
+      }
+    }
     if (!activePage || selectedElements.length === 0) return;
     setClipboardElements(selectedElements.map((el) => ({ ...el })));
     const delSet = new Set(selectedElementIds);
@@ -759,10 +1105,31 @@ export default function App() {
       activePage.elements.filter((el) => !delSet.has(el.id))
     );
     setSelectedElementIds([]);
-  }, [activePage, selectedElements, selectedElementIds, updateActivePageElements]);
+  }, [
+    activePage,
+    selectedElements,
+    selectedElementIds,
+    showToast,
+    textEditingTarget,
+    updateActivePageElements,
+  ]);
 
   const handlePaste = useCallback(() => {
-    if (!activePage || clipboardElements.length === 0) return;
+    if (textEditingTarget !== 'none' && richTextApiRef.current) {
+      if (clipboardText?.text) {
+        richTextApiRef.current.insertCleanHtmlOrText(
+          clipboardText.html,
+          clipboardText.text
+        );
+        return;
+      }
+      void handlePasteSystemClipboard();
+      return;
+    }
+    if (!activePage || clipboardElements.length === 0) {
+      void handlePasteSystemClipboard();
+      return;
+    }
     const pasted = clipboardElements.map((el) => ({
       ...el,
       id: crypto.randomUUID(),
@@ -771,7 +1138,14 @@ export default function App() {
     }));
     updateActivePageElements([...activePage.elements, ...pasted]);
     setSelectedElementIds(pasted.map((p) => p.id));
-  }, [activePage, clipboardElements, updateActivePageElements]);
+  }, [
+    activePage,
+    clipboardElements,
+    clipboardText,
+    handlePasteSystemClipboard,
+    textEditingTarget,
+    updateActivePageElements,
+  ]);
 
   const handleDuplicateSelected = useCallback(() => {
     if (!activePage || selectedElements.length === 0) return;
@@ -1267,11 +1641,88 @@ export default function App() {
     showToast(`Hoja rellenada con ${copies.length} copias.`);
   };
 
-  // Insert Vector Shape or Decorative Line
+  // Arm interactive click-and-drag shape creation OR instant insert
+  const handleArmDrawShape = useCallback((shapeType: ShapeKind) => {
+    setPendingShapeToDraw(shapeType);
+    setDrawingTool('select');
+    setSelectedElementIds([]);
+    setTextEditingTarget('none');
+    setEditingVectorElementId(null);
+  }, []);
+
+  const handleFinishDrawShape = useCallback(
+    (
+      shapeType: ShapeKind,
+      bounds: {
+        centerXMm: number;
+        centerYMm: number;
+        widthMm: number;
+        heightMm: number;
+      }
+    ) => {
+      if (!activePage) return;
+      const def = SHAPE_CATALOG.find((s) => s.shapeType === shapeType);
+      const isLine = isLineLikeShape(shapeType);
+      const isSquareOrCircle =
+        shapeType === 'square' || shapeType === 'circle' || shapeType === 'star';
+
+      const el: PageShapeElement = {
+        kind: 'shape',
+        id: crypto.randomUUID(),
+        name: def?.label ?? 'Forma',
+        shapeType,
+        centerXMm: bounds.centerXMm,
+        centerYMm: bounds.centerYMm,
+        widthMm: Math.max(4, bounds.widthMm),
+        heightMm: isLine
+          ? Math.max(2, bounds.heightMm)
+          : Math.max(4, bounds.heightMm),
+        angle: 0,
+        opacity: drawingOpacity,
+        visible: true,
+        fill: {
+          ...activeFill,
+          type: isLine ? 'none' : activeFill.type,
+          color: isLine
+            ? drawingColor
+            : activeFill.color || settings.accentColor || '#2563EB',
+          secondaryColor:
+            activeFill.secondaryColor || settings.accentGradientTo || '#0EA5E9',
+          opacity: drawingOpacity,
+        },
+        stroke: {
+          enabled: true,
+          color: drawingColor,
+          widthMm: Math.max(0.4, drawingWidthMm),
+          style: shapeType === 'dashed-line' ? 'dashed' : drawingStrokeStyle,
+        },
+        cornerRadiusMm: shapeType === 'rect' ? 3 : 0,
+        lockAspectRatio: isSquareOrCircle,
+      };
+
+      updateActivePageElements([...activePage.elements, el]);
+      setSelectedElementIds([el.id]);
+      setPendingShapeToDraw(null);
+      setDrawingTool('select');
+    },
+    [
+      activeFill,
+      activePage,
+      drawingColor,
+      drawingOpacity,
+      drawingStrokeStyle,
+      drawingWidthMm,
+      settings.accentColor,
+      settings.accentGradientTo,
+      updateActivePageElements,
+    ]
+  );
+
+  // Insert Vector Shape or Decorative Line directly centered
   const handleInsertShape = (shapeType: ShapeKind) => {
     if (!activePage) return;
     const def = SHAPE_CATALOG.find((s) => s.shapeType === shapeType);
-    const isLine = shapeType === 'line' || shapeType === 'dashed-line';
+    const isLine = isLineLikeShape(shapeType);
     const isSquareOrCircle =
       shapeType === 'square' || shapeType === 'circle' || shapeType === 'star';
 
@@ -1283,22 +1734,22 @@ export default function App() {
       centerXMm: Number((activePage.widthMm / 2).toFixed(2)),
       centerYMm: Number((activePage.heightMm / 2).toFixed(2)),
       widthMm: isLine ? 90 : isSquareOrCircle ? 44 : 56,
-      heightMm: isLine ? 6 : isSquareOrCircle ? 44 : 38,
+      heightMm: isLine ? 8 : isSquareOrCircle ? 44 : 38,
       angle: 0,
-      opacity: 1,
+      opacity: drawingOpacity,
       visible: true,
       fill: {
-        type: 'solid',
-        color: isLine ? '#1E293B' : settings.accentColor || '#2563EB',
+        type: isLine ? 'none' : 'solid',
+        color: isLine ? drawingColor : settings.accentColor || '#2563EB',
         secondaryColor: settings.accentGradientTo || '#0EA5E9',
         angle: 45,
-        opacity: 1,
+        opacity: drawingOpacity,
       },
       stroke: {
         enabled: true,
         color: '#1E293B',
         widthMm: isLine ? 1 : 0.8,
-        style: shapeType === 'dashed-line' ? 'dashed' : 'solid',
+        style: shapeType === 'dashed-line' ? 'dashed' : drawingStrokeStyle,
       },
       cornerRadiusMm: shapeType === 'rect' ? 3 : 0,
       lockAspectRatio: isSquareOrCircle,
@@ -1306,6 +1757,7 @@ export default function App() {
 
     updateActivePageElements([...activePage.elements, el]);
     setSelectedElementIds([el.id]);
+    setPendingShapeToDraw(null);
     setDrawingTool('select');
   };
 
@@ -1465,6 +1917,257 @@ export default function App() {
     [activePage, commitProjectChange]
   );
 
+  // Direct Writing: Auto-Pagination, Page Breaks, Page Merge, Tables, Image Wrap
+  const handleDocumentOverflow = useCallback(
+    (overflowHtml: string) => {
+      if (!currentProject || !activePage || !overflowHtml.trim()) return;
+      const nextExisting = currentProject.pages[activePageIndex + 1];
+      if (nextExisting) {
+        commitProjectChange((prev) => ({
+          ...prev,
+          pages: prev.pages.map((p, idx) => {
+            if (idx !== activePageIndex + 1) return p;
+            const prevHtml = p.documentContent?.html ?? '';
+            return {
+              ...p,
+              documentContent: {
+                enabled: true,
+                html: `${overflowHtml}${prevHtml === '<p><br></p>' ? '' : prevHtml}`,
+              },
+            };
+          }),
+          activePageId: nextExisting.id,
+        }));
+      } else {
+        const contPage = createDefaultPage(currentProject.pages.length + 1, {
+          preset: activePage.paperPreset,
+          orientation: activePage.orientation,
+          marginMm: activePage.marginsMm.top,
+          spacingMm: activePage.spacingMm,
+          customWidthMm: activePage.widthMm,
+          customHeightMm: activePage.heightMm,
+        });
+        contPage.marginsMm = { ...activePage.marginsMm };
+        contPage.documentContent = { enabled: true, html: overflowHtml };
+        commitProjectChange((prev) => {
+          const nextPages = [...prev.pages];
+          nextPages.splice(activePageIndex + 1, 0, contPage);
+          return {
+            ...prev,
+            pages: nextPages,
+            activePageId: contPage.id,
+          };
+        });
+      }
+      setTextEditingTarget('document');
+      setTimeout(() => richTextApiRef.current?.focusAtEdge('start'), 50);
+    },
+    [activePage, activePageIndex, commitProjectChange, currentProject]
+  );
+
+  const handleDocumentPageBreak = useCallback(
+    (trailingHtml: string) => {
+      if (!currentProject || !activePage) return;
+      const nextPage = createDefaultPage(currentProject.pages.length + 1, {
+        preset: activePage.paperPreset,
+        orientation: activePage.orientation,
+        marginMm: activePage.marginsMm.top,
+        spacingMm: activePage.spacingMm,
+        customWidthMm: activePage.widthMm,
+        customHeightMm: activePage.heightMm,
+      });
+      nextPage.marginsMm = { ...activePage.marginsMm };
+      nextPage.documentContent = {
+        enabled: true,
+        html: trailingHtml && trailingHtml.trim() ? trailingHtml : '<p><br></p>',
+      };
+      commitProjectChange((prev) => {
+        const nextPages = [...prev.pages];
+        nextPages.splice(activePageIndex + 1, 0, nextPage);
+        return {
+          ...prev,
+          pages: nextPages,
+          activePageId: nextPage.id,
+        };
+      });
+      setSelectedElementIds([]);
+      setTextEditingTarget('document');
+      setTimeout(() => richTextApiRef.current?.focusAtEdge('start'), 50);
+    },
+    [activePage, activePageIndex, commitProjectChange, currentProject]
+  );
+
+  const handleDocumentMergePrevious = useCallback(() => {
+    if (!currentProject || !activePage || activePageIndex <= 0) return;
+    const prevPage = currentProject.pages[activePageIndex - 1];
+    const currentHtml = activePage.documentContent?.html ?? '';
+    const temp = document.createElement('div');
+    temp.innerHTML = currentHtml;
+    const hasMeaningfulContent =
+      (temp.textContent ?? '').trim().length > 0 ||
+      Boolean(temp.querySelector('img, table, hr'));
+
+    commitProjectChange((prev) => {
+      const updatedPrevHtml = hasMeaningfulContent
+        ? `${
+            prevPage.documentContent?.html === '<p><br></p>'
+              ? ''
+              : prevPage.documentContent?.html ?? ''
+          }${currentHtml}`
+        : prevPage.documentContent?.html ?? '<p><br></p>';
+
+      const canRemovePage = activePage.elements.length === 0;
+      const nextPages = prev.pages
+        .map((p, idx) =>
+          idx === activePageIndex - 1
+            ? {
+                ...p,
+                documentContent: { enabled: true, html: updatedPrevHtml },
+              }
+            : idx === activePageIndex && !canRemovePage
+              ? {
+                  ...p,
+                  documentContent: { enabled: true, html: '<p><br></p>' },
+                }
+              : p
+        )
+        .filter((_, idx) => !(idx === activePageIndex && canRemovePage));
+
+      return {
+        ...prev,
+        pages: nextPages,
+        activePageId: prevPage.id,
+      };
+    });
+    setSelectedElementIds([]);
+    setTextEditingTarget('document');
+    setTimeout(() => richTextApiRef.current?.focusAtEdge('end'), 50);
+  }, [activePage, activePageIndex, commitProjectChange, currentProject]);
+
+  const handleInsertTable = useCallback(
+    (rows: number, cols: number) => {
+      if (!activePage) return;
+      if (!activePage.documentContent?.enabled) {
+        commitProjectChange((prev) => ({
+          ...prev,
+          pages: prev.pages.map((p) =>
+            p.id === activePage.id
+              ? {
+                  ...p,
+                  documentContent: {
+                    enabled: true,
+                    html: p.documentContent?.html ?? '<p><br></p>',
+                  },
+                }
+              : p
+          ),
+        }));
+      }
+      if (textEditingTarget === 'none') {
+        setSelectedElementIds([]);
+        setTextEditingTarget('document');
+        setTimeout(() => {
+          richTextApiRef.current?.focusAtEdge('end');
+          richTextApiRef.current?.insertTable(rows, cols);
+        }, 45);
+      } else {
+        richTextApiRef.current?.insertTable(rows, cols);
+      }
+    },
+    [activePage, commitProjectChange, textEditingTarget]
+  );
+
+  const handleOpenHyperlinkModal = useCallback(() => {
+    if (textEditingTarget !== 'none' && richTextApiRef.current) {
+      const sel = richTextApiRef.current.getSelectedTextAndHtml();
+      setLinkLabelInput(sel.text || '');
+    } else {
+      setLinkLabelInput('');
+    }
+    setLinkUrlInput('https://');
+    setLinkModalOpen(true);
+  }, [textEditingTarget]);
+
+  const handleChangeImageWrapMode = useCallback(
+    async (elementId: string, mode: ImageWrapMode) => {
+      if (!activePage) return;
+      const target = activePage.elements.find((e) => e.id === elementId);
+      if (!target || !isImageElement(target)) return;
+
+      if (mode === 'inline') {
+        const asset = assets.find((a) => a.id === target.assetId);
+        let imgUrl = '';
+        if (asset) {
+          imgUrl = (await getAssetObjectUrl(asset.id)) ?? '';
+        }
+        const remaining = activePage.elements.filter((e) => e.id !== elementId);
+        setSelectedElementIds((prev) => prev.filter((id) => id !== elementId));
+
+        if (imgUrl && textEditingTarget === 'document' && richTextApiRef.current) {
+          commitProjectChange((prev) => ({
+            ...prev,
+            pages: prev.pages.map((p) =>
+              p.id === activePage.id ? { ...p, elements: remaining } : p
+            ),
+          }));
+          richTextApiRef.current.insertInlineImage(
+            imgUrl,
+            target.widthMm,
+            target.heightMm,
+            target.assetId,
+            target.name
+          );
+        } else if (imgUrl) {
+          const inlineImgHtml = `<p><img src="${imgUrl}" data-asset-id="${target.assetId}" alt="${target.name.replace(/"/g, '&quot;')}" style="width:${target.widthMm}mm;height:${target.heightMm}mm;object-fit:contain;display:inline-block;vertical-align:middle;" /></p>`;
+          commitProjectChange((prev) => ({
+            ...prev,
+            pages: prev.pages.map((p) => {
+              if (p.id !== activePage.id) return p;
+              const prevHtml = p.documentContent?.html ?? '';
+              return {
+                ...p,
+                elements: remaining,
+                documentContent: {
+                  enabled: true,
+                  html:
+                    prevHtml && prevHtml !== '<p><br></p>'
+                      ? `${prevHtml}${inlineImgHtml}`
+                      : inlineImgHtml,
+                },
+              };
+            }),
+          }));
+        }
+        showToast('Imagen colocada en línea con el texto.');
+        return;
+      }
+
+      handleUpdateSingleElement(elementId, (el) => {
+        if (!isImageElement(el)) return el;
+        return {
+          ...el,
+          wrapMode: mode,
+          anchorMode:
+            mode === 'behind' || mode === 'in-front'
+              ? el.anchorMode === 'inline' || !el.anchorMode
+                ? 'fixed-page'
+                : el.anchorMode
+              : el.anchorMode === 'inline' || !el.anchorMode
+                ? 'move-with-text'
+                : el.anchorMode,
+        };
+      });
+    },
+    [
+      activePage,
+      assets,
+      commitProjectChange,
+      handleUpdateSingleElement,
+      showToast,
+      textEditingTarget,
+    ]
+  );
+
   const handleSaveCustomTextStyle = useCallback(
     async (name: string) => {
       const styleDef: TextStyleDefinition = {
@@ -1602,7 +2305,6 @@ export default function App() {
     if (preset === 'Personalizado') {
       handleUpdatePageSettings({ paperPreset: preset });
       setRightCollapsed(false);
-      setRightTab('paper');
       return;
     }
     const dims = getPaperDimensionsForPreset(preset, activePage.orientation);
@@ -1777,10 +2479,10 @@ export default function App() {
 
     setCurrentProject(project);
     setResumeJobContext(job);
-    setPrintModalPageIds(
+    setPrintCenterPageIds(
       pendingPageIds.length > 0 ? pendingPageIds : undefined
     );
-    setPrintModalOpen(true);
+    setView('print');
   };
 
   // Color Palettes, Eyedropper, Bucket, Vector Pen, Flip & PNG Export Handlers
@@ -1823,6 +2525,27 @@ export default function App() {
     [settings, updateAndPersistSettings]
   );
 
+  const handleSelectDrawingTool = useCallback(
+    (nextTool: DrawingTool) => {
+      if (nextTool === 'eyedropper') {
+        if (drawingTool !== 'eyedropper') {
+          previousToolRef.current = {
+            drawingTool,
+            pendingShapeToDraw,
+          };
+        }
+        setPendingShapeToDraw(null);
+      } else {
+        previousToolRef.current = null;
+        if (nextTool !== 'select') {
+          setPendingShapeToDraw(null);
+        }
+      }
+      setDrawingTool(nextTool);
+    },
+    [drawingTool, pendingShapeToDraw]
+  );
+
   const handlePickEyedropperColor = useCallback(
     (hex: string) => {
       const normalized = hex.toUpperCase();
@@ -1833,8 +2556,16 @@ export default function App() {
       }));
       setDrawingColor(normalized);
       void handleRecordRecentColor(normalized);
-      setDrawingTool('bucket');
-      showToast(`Color ${normalized} capturado (Cubeta activa)`);
+
+      const prev = previousToolRef.current;
+      previousToolRef.current = null;
+      if (prev) {
+        setDrawingTool(prev.drawingTool);
+        setPendingShapeToDraw(prev.pendingShapeToDraw);
+      } else {
+        setDrawingTool('select');
+      }
+      showToast(`Color ${normalized} capturado.`);
     },
     [handleRecordRecentColor, showToast]
   );
@@ -2131,9 +2862,17 @@ export default function App() {
     const target = contextMenu?.targetElement ?? null;
     const targetPage = contextMenu?.targetPage ?? activePage ?? null;
     const isMultiMenu = contextMenu?.kind === 'multi';
+    const targetImageEl =
+      target && isImageElement(target) ? target : selectedImageElements[0] ?? null;
     setContextMenu(null);
 
     switch (action) {
+      case 'undo':
+        handleUndo();
+        break;
+      case 'redo':
+        handleRedo();
+        break;
       case 'cut':
         handleCutSelected();
         break;
@@ -2147,7 +2886,9 @@ export default function App() {
         handlePaste();
         break;
       case 'selectAll':
-        if (activePage) {
+        if (textEditingTarget !== 'none' && richTextApiRef.current) {
+          richTextApiRef.current.selectAll();
+        } else if (activePage) {
           setSelectedElementIds(
             activePage.elements
               .filter((el) => el.visible !== false)
@@ -2161,17 +2902,79 @@ export default function App() {
       case 'ungroup':
         handleUngroupSelected();
         break;
+      case 'bold':
+        richTextApiRef.current?.toggleBold();
+        break;
+      case 'italic':
+        richTextApiRef.current?.toggleItalic();
+        break;
+      case 'underline':
+        richTextApiRef.current?.toggleUnderline();
+        break;
+      case 'textColor':
+      case 'highlightColor':
+      case 'paragraphOptions':
+        setRightCollapsed(false);
+        break;
+      case 'insertLink':
+        handleOpenHyperlinkModal();
+        break;
+      case 'insertText':
+        if (activePage) {
+          if (!activePage.documentContent?.enabled) {
+            handleToggleDocumentBodyMode();
+          } else {
+            setSelectedElementIds([]);
+            setTextEditingTarget('document');
+            setDrawingTool('select');
+            setTimeout(() => richTextApiRef.current?.focus(), 30);
+          }
+        }
+        break;
+      case 'insertTable':
+        handleInsertTable(3, 3);
+        break;
       case 'crop':
-        if (target && isImageElement(target)) {
-          setCropTargetId(target.id);
-        } else if (selectedImageElements[0]) {
-          setCropTargetId(selectedImageElements[0].id);
+        if (targetImageEl) {
+          setCropTargetId(targetImageEl.id);
         }
         break;
       case 'replaceImage':
-        if (target && isImageElement(target)) {
-          setReplaceImageTargetId(target.id);
+        if (targetImageEl) {
+          setReplaceImageTargetId(targetImageEl.id);
           replaceImageInputRef.current?.click();
+        }
+        break;
+      case 'wrapInline':
+        if (targetImageEl) void handleChangeImageWrapMode(targetImageEl.id, 'inline');
+        break;
+      case 'wrapSquare':
+        if (targetImageEl) void handleChangeImageWrapMode(targetImageEl.id, 'square');
+        break;
+      case 'wrapTight':
+        if (targetImageEl) void handleChangeImageWrapMode(targetImageEl.id, 'tight');
+        break;
+      case 'wrapTopBottom':
+        if (targetImageEl) void handleChangeImageWrapMode(targetImageEl.id, 'top-bottom');
+        break;
+      case 'wrapBehind':
+        if (targetImageEl) void handleChangeImageWrapMode(targetImageEl.id, 'behind');
+        break;
+      case 'wrapInFront':
+        if (targetImageEl) void handleChangeImageWrapMode(targetImageEl.id, 'in-front');
+        break;
+      case 'positionFixed':
+        if (targetImageEl) {
+          handleUpdateSingleElement(targetImageEl.id, (el) =>
+            isImageElement(el) ? { ...el, anchorMode: 'fixed-page' } : el
+          );
+        }
+        break;
+      case 'positionMoveWithText':
+        if (targetImageEl) {
+          handleUpdateSingleElement(targetImageEl.id, (el) =>
+            isImageElement(el) ? { ...el, anchorMode: 'move-with-text' } : el
+          );
         }
         break;
       case 'fitMargins':
@@ -2181,19 +2984,18 @@ export default function App() {
         handleSmartFitSelected('fitPage');
         break;
       case 'openProperties':
-        setRightCollapsed(false);
-        setRightTab('properties');
-        break;
       case 'openFormat':
       case 'openBorders':
         setRightCollapsed(false);
-        setRightTab('format');
         break;
       case 'flipH':
         handleFlipSelected('x', isMultiMenu ? undefined : target?.id);
         break;
       case 'flipV':
         handleFlipSelected('y', isMultiMenu ? undefined : target?.id);
+        break;
+      case 'rotate90':
+        handleRotateSelected(90);
         break;
       case 'editVectorNodes':
         if (target) {
@@ -2269,8 +3071,8 @@ export default function App() {
         }
         break;
       case 'openTemplatesPanel':
-        setLeftCollapsed(false);
-        setLeftTab('templates');
+        setLeftDrawerOpen(true);
+        setLeftTab('elements');
         break;
       case 'delete':
         handleDeleteSelected();
@@ -2300,8 +3102,9 @@ export default function App() {
             false
           );
         }
+        setSelectedElementIds([]);
+        setTextEditingTarget('none');
         setRightCollapsed(false);
-        setRightTab('paper');
         break;
       case 'toggleOrientation':
         if (targetPage && targetPage.id !== activePage?.id) {
@@ -2358,8 +3161,8 @@ export default function App() {
         fileInputRef.current?.click();
         break;
       case 'insertShape':
-        setLeftCollapsed(false);
-        setLeftTab('shapes');
+        setLeftDrawerOpen(true);
+        setLeftTab('elements');
         break;
     }
   };
@@ -2368,7 +3171,6 @@ export default function App() {
   useEffect(() => {
     if (
       view !== 'editor' ||
-      printModalOpen ||
       cropTargetId ||
       urlModalOpen ||
       findReplaceOpen
@@ -2426,7 +3228,6 @@ export default function App() {
     return () => window.removeEventListener('paste', onWindowPaste);
   }, [
     view,
-    printModalOpen,
     cropTargetId,
     urlModalOpen,
     findReplaceOpen,
@@ -2437,7 +3238,6 @@ export default function App() {
   useEffect(() => {
     if (
       view !== 'editor' ||
-      printModalOpen ||
       cropTargetId ||
       urlModalOpen ||
       findReplaceOpen
@@ -2467,8 +3267,8 @@ export default function App() {
         e.preventDefault();
         if (currentProject) {
           setResumeJobContext(null);
-          setPrintModalPageIds(undefined);
-          setPrintModalOpen(true);
+          setPrintCenterPageIds(undefined);
+          setView('print');
         }
         return;
       }
@@ -2536,10 +3336,12 @@ export default function App() {
       } else if (e.key === 'Escape') {
         if (contextMenu) {
           setContextMenu(null);
+        } else if (pendingShapeToDraw) {
+          setPendingShapeToDraw(null);
         } else if (editingVectorElementId) {
           setEditingVectorElementId(null);
         } else if (drawingTool !== 'select') {
-          setDrawingTool('select');
+          handleSelectDrawingTool('select');
         } else {
           setSelectedElementIds([]);
         }
@@ -2550,9 +3352,10 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
     view,
-    printModalOpen,
     cropTargetId,
     urlModalOpen,
+    linkModalOpen,
+    importSelectorOpen,
     findReplaceOpen,
     textEditingTarget,
     activePage,
@@ -2561,7 +3364,9 @@ export default function App() {
     selectedElementIds,
     contextMenu,
     drawingTool,
+    pendingShapeToDraw,
     editingVectorElementId,
+    handleSelectDrawingTool,
     handleUndo,
     handleRedo,
     handleCopySelected,
@@ -2599,6 +3404,20 @@ export default function App() {
         }}
       />
 
+      {/* Hidden Document / Word / PDF / TXT / Image Input */}
+      <input
+        ref={documentInputRef}
+        type="file"
+        multiple
+        accept=".docx,.pdf,.txt,.jpg,.jpeg,.png,.webp"
+        className="hidden"
+        onChange={(e) => {
+          const files = Array.from(e.target.files ?? []);
+          if (files.length > 0) handleImportDocumentFiles(files);
+          e.target.value = '';
+        }}
+      />
+
       {/* Hidden Replace Single Image Input */}
       <input
         ref={replaceImageInputRef}
@@ -2613,226 +3432,201 @@ export default function App() {
         }}
       />
 
-      {/* STUDIO TOP BAR */}
-      <header className="h-13 bg-white dark:bg-slate-900 border-b border-[#EDE9FE] dark:border-slate-800 px-3 flex items-center justify-between gap-3 shrink-0 select-none">
-        {/* Left: Official layCO Print App Logo + View Navigation */}
-        <div className="flex items-center gap-3 min-w-0">
-          <div className="flex items-center gap-2 pr-2.5 border-r border-[#EDE9FE] dark:border-slate-800 shrink-0">
-            <PrintAppBrandLogo size={32} />
-            <div className="leading-tight">
-              <p className="text-xs font-bold tracking-tight text-slate-900 dark:text-white whitespace-nowrap">
-                Print App
-              </p>
-              <p className="text-[10px] font-medium text-[#6D28D9] dark:text-[#A78BFA] whitespace-nowrap">
-                layCO Software
-              </p>
-            </div>
-          </div>
-
-          {/* Primary Navigation */}
-          <nav className="flex items-center gap-1 shrink-0">
+      {/* STUDIO TOP BAR (Hidden in independent Print Center view) */}
+      {view !== 'print' && (
+        <header className="h-12 bg-white dark:bg-slate-900 border-b border-[#EDE9FE] dark:border-slate-800 px-3.5 flex items-center justify-between gap-3 shrink-0 select-none">
+          {/* Left: Official Print App Logo + View Navigation + Document Title */}
+          <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setView('projects')}
-              className={`inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
-                view === 'projects'
-                  ? 'layco-accent-btn'
-                  : 'text-slate-600 dark:text-slate-300 hover:bg-[#F5F3FF] dark:hover:bg-slate-800'
-              }`}
+              className="flex items-center gap-2 pr-2.5 border-r border-[#EDE9FE] dark:border-slate-800 shrink-0 cursor-pointer"
+              title="Ir a Inicio / Proyectos"
             >
-              <FolderKanban className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Inicio</span>
-            </button>
-
-            <button
-              type="button"
-              disabled={!currentProject}
-              onClick={() => setView('editor')}
-              className={`inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg text-xs font-medium transition-colors disabled:opacity-40 disabled:pointer-events-none cursor-pointer ${
-                view === 'editor'
-                  ? 'layco-accent-btn'
-                  : 'text-slate-600 dark:text-slate-300 hover:bg-[#F5F3FF] dark:hover:bg-slate-800'
-              }`}
-            >
-              <FileEdit className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Editor</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setView('queue')}
-              className={`inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
-                view === 'queue'
-                  ? 'layco-accent-btn'
-                  : 'text-slate-600 dark:text-slate-300 hover:bg-[#F5F3FF] dark:hover:bg-slate-800'
-              }`}
-            >
-              <ListChecks className="w-3.5 h-3.5" />
-              <span className="hidden md:inline">Cola</span>
-              {pendingJobs.length > 0 && (
-                <span className="px-1.5 py-0.2 rounded-full bg-amber-500/20 text-amber-700 dark:text-amber-300 font-mono text-[10px]">
-                  {pendingJobs.length}
-                </span>
-              )}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setView('settings')}
-              title="Configuración y apariencia"
-              className={`inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
-                view === 'settings'
-                  ? 'layco-accent-btn'
-                  : 'text-slate-600 dark:text-slate-300 hover:bg-[#F5F3FF] dark:hover:bg-slate-800'
-              }`}
-            >
-              <Settings className="w-3.5 h-3.5" />
-              <span className="hidden lg:inline">Configuración</span>
-            </button>
-          </nav>
-
-          {/* Active Project Selector + Inline Editable Name */}
-          {view === 'editor' && currentProject && (
-            <div className="hidden md:flex items-center gap-1.5 pl-2.5 border-l border-[#EDE9FE] dark:border-slate-800 min-w-0">
-              {projects.length > 1 && (
-                <select
-                  aria-label="Cambiar de proyecto"
-                  value={currentProject.id}
-                  onChange={(e) => handleOpenProject(e.target.value)}
-                  className="h-7 max-w-[130px] rounded-lg border border-[#EDE9FE] dark:border-slate-700 bg-[#FAF9FF] dark:bg-slate-800 px-2 text-[11px] font-medium text-slate-700 dark:text-slate-200 focus:outline-none focus:border-[#7C3AED] cursor-pointer"
-                >
-                  {projects.map((proj) => (
-                    <option key={proj.id} value={proj.id}>
-                      {proj.name}
-                    </option>
-                  ))}
-                </select>
-              )}
-              <input
-                type="text"
-                value={currentProject.name}
-                onChange={(e) =>
-                  commitProjectChange(
-                    (prev) => ({ ...prev, name: e.target.value }),
-                    false
-                  )
-                }
-                aria-label="Nombre del proyecto"
-                className="text-xs font-semibold text-slate-900 dark:text-white bg-transparent border border-transparent hover:border-[#DDD6FE] dark:hover:border-slate-700 focus:border-[#7C3AED] focus:bg-white dark:focus:bg-slate-800 rounded-lg px-2 py-1 min-w-[130px] max-w-[200px] focus:outline-none truncate"
-              />
-            </div>
-          )}
-        </div>
-
-        {/* Right: Auto-save + Undo/Redo + Quick Actions + Help + Export & Print */}
-        <div className="flex items-center gap-1.5 shrink-0">
-          {view === 'editor' && currentProject && (
-            <>
-              {/* Auto-save green status pill */}
-              <span className="hidden lg:inline-flex items-center gap-1.5 h-7 px-2.5 rounded-full bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 text-[11px] font-medium text-emerald-700 dark:text-emerald-300 whitespace-nowrap">
-                {saveState === 'saving' ? (
-                  <span>Guardando...</span>
-                ) : (
-                  <>
-                    <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                    <span>Guardado automáticamente</span>
-                  </>
-                )}
-              </span>
-
-              {/* Quick Undo / Redo */}
-              <div className="hidden sm:flex items-center gap-0.5 mr-0.5">
-                <button
-                  type="button"
-                  onClick={handleUndo}
-                  disabled={historyPast.length === 0}
-                  title="Deshacer (Ctrl+Z)"
-                  className="h-8 w-8 rounded-lg flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-[#F5F3FF] dark:hover:bg-slate-800 disabled:opacity-35 cursor-pointer"
-                >
-                  <Undo2 className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={handleRedo}
-                  disabled={historyFuture.length === 0}
-                  title="Rehacer (Ctrl+Y)"
-                  className="h-8 w-8 rounded-lg flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-[#F5F3FF] dark:hover:bg-slate-800 disabled:opacity-35 cursor-pointer"
-                >
-                  <Redo2 className="w-3.5 h-3.5" />
-                </button>
+              <PrintAppBrandLogo size={30} />
+              <div className="leading-tight text-left">
+                <p className="text-xs font-bold tracking-tight text-slate-900 dark:text-white whitespace-nowrap">
+                  Print App
+                </p>
               </div>
+            </button>
 
-              {/* Configurable Quick Access Buttons */}
-              <div className="hidden xl:flex items-center gap-1 pr-2 border-r border-[#EDE9FE] dark:border-slate-800">
-                {settings.quickActions.includes('import') && (
-                  <button
-                    type="button"
-                    onClick={() => fileInputRef.current?.click()}
-                    title="Acceso rápido: Importar imágenes"
-                    className="h-8 px-2 rounded-lg text-xs text-slate-600 dark:text-slate-300 hover:bg-[#F5F3FF] dark:hover:bg-slate-800 inline-flex items-center gap-1 cursor-pointer"
-                  >
-                    <ImagePlus className="w-3.5 h-3.5" />
-                  </button>
-                )}
-                {settings.quickActions.includes('templates') && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setLeftCollapsed(false);
-                      setLeftTab('templates');
-                    }}
-                    title="Acceso rápido: Plantillas de impresión"
-                    className="h-8 px-2 rounded-lg text-xs text-slate-600 dark:text-slate-300 hover:bg-[#F5F3FF] dark:hover:bg-slate-800 inline-flex items-center gap-1 cursor-pointer"
-                  >
-                    <LayoutGrid className="w-3.5 h-3.5" />
-                  </button>
-                )}
-                {settings.quickActions.includes('save') && (
-                  <button
-                    type="button"
-                    onClick={handleSaveNow}
-                    title="Acceso rápido: Guardar ahora (Ctrl+S)"
-                    className="h-8 px-2 rounded-lg text-xs text-slate-600 dark:text-slate-300 hover:bg-[#F5F3FF] dark:hover:bg-slate-800 inline-flex items-center gap-1 cursor-pointer"
-                  >
-                    <Save className="w-3.5 h-3.5" />
-                  </button>
-                )}
-              </div>
-
+            <nav className="flex items-center gap-1 shrink-0">
               <button
                 type="button"
-                onClick={handleQuickExportPdf}
-                className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border border-[#DDD6FE] dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-medium hover:bg-[#F5F3FF] dark:hover:bg-slate-700 whitespace-nowrap cursor-pointer"
+                onClick={() => setView('projects')}
+                className={`inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  view === 'projects'
+                    ? 'layco-accent-btn'
+                    : 'text-slate-600 dark:text-slate-300 hover:bg-[#F5F3FF] dark:hover:bg-slate-800'
+                }`}
               >
-                <Download className="w-3.5 h-3.5 text-[#6D28D9] dark:text-[#A78BFA]" />
-                <span className="hidden sm:inline">Exportar PDF</span>
+                <FolderKanban className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Proyectos</span>
               </button>
 
               <button
                 type="button"
+                disabled={!currentProject}
+                onClick={() => setView('editor')}
+                className={`inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg text-xs font-medium transition-colors disabled:opacity-40 disabled:pointer-events-none whitespace-nowrap shrink-0 cursor-pointer ${
+                  view === 'editor'
+                    ? 'layco-accent-btn'
+                    : 'text-slate-600 dark:text-slate-300 hover:bg-[#F5F3FF] dark:hover:bg-slate-800'
+                }`}
+              >
+                <FileEdit className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Editor</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={!currentProject}
                 onClick={() => {
                   setResumeJobContext(null);
-                  setPrintModalPageIds(undefined);
-                  setPrintModalOpen(true);
+                  setPrintCenterPageIds(undefined);
+                  setView('print');
                 }}
-                className="inline-flex items-center gap-1.5 h-8 px-3.5 rounded-lg layco-accent-btn text-xs font-medium whitespace-nowrap cursor-pointer"
+                className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg text-xs font-medium transition-colors disabled:opacity-40 disabled:pointer-events-none whitespace-nowrap shrink-0 cursor-pointer text-slate-600 dark:text-slate-300 hover:bg-[#F5F3FF] dark:hover:bg-slate-800"
               >
-                <Printer className="w-3.5 h-3.5" />
-                <span>Imprimir</span>
+                <Printer className="w-3.5 h-3.5 text-[#6D28D9]" />
+                <span className="hidden sm:inline">Imprimir</span>
               </button>
-            </>
-          )}
 
-          <button
-            type="button"
-            onClick={() => setHelpOpen(true)}
-            title="Ayuda y atajos de teclado"
-            className="h-8 w-8 rounded-lg flex items-center justify-center text-slate-500 dark:text-slate-300 hover:bg-[#F5F3FF] hover:text-[#6D28D9] dark:hover:bg-slate-800 cursor-pointer"
-          >
-            <HelpCircle className="w-4 h-4" />
-          </button>
-        </div>
-      </header>
+              <button
+                type="button"
+                onClick={() => setView('queue')}
+                className={`inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  view === 'queue'
+                    ? 'layco-accent-btn'
+                    : 'text-slate-600 dark:text-slate-300 hover:bg-[#F5F3FF] dark:hover:bg-slate-800'
+                }`}
+              >
+                <ListChecks className="w-3.5 h-3.5" />
+                <span className="hidden md:inline">Cola</span>
+                {pendingJobs.length > 0 && (
+                  <span className="px-1.5 rounded-full bg-amber-500/20 text-amber-700 dark:text-amber-300 font-mono text-[10px]">
+                    {pendingJobs.length}
+                  </span>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setView('settings')}
+                title="Configuración y apariencia"
+                className={`inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  view === 'settings'
+                    ? 'layco-accent-btn'
+                    : 'text-slate-600 dark:text-slate-300 hover:bg-[#F5F3FF] dark:hover:bg-slate-800'
+                }`}
+              >
+                <Settings className="w-3.5 h-3.5" />
+                <span className="hidden lg:inline">Ajustes</span>
+              </button>
+            </nav>
+
+            {view === 'editor' && currentProject && (
+              <div className="hidden md:flex items-center gap-1.5 pl-2.5 border-l border-[#EDE9FE] dark:border-slate-800 min-w-0">
+                {projects.length > 1 && (
+                  <select
+                    aria-label="Cambiar de proyecto"
+                    value={currentProject.id}
+                    onChange={(e) => handleOpenProject(e.target.value)}
+                    className="h-7 max-w-[120px] rounded-lg border border-[#EDE9FE] dark:border-slate-700 bg-[#FAF9FF] dark:bg-slate-800 px-2 text-[11px] font-medium text-slate-700 dark:text-slate-200 focus:outline-none focus:border-[#7C3AED] cursor-pointer"
+                  >
+                    {projects.map((proj) => (
+                      <option key={proj.id} value={proj.id}>
+                        {proj.name}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                <input
+                  type="text"
+                  value={currentProject.name}
+                  onChange={(e) =>
+                    commitProjectChange(
+                      (prev) => ({ ...prev, name: e.target.value }),
+                      false
+                    )
+                  }
+                  aria-label="Nombre del proyecto"
+                  className="text-xs font-semibold text-slate-900 dark:text-white bg-transparent border border-transparent hover:border-[#DDD6FE] dark:hover:border-slate-700 focus:border-[#7C3AED] focus:bg-white dark:focus:bg-slate-800 rounded-lg px-2 py-1 min-w-[120px] max-w-[200px] focus:outline-none truncate"
+                />
+              </div>
+            )}
+          </div>
+
+          {/* Right: Clean Auto-Save + Undo/Redo + Export CTA + Help */}
+          <div className="flex items-center gap-1.5 shrink-0">
+            {view === 'editor' && currentProject && (
+              <>
+                <span className="hidden xl:inline-flex items-center gap-1.5 px-2 text-[11px] font-medium text-slate-500 dark:text-slate-400 whitespace-nowrap">
+                  <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                  <span>
+                    {saveState === 'saving'
+                      ? 'Guardando...'
+                      : 'Guardado automáticamente'}
+                  </span>
+                </span>
+
+                <div className="hidden sm:flex items-center gap-0.5 mr-1">
+                  <button
+                    type="button"
+                    onClick={handleUndo}
+                    disabled={historyPast.length === 0}
+                    title="Deshacer (Ctrl+Z)"
+                    className="h-8 w-8 rounded-lg flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-[#F5F3FF] dark:hover:bg-slate-800 disabled:opacity-35 cursor-pointer"
+                  >
+                    <Undo2 className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleRedo}
+                    disabled={historyFuture.length === 0}
+                    title="Rehacer (Ctrl+Y)"
+                    className="h-8 w-8 rounded-lg flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-[#F5F3FF] dark:hover:bg-slate-800 disabled:opacity-35 cursor-pointer"
+                  >
+                    <Redo2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setResumeJobContext(null);
+                    setPrintCenterPageIds(undefined);
+                    setView('print');
+                  }}
+                  className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border border-[#DDD6FE] dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-medium hover:bg-[#F5F3FF] dark:hover:bg-slate-700 whitespace-nowrap cursor-pointer"
+                >
+                  <Printer className="w-3.5 h-3.5 text-[#6D28D9] dark:text-[#A78BFA]" />
+                  <span>Imprimir</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleQuickExportPdf}
+                  className="inline-flex items-center gap-1.5 h-8 px-3.5 rounded-lg bg-[#F59E0B] hover:bg-[#D97706] text-white text-xs font-semibold shadow-xs whitespace-nowrap cursor-pointer transition-colors"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Exportar</span>
+                </button>
+              </>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setHelpOpen(true)}
+              title="Ayuda y atajos de teclado"
+              className="h-8 w-8 rounded-lg flex items-center justify-center text-slate-500 dark:text-slate-300 hover:bg-[#F5F3FF] hover:text-[#6D28D9] dark:hover:bg-slate-800 cursor-pointer"
+            >
+              <HelpCircle className="w-4 h-4" />
+            </button>
+          </div>
+        </header>
+      )}
 
       {/* Error / Status Notification Banners */}
       {errorBanner && (
@@ -2858,6 +3652,13 @@ export default function App() {
         </div>
       )}
 
+      {dashboardImportingName && (
+        <div className="fixed bottom-12 left-5 z-50 flex items-center gap-2.5 px-4 py-2.5 rounded-xl bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 text-xs font-medium shadow-xl border border-[#DDD6FE] dark:border-slate-700">
+          <Loader2 className="w-4 h-4 animate-spin text-[#6D28D9]" />
+          <span>Procesando «{dashboardImportingName}»...</span>
+        </div>
+      )}
+
       {/* MAIN CONTENT VIEWS */}
       {view === 'projects' && (
         <ProjectsDashboard
@@ -2876,6 +3677,9 @@ export default function App() {
           onDeleteProject={handleDeleteProject}
           onExportBackup={handleExportProjectBackup}
           onImportBackupFile={handleImportBackupFile}
+          onImportDocumentFiles={(files) =>
+            void handleImportDocumentFiles(files, { forceNewProject: true })
+          }
           onResumeJob={handleResumeJob}
           onOpenQueue={() => setView('queue')}
           onOpenSettings={() => setView('settings')}
@@ -2892,27 +3696,23 @@ export default function App() {
             hasSelection={selectedElementIds.length > 0}
             selectedCount={selectedElementIds.length}
             hasGroupedSelection={selectedElements.some((el) => Boolean(el.groupId))}
-            hasImageSelection={selectedImageElements.length > 0}
-            canPaste={clipboardElements.length > 0}
-            canUndo={historyPast.length > 0}
-            canRedo={historyFuture.length > 0}
-            zoom={zoom}
-            drawingTool={drawingTool}
-            drawingColor={drawingColor}
-            drawingWidthMm={drawingWidthMm}
-            showRulers={settings.showRulers}
-            showGrid={settings.showGrid}
-            snapToGrid={settings.snapToGrid}
-            showMarginGuides={settings.showMarginGuides}
-            snapToGuides={settings.snapToGuides}
-            leftCollapsed={leftCollapsed}
-            rightCollapsed={rightCollapsed}
             textEditingTarget={textEditingTarget}
             activeTextFormat={activeTextFormat}
             formatPainterArmed={Boolean(formatPainterArmed)}
             spellCheckEnabled={settings.spellCheckEnabled !== false}
             customTextStyles={settings.customTextStyles ?? []}
             textCounts={textCounts}
+            zoom={zoom}
+            drawingTool={drawingTool}
+            showRulers={settings.showRulers}
+            showGrid={settings.showGrid}
+            snapToGrid={settings.snapToGrid}
+            showMarginGuides={settings.showMarginGuides}
+            snapToGuides={settings.snapToGuides}
+            leftDrawerOpen={leftDrawerOpen}
+            rightCollapsed={rightCollapsed}
+            viewLayout={viewLayout}
+            onChangeViewLayout={setViewLayout}
             onToggleDocumentBodyMode={handleToggleDocumentBodyMode}
             onInsertTextBoxMode={() => handleInsertTextBoxAt()}
             onRichTextCommand={(fn) => {
@@ -2941,47 +3741,43 @@ export default function App() {
               };
               await updateAndPersistSettings(next);
             }}
-            onOpenOutlinePanel={() => {
-              setLeftCollapsed(false);
-              setLeftTab('outline');
+            onOpenLeftTab={(tab) => {
+              setLeftTab(tab);
+              setLeftDrawerOpen(true);
             }}
-            onSaveVersionSnapshot={() => handleSaveVersionSnapshot()}
-            onToggleLeftPanel={() => setLeftCollapsed((c) => !c)}
+            onToggleLeftDrawer={() => setLeftDrawerOpen((v) => !v)}
             onToggleRightPanel={() => setRightCollapsed((c) => !c)}
+            onSaveVersionSnapshot={() => handleSaveVersionSnapshot()}
             onImportImages={() => fileInputRef.current?.click()}
+            onImportDocument={() => documentInputRef.current?.click()}
             onImportFromUrl={() => setUrlModalOpen(true)}
             onPasteSystemClipboard={handlePasteSystemClipboard}
-            onUndo={handleUndo}
-            onRedo={handleRedo}
-            onCut={handleCutSelected}
-            onCopy={handleCopySelected}
-            onPaste={handlePaste}
-            onDuplicate={handleDuplicateSelected}
-            onDelete={handleDeleteSelected}
-            onRotate={handleRotateSelected}
+            onInsertShape={handleInsertShape}
+            pendingShapeToDraw={pendingShapeToDraw}
+            onArmDrawShape={handleArmDrawShape}
+            onInsertTable={handleInsertTable}
+            onInsertPageBreak={() => {
+              if (textEditingTarget === 'document' && richTextApiRef.current) {
+                const trailing =
+                  richTextApiRef.current.splitAtCaretForPageBreak();
+                handleDocumentPageBreak(trailing);
+              } else {
+                handleDocumentPageBreak('');
+              }
+            }}
+            onInsertHyperlink={handleOpenHyperlinkModal}
+            onAddPage={handleAddPage}
+            onDuplicatePage={() => handleDuplicatePage(activePage.id)}
             onAlign={handleAlignSelected}
-            onDistribute={handleDistributeSelected}
             onLayerAction={handleLayerAction}
-            onToggleLockSelected={() => handleToggleLockSelected()}
             onGroupSelected={handleGroupSelected}
             onUngroupSelected={handleUngroupSelected}
             onApplyQuickTemplate={handleApplyQuickTemplate}
             onChangePaperPreset={handleChangePaperPresetQuick}
             onToggleOrientation={handleToggleOrientationQuick}
-            onOpenCropModal={() => {
-              if (selectedImageElements[0]) {
-                setCropTargetId(selectedImageElements[0].id);
-              }
-            }}
-            onResetCrop={() => handleSmartFitSelected('restoreOriginal')}
-            onSmartFit={handleSmartFitSelected}
-            onApplyStyleToTemplate={handleApplyImageStyleToTemplate}
-            onInsertShape={handleInsertShape}
-            onAddPage={handleAddPage}
-            onDuplicatePage={() => handleDuplicatePage(activePage.id)}
-            onSetDrawingTool={setDrawingTool}
-            onSetDrawingColor={setDrawingColor}
-            onSetDrawingWidth={setDrawingWidthMm}
+            onApplyMarginsPreset={(marginsMm) =>
+              handleUpdatePageSettings({ marginsMm })
+            }
             onZoomChange={setZoom}
             onZoomPreset={(mode) => zoomCommandRef.current?.(mode)}
             onToggleViewFlag={async (flag) => {
@@ -2991,43 +3787,62 @@ export default function App() {
               };
               await updateAndPersistSettings(next);
             }}
-            onOpenPrintPreview={() => {
+            onOpenPrintCenter={() => {
               setResumeJobContext(null);
-              setPrintModalPageIds(undefined);
-              setPrintModalOpen(true);
+              setPrintCenterPageIds(undefined);
+              setView('print');
             }}
             onExportPdf={handleQuickExportPdf}
             onOpenQueue={() => setView('queue')}
-            onOpenRightFormatTab={() => {
-              setRightCollapsed(false);
-              setRightTab('format');
-            }}
-            onOpenLeftTab={(tab) => {
-              setLeftCollapsed(false);
-              setLeftTab(tab);
-            }}
-            onFlipSelected={(axis) => handleFlipSelected(axis)}
+            onOpenSettings={() => setView('settings')}
+            onOpenHelp={() => setHelpOpen(true)}
           />
 
           <div className="flex-1 flex min-h-0">
             <LeftStudioPanel
-              collapsed={leftCollapsed}
+              drawerOpen={leftDrawerOpen}
               activeTab={leftTab}
-              onChangeTab={setLeftTab}
-              onToggleCollapse={() => setLeftCollapsed((c) => !c)}
-              pages={currentProject.pages}
+              onSelectCategory={(cat) => {
+                if (cat === 'select') {
+                  handleSelectDrawingTool('select');
+                  setTextEditingTarget('none');
+                  setLeftDrawerOpen(false);
+                  return;
+                }
+                if (cat === 'text') {
+                  handleSelectDrawingTool('text');
+                  setLeftDrawerOpen(false);
+                  handleInsertTextBoxAt();
+                  return;
+                }
+                if (leftDrawerOpen && leftTab === cat) {
+                  setLeftDrawerOpen(false);
+                } else {
+                  setLeftTab(cat);
+                  setLeftDrawerOpen(true);
+                }
+              }}
+              onCloseDrawer={() => setLeftDrawerOpen(false)}
               activePage={activePage}
-              unit={currentProject.unit}
+              pagesCount={currentProject.pages.length}
               selectedElementIds={selectedElementIds}
               assets={assets}
               savedTemplates={savedTemplates}
               recentJobs={jobs}
-              canUndo={historyPast.length > 0}
-              canRedo={historyFuture.length > 0}
-              undoCount={historyPast.length}
-              redoCount={historyFuture.length}
               drawingTool={drawingTool}
-              onSetDrawingTool={setDrawingTool}
+              onSetDrawingTool={handleSelectDrawingTool}
+              pendingShapeToDraw={pendingShapeToDraw}
+              onArmDrawShape={handleArmDrawShape}
+              drawingWidthMm={drawingWidthMm}
+              onChangeDrawingWidthMm={setDrawingWidthMm}
+              drawingOpacity={drawingOpacity}
+              onChangeDrawingOpacity={setDrawingOpacity}
+              drawingStrokeStyle={drawingStrokeStyle}
+              onChangeDrawingStrokeStyle={setDrawingStrokeStyle}
+              eraserSizeMm={eraserSizeMm}
+              onChangeEraserSizeMm={setEraserSizeMm}
+              onToggleDocumentBodyMode={handleToggleDocumentBodyMode}
+              onInsertTextBoxAt={() => handleInsertTextBoxAt()}
               activeFill={activeFill}
               onChangeActiveFill={(nextFill) => {
                 setActiveFill(nextFill);
@@ -3046,27 +3861,8 @@ export default function App() {
               onRecordRecentColor={handleRecordRecentColor}
               onAddFavoriteColor={handleAddFavoriteColor}
               onSaveCustomPalettes={handleSaveCustomPalettes}
-              headings={documentHeadings}
-              versions={projectVersions}
-              onJumpToHeading={handleJumpToHeading}
-              onSaveVersionSnapshot={handleSaveVersionSnapshot}
-              onRestoreVersionSnapshot={handleRestoreVersionSnapshot}
-              onDeleteVersionSnapshot={handleDeleteVersionSnapshot}
-              onSelectPage={(pageId) => {
-                commitProjectChange(
-                  (prev) => ({ ...prev, activePageId: pageId }),
-                  false
-                );
-                setSelectedElementIds([]);
-                setTextEditingTarget('none');
-                setEditingVectorElementId(null);
-              }}
-              onAddPage={handleAddPage}
-              onDuplicatePage={handleDuplicatePage}
-              onDeletePage={handleDeletePage}
-              onMovePage={handleMovePage}
-              onTogglePagePrint={handleTogglePagePrint}
               onImportImages={() => fileInputRef.current?.click()}
+              onImportDocument={() => documentInputRef.current?.click()}
               onImportFromUrl={handleImportFromUrl}
               onPasteSystemClipboard={handlePasteSystemClipboard}
               onInsertExistingAsset={(asset) => insertAssetsIntoProject([asset])}
@@ -3123,18 +3919,21 @@ export default function App() {
               onMoveElementLayer={(id, dir) =>
                 handleLayerAction(dir === 'up' ? 'forward' : 'backward', id)
               }
-              onUndo={handleUndo}
-              onRedo={handleRedo}
+              onOpenPrintCenter={() => {
+                setResumeJobContext(null);
+                setPrintCenterPageIds(undefined);
+                setView('print');
+              }}
+              onExportPdf={handleQuickExportPdf}
               onOpenQueue={() => setView('queue')}
-              onPageContextMenu={(x, y, pageObj) =>
-                setContextMenu({
-                  x,
-                  y,
-                  kind: 'page',
-                  targetElement: null,
-                  targetPage: pageObj,
-                })
-              }
+              onAddPage={handleAddPage}
+              onDuplicatePage={() => handleDuplicatePage(activePage.id)}
+              headings={documentHeadings}
+              versions={projectVersions}
+              onJumpToHeading={handleJumpToHeading}
+              onSaveVersionSnapshot={handleSaveVersionSnapshot}
+              onRestoreVersionSnapshot={handleRestoreVersionSnapshot}
+              onDeleteVersionSnapshot={handleDeleteVersionSnapshot}
               onElementContextMenu={(x, y, el) => {
                 if (!selectedElementIds.includes(el.id)) {
                   setSelectedElementIds([el.id]);
@@ -3160,6 +3959,18 @@ export default function App() {
 
             <EditorCanvas
               page={activePage}
+              allPages={currentProject.pages}
+              viewLayout={viewLayout}
+              onSelectPage={(pageId) => {
+                commitProjectChange(
+                  (prev) => ({ ...prev, activePageId: pageId }),
+                  false
+                );
+                setSelectedElementIds([]);
+                setTextEditingTarget('none');
+                setEditingVectorElementId(null);
+              }}
+              onAddPage={handleAddPage}
               pageNumber={activePageIndex + 1}
               totalPages={currentProject.pages.length}
               unit={currentProject.unit}
@@ -3174,6 +3985,10 @@ export default function App() {
               drawingTool={drawingTool}
               drawingColor={drawingColor}
               drawingWidthMm={drawingWidthMm}
+              drawingOpacity={drawingOpacity}
+              drawingStrokeStyle={drawingStrokeStyle}
+              eraserSizeMm={eraserSizeMm}
+              pendingShapeToDraw={pendingShapeToDraw}
               activeFill={activeFill}
               editingVectorElementId={editingVectorElementId}
               spellCheckEnabled={settings.spellCheckEnabled !== false}
@@ -3185,7 +4000,7 @@ export default function App() {
               onSelectElements={setSelectedElementIds}
               onUpdateElements={updateActivePageElements}
               onDeleteElementById={handleDeleteElementById}
-              onDropFiles={handleImportImageFiles}
+              onDropFiles={handleImportDocumentFiles}
               onThumbnailGenerated={handleThumbnailGenerated}
               onOpenContextMenu={(x, y, kind, targetElement) =>
                 setContextMenu({ x, y, kind, targetElement })
@@ -3194,6 +4009,12 @@ export default function App() {
               onChangeDocumentHtml={handleChangeDocumentHtml}
               onChangeTextBoxHtml={handleChangeTextBoxHtml}
               onInsertTextBoxAt={handleInsertTextBoxAt}
+              onFinishDrawShape={handleFinishDrawShape}
+              onCancelPendingShape={() => setPendingShapeToDraw(null)}
+              onDocumentOverflow={handleDocumentOverflow}
+              onDocumentPageBreak={handleDocumentPageBreak}
+              onDocumentMergePrevious={handleDocumentMergePrevious}
+              onPasteImageBlob={handlePasteImageBlob}
               onConsumeFormatPainter={() => {
                 setFormatPainterArmed(null);
                 showToast('Formato aplicado.');
@@ -3211,13 +4032,19 @@ export default function App() {
 
             <PropertiesPanel
               collapsed={rightCollapsed}
-              activeTab={rightTab}
-              onChangeTab={setRightTab}
               onToggleCollapse={() => setRightCollapsed((c) => !c)}
               page={activePage}
               unit={currentProject.unit}
               settings={settings}
               selectedElements={selectedElements}
+              textEditingTarget={textEditingTarget}
+              activeTextFormat={activeTextFormat}
+              onRichTextCommand={(fn) => {
+                if (richTextApiRef.current) {
+                  fn(richTextApiRef.current);
+                }
+              }}
+              onToggleDocumentBodyMode={handleToggleDocumentBodyMode}
               onChangeUnit={(unit: UnitType) =>
                 commitProjectChange((prev) => ({ ...prev, unit }), false)
               }
@@ -3240,35 +4067,59 @@ export default function App() {
               }}
               onFlipSelected={(axis) => handleFlipSelected(axis)}
               onSaveElementAsImage={(el) => void handleSaveElementAsImage(el)}
-              onSelectElements={setSelectedElementIds}
               onMoveElementLayer={(id, dir) =>
                 handleLayerAction(
                   dir === 'up' ? 'forward' : dir === 'down' ? 'backward' : dir,
                   id
                 )
               }
-              onToggleElementVisible={(id) =>
-                handleUpdateSingleElement(id, (el) => ({
-                  ...el,
-                  visible: el.visible === false ? true : false,
-                }))
-              }
-              onToggleElementLocked={(id) => handleToggleLockSelected(id)}
-              onDeleteElementById={handleDeleteElementById}
               onAlignSelected={handleAlignSelected}
               onDistributeSelected={handleDistributeSelected}
               onGroupSelected={handleGroupSelected}
               onUngroupSelected={handleUngroupSelected}
-              onToggleLockAllSelected={() => handleToggleLockSelected()}
               onDuplicateSelected={handleDuplicateSelected}
               onDeleteSelected={handleDeleteSelected}
               onRecordRecentColor={handleRecordRecentColor}
               onAddFavoriteColor={handleAddFavoriteColor}
               onSaveCustomPalettes={handleSaveCustomPalettes}
-              onActivateEyedropper={() => setDrawingTool('eyedropper')}
+              onActivateEyedropper={() => handleSelectDrawingTool('eyedropper')}
+              onChangeImageWrapMode={(elementId, mode) =>
+                void handleChangeImageWrapMode(elementId, mode)
+              }
             />
           </div>
         </div>
+      )}
+
+      {view === 'print' && currentProject && activePage && (
+        <PrintCenterView
+          project={currentProject}
+          activePageId={activePage.id}
+          initialSelectedPageIds={printCenterPageIds}
+          resumeJob={resumeJobContext}
+          onBackToEditor={() => {
+            setView('editor');
+            setResumeJobContext(null);
+            setPrintCenterPageIds(undefined);
+          }}
+          onCreateNewProject={() =>
+            void handleCreateProject({
+              name: `Documento ${projects.length + 1}`,
+              preset: settings.defaultPaperPreset,
+              orientation: settings.defaultOrientation,
+            })
+          }
+          onOpenProjects={() => setView('projects')}
+          onOpenComplements={() => {
+            setView('editor');
+            setRibbonTab('complementos');
+            setLeftTab('addons');
+            setLeftDrawerOpen(true);
+          }}
+          onSaveProjectNow={handleSaveNow}
+          onOpenQueue={() => setView('queue')}
+          onSavePrintJob={handleSavePrintJob}
+        />
       )}
 
       {view === 'queue' && (
@@ -3306,7 +4157,16 @@ export default function App() {
               (p) => p.id === (contextMenu.targetPage?.id ?? activePage.id)
             )
           )}
-          canPaste={clipboardElements.length > 0}
+          canUndo={historyPast.length > 0}
+          canRedo={historyFuture.length > 0}
+          canCutOrCopy={
+            selectedElements.length > 0 || textEditingTarget !== 'none'
+          }
+          canPaste={
+            clipboardElements.length > 0 ||
+            Boolean(clipboardText?.text) ||
+            textEditingTarget !== 'none'
+          }
           showGrid={settings.showGrid}
           showRulers={settings.showRulers}
           showMarginGuides={settings.showMarginGuides}
@@ -3314,6 +4174,23 @@ export default function App() {
           onClose={() => setContextMenu(null)}
         />
       )}
+
+      {/* Selective Multi-Page PDF / DOCX Import Modal (when inside open project) */}
+      <ImportPageSelectorModal
+        isOpen={importSelectorOpen}
+        isLoading={importLoading}
+        loadingFileName={importLoadingFileName}
+        parsedDocument={parsedImportDoc}
+        currentPageNumber={activePageIndex + 1}
+        onCancel={() => {
+          setImportSelectorOpen(false);
+          setImportLoading(false);
+          setParsedImportDoc(null);
+        }}
+        onConfirmImport={(pagesNums, mode) =>
+          void handleConfirmImportPages(pagesNums, mode)
+        }
+      />
 
       {/* Visual Crop Modal */}
       {cropTargetElement && (
@@ -3402,6 +4279,99 @@ export default function App() {
         </div>
       )}
 
+      {/* Hyperlink Insert Modal */}
+      {linkModalOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-2xl w-full max-w-md p-5 space-y-4">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Link2 className="w-4 h-4 layco-accent-text" />
+                <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
+                  Insertar enlace web
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setLinkModalOpen(false)}
+                className="p-1 rounded hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const url = linkUrlInput.trim();
+                if (!url) return;
+                if (textEditingTarget === 'none') {
+                  if (activePage && !activePage.documentContent?.enabled) {
+                    handleToggleDocumentBodyMode();
+                  } else {
+                    setTextEditingTarget('document');
+                  }
+                  setTimeout(() => {
+                    richTextApiRef.current?.focus();
+                    richTextApiRef.current?.insertHyperlink(
+                      url,
+                      linkLabelInput.trim() || undefined
+                    );
+                  }, 45);
+                } else {
+                  richTextApiRef.current?.insertHyperlink(
+                    url,
+                    linkLabelInput.trim() || undefined
+                  );
+                }
+                setLinkModalOpen(false);
+              }}
+              className="space-y-3"
+            >
+              <div>
+                <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-300 mb-1">
+                  Dirección URL
+                </label>
+                <input
+                  type="url"
+                  autoFocus
+                  required
+                  placeholder="https://ejemplo.com"
+                  value={linkUrlInput}
+                  onChange={(e) => setLinkUrlInput(e.target.value)}
+                  className="w-full h-9 px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-300 mb-1">
+                  Texto visible (opcional)
+                </label>
+                <input
+                  type="text"
+                  placeholder="Texto del enlace"
+                  value={linkLabelInput}
+                  onChange={(e) => setLinkLabelInput(e.target.value)}
+                  className="w-full h-9 px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs"
+                />
+              </div>
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setLinkModalOpen(false)}
+                  className="h-8 px-3 rounded-lg border border-slate-200 dark:border-slate-700 text-xs cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  className="h-8 px-4 rounded-lg layco-accent-btn text-xs font-medium cursor-pointer"
+                >
+                  Insertar enlace
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
       {/* Find & Replace Modal */}
       {findReplaceOpen && currentProject && activePage && (
         <FindReplaceModal
@@ -3416,21 +4386,6 @@ export default function App() {
             );
           }}
           onClose={() => setFindReplaceOpen(false)}
-        />
-      )}
-
-      {/* Print Preview & PDF Export Modal */}
-      {printModalOpen && currentProject && (
-        <PrintPreviewModal
-          project={currentProject}
-          initialSelectedPageIds={printModalPageIds}
-          resumeJob={resumeJobContext}
-          onClose={() => {
-            setPrintModalOpen(false);
-            setResumeJobContext(null);
-            setPrintModalPageIds(undefined);
-          }}
-          onSavePrintJob={handleSavePrintJob}
         />
       )}
 

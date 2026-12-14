@@ -63,7 +63,7 @@ export interface StrokeStyle {
   enabled: boolean;
   color: string;
   widthMm: number;
-  style: 'solid' | 'dashed';
+  style: 'solid' | 'dashed' | 'dotted';
   lineCap?: 'butt' | 'round' | 'square';
 }
 
@@ -119,6 +119,16 @@ export interface BasePageElement {
   groupId?: string;
 }
 
+export type ImageWrapMode =
+  | 'inline'
+  | 'square'
+  | 'tight'
+  | 'top-bottom'
+  | 'behind'
+  | 'in-front';
+
+export type ImageAnchorMode = 'inline' | 'move-with-text' | 'fixed-page';
+
 export interface PageImageElement extends BasePageElement {
   kind?: 'image';
   assetId: string;
@@ -130,7 +140,12 @@ export interface PageImageElement extends BasePageElement {
   cornerRadiusMm?: number;
   cornerRadiiMm?: CornerRadiiMm;
   adjustments?: ImageVisualAdjustments;
+  wrapMode?: ImageWrapMode;
+  anchorMode?: ImageAnchorMode;
+  anchorParagraphIndex?: number;
 }
+
+export type ShapeCategory = 'basicas' | 'lineas' | 'diagramas' | 'decorativas';
 
 export type ShapeKind =
   | 'rect'
@@ -140,12 +155,26 @@ export type ShapeKind =
   | 'ellipse'
   | 'triangle'
   | 'diamond'
+  | 'pentagon'
+  | 'polygon'
+  | 'octagon'
   | 'star'
   | 'arrow'
-  | 'polygon'
-  | 'speech-bubble'
   | 'line'
   | 'dashed-line'
+  | 'arrow-line'
+  | 'double-line'
+  | 'connector'
+  | 'brace-left'
+  | 'bracket-left'
+  | 'flow-process'
+  | 'flow-decision'
+  | 'flow-document'
+  | 'group-box'
+  | 'speech-bubble'
+  | 'thought-bubble'
+  | 'banner'
+  | 'tag-label'
   | 'custom-path';
 
 export interface PageShapeElement extends BasePageElement {
@@ -177,6 +206,7 @@ export interface PageDrawingElement extends BasePageElement {
   fill?: FillStyle;
   strokeColor: string;
   strokeWidthMm: number;
+  strokeStyle?: 'solid' | 'dashed' | 'dotted';
   lineCap?: 'butt' | 'round' | 'square';
   brushStyle: 'pencil' | 'brush' | 'pen';
 }
@@ -291,6 +321,7 @@ export interface PageDocument {
   documentContent?: PageDocumentBody;
   templateConfig?: SmartTemplateConfig;
   thumbnailDataUrl?: string;
+  importNotes?: string[];
 }
 
 export interface ProjectVersionSnapshot {
@@ -349,6 +380,17 @@ export interface CustomColorPalette {
   colors: string[];
 }
 
+export type CursorSize = 'compact' | 'normal' | 'large';
+export type CursorVisualStyle = 'print-app' | 'classic' | 'minimal';
+export type CursorContrast = 'standard' | 'high';
+
+export interface CursorConfig {
+  size: CursorSize;
+  style: CursorVisualStyle;
+  contrast: CursorContrast;
+  showInteractionIndicators: boolean;
+}
+
 export interface AppSettings {
   id: 'default';
   defaultUnit: UnitType;
@@ -373,6 +415,8 @@ export interface AppSettings {
   quickActions: string[];
   spellCheckEnabled?: boolean;
   customTextStyles?: TextStyleDefinition[];
+  cursorConfig?: CursorConfig;
+  eraserSizeMm?: number;
 }
 
 export type GridPresetId = '2' | '4' | '6' | '9' | '12' | 'custom';
@@ -386,30 +430,43 @@ export interface GridConfig {
   autoRotateToMatchCell: boolean;
 }
 
-export type AppView = 'projects' | 'editor' | 'queue' | 'settings';
+export type AppView = 'projects' | 'editor' | 'print' | 'queue' | 'settings';
 
 export type RibbonCategory =
   | 'inicio'
   | 'insertar'
   | 'diseno'
-  | 'disposicion'
-  | 'imagenes'
-  | 'formato'
   | 'revisar'
   | 'vista'
-  | 'impresion';
+  | 'complementos';
 
 export type LeftPanelTab =
-  | 'pages'
-  | 'outline'
+  | 'select'
+  | 'text'
   | 'images'
-  | 'templates'
   | 'elements'
-  | 'shapes'
-  | 'icons'
-  | 'colors'
+  | 'draw'
   | 'layers'
-  | 'history';
+  | 'addons'
+  | 'resources';
+
+export type PrintScopeMode = 'all' | 'current' | 'range' | 'selection';
+export type PrintMarginPreset = 'original' | 'normal' | 'narrow' | 'wide';
+
+export interface PrintCenterConfig {
+  printerName: string;
+  copies: number;
+  collate: boolean;
+  scope: PrintScopeMode;
+  pageRange: string;
+  duplex: 'single' | 'double';
+  orientation: PaperOrientation;
+  paperFormat: 'Carta' | 'A4' | 'Oficio' | 'Legal';
+  marginPreset: PrintMarginPreset;
+  pagesPerSheet: 1 | 2 | 4;
+  quality: 'draft' | 'normal' | 'high';
+  colorMode: 'color' | 'grayscale';
+}
 
 export type RightInspectorTab = 'properties' | 'format' | 'layers' | 'paper';
 

@@ -3,11 +3,17 @@ import {
   Download,
   HardDrive,
   Moon,
+  MousePointer2,
   Palette,
   RotateCcw,
   Sun,
   Upload,
 } from 'lucide-react';
+import {
+  applyCursorConfigToDocument,
+  buildCursorCssValue,
+  DEFAULT_CURSOR_CONFIG,
+} from '../lib/cursors';
 import {
   DEFAULT_SETTINGS,
   exportFullWorkspaceBackup,
@@ -17,6 +23,10 @@ import { saveBlobToUserDevice } from '../lib/platformAdapter';
 import { PAPER_PRESETS } from '../lib/paperFormats';
 import type {
   AppSettings,
+  CursorConfig,
+  CursorContrast,
+  CursorSize,
+  CursorVisualStyle,
   PaperOrientation,
   PaperPresetId,
   UnitType,
@@ -418,6 +428,189 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </label>
         </div>
       </section>
+
+      {/* Cursores y herramientas */}
+      {(() => {
+        const cursorCfg: CursorConfig = {
+          ...DEFAULT_CURSOR_CONFIG,
+          ...(settings.cursorConfig ?? {}),
+        };
+        const updateCursorCfg = (patch: Partial<CursorConfig>) => {
+          const nextCfg = { ...cursorCfg, ...patch };
+          applyCursorConfigToDocument(nextCfg);
+          void handleUpdate({ cursorConfig: nextCfg });
+        };
+
+        const testZones: Array<{ label: string; hint: string; cssCursor: string }> = [
+          {
+            label: 'Selección',
+            hint: 'Puntero base',
+            cssCursor: buildCursorCssValue('default', cursorCfg),
+          },
+          {
+            label: 'Texto',
+            hint: 'Edición directa',
+            cssCursor: buildCursorCssValue('text', cursorCfg),
+          },
+          {
+            label: 'Movimiento',
+            hint: 'Mover objeto',
+            cssCursor: buildCursorCssValue('move', cursorCfg),
+          },
+          {
+            label: 'Redimensionamiento',
+            hint: 'Esquinas y lados',
+            cssCursor: buildCursorCssValue('nwse-resize', cursorCfg),
+          },
+          {
+            label: 'Rotación',
+            hint: 'Girar elemento',
+            cssCursor: buildCursorCssValue('rotate', cursorCfg),
+          },
+          {
+            label: 'Pluma',
+            hint: 'Dibujo y nodos',
+            cssCursor: buildCursorCssValue('pen', cursorCfg),
+          },
+          {
+            label: 'Borrador',
+            hint: 'Herramienta borrar',
+            cssCursor: buildCursorCssValue('eraser', cursorCfg),
+          },
+          {
+            label: 'Cuentagotas',
+            hint: 'Capturar color',
+            cssCursor: buildCursorCssValue('eyedropper', cursorCfg),
+          },
+          {
+            label: 'Zoom',
+            hint: 'Acercar vista',
+            cssCursor: buildCursorCssValue('zoom-in', cursorCfg),
+          },
+        ];
+
+        return (
+          <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-5">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <MousePointer2 className="w-5 h-5 layco-accent-text shrink-0 mt-0.5" />
+                <div>
+                  <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
+                    Cursores y herramientas
+                  </h2>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    Ajusta el tamaño, estilo visual y contraste de los cursores de Print App para mantener precisión al dibujar y escribir.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  applyCursorConfigToDocument(DEFAULT_CURSOR_CONFIG);
+                  void handleUpdate({ cursorConfig: DEFAULT_CURSOR_CONFIG });
+                }}
+                className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border border-[#DDD6FE] dark:border-slate-700 text-[11px] font-medium text-[#6D28D9] dark:text-violet-300 hover:bg-[#F5F3FF] dark:hover:bg-slate-800 shrink-0 cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>Restaurar predeterminados</span>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2 border-t border-slate-100 dark:border-slate-800">
+              <label className="block">
+                <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                  Tamaño del cursor
+                </span>
+                <select
+                  value={cursorCfg.size}
+                  onChange={(e) =>
+                    updateCursorCfg({ size: e.target.value as CursorSize })
+                  }
+                  className="mt-1 w-full h-9 px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs"
+                >
+                  <option value="compact">Compacto (24 px)</option>
+                  <option value="normal">Normal (28 px)</option>
+                  <option value="large">Grande (32 px)</option>
+                </select>
+              </label>
+
+              <label className="block">
+                <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                  Estilo visual
+                </span>
+                <select
+                  value={cursorCfg.style}
+                  onChange={(e) =>
+                    updateCursorCfg({
+                      style: e.target.value as CursorVisualStyle,
+                    })
+                  }
+                  className="mt-1 w-full h-9 px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs"
+                >
+                  <option value="print-app">Print App (Ilustrado PNG)</option>
+                  <option value="classic">Clásico (Ilustrado PNG)</option>
+                  <option value="minimal">Minimalista (Trazo vectorial)</option>
+                </select>
+              </label>
+
+              <label className="block">
+                <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                  Contraste
+                </span>
+                <select
+                  value={cursorCfg.contrast}
+                  onChange={(e) =>
+                    updateCursorCfg({
+                      contrast: e.target.value as CursorContrast,
+                    })
+                  }
+                  className="mt-1 w-full h-9 px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs"
+                >
+                  <option value="standard">Estándar</option>
+                  <option value="high">Alto contraste</option>
+                </select>
+              </label>
+            </div>
+
+            <div className="flex items-center justify-between gap-4">
+              <label className="inline-flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={cursorCfg.showInteractionIndicators}
+                  onChange={(e) =>
+                    updateCursorCfg({
+                      showInteractionIndicators: e.target.checked,
+                    })
+                  }
+                />
+                <span>Mostrar indicadores visuales de acción en cursores</span>
+              </label>
+            </div>
+
+            <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-2.5">
+              <span className="text-xs font-medium text-slate-700 dark:text-slate-300 block">
+                Área de prueba de cursores (pasa el ratón por cada herramienta)
+              </span>
+              <div className="grid grid-cols-3 sm:grid-cols-3 gap-2">
+                {testZones.map((zone) => (
+                  <div
+                    key={zone.label}
+                    style={{ cursor: zone.cssCursor }}
+                    className="h-16 rounded-xl border border-[#EDE9FE] dark:border-slate-700 bg-[#FAF9FE] dark:bg-slate-800/80 hover:border-[#6D28D9] hover:bg-[#F5F3FF] dark:hover:bg-slate-800 flex flex-col items-center justify-center px-2 text-center transition-colors select-none"
+                  >
+                    <span className="text-xs font-semibold text-slate-800 dark:text-slate-100">
+                      {zone.label}
+                    </span>
+                    <span className="text-[10px] text-slate-500 dark:text-slate-400">
+                      {zone.hint}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </section>
+        );
+      })()}
 
       {/* Local Storage & Backups */}
       <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-4">

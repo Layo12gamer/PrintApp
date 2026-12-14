@@ -1,0 +1,182 @@
+{
+  "default": {
+    "file": "/assets/cursors/default.png",
+    "hotX": 5,
+    "hotY": 1
+  },
+  "text": {
+    "file": "/assets/cursors/text.png",
+    "hotX": 16,
+    "hotY": 16
+  },
+  "crosshair": {
+    "file": "/assets/cursors/crosshair.png",
+    "hotX": 16,
+    "hotY": 16
+  },
+  "move": {
+    "file": "/assets/cursors/move.png",
+    "hotX": 16,
+    "hotY": 16
+  },
+  "working": {
+    "file": "/assets/cursors/working.png",
+    "hotX": 4,
+    "hotY": 1
+  },
+  "help": {
+    "file": "/assets/cursors/help.png",
+    "hotX": 4,
+    "hotY": 1
+  },
+  "not-allowed": {
+    "file": "/assets/cursors/not-allowed.png",
+    "hotX": 5,
+    "hotY": 1
+  },
+  "wait": {
+    "file": "/assets/cursors/wait.png",
+    "hotX": 7,
+    "hotY": 1
+  },
+  "marquee-rect": {
+    "file": "/assets/cursors/marquee-rect.png",
+    "hotX": 16,
+    "hotY": 16
+  },
+  "marquee-ellipse": {
+    "file": "/assets/cursors/marquee-ellipse.png",
+    "hotX": 16,
+    "hotY": 16
+  },
+  "lasso": {
+    "file": "/assets/cursors/lasso.png",
+    "hotX": 16,
+    "hotY": 16
+  },
+  "transform": {
+    "file": "/assets/cursors/transform.png",
+    "hotX": 16,
+    "hotY": 16
+  },
+  "nesw-resize": {
+    "file": "/assets/cursors/nesw-resize.png",
+    "hotX": 16,
+    "hotY": 16
+  },
+  "ew-resize": {
+    "file": "/assets/cursors/ew-resize.png",
+    "hotX": 16,
+    "hotY": 16
+  },
+  "ns-resize": {
+    "file": "/assets/cursors/ns-resize.png",
+    "hotX": 16,
+    "hotY": 16
+  },
+  "pen": {
+    "file": "/assets/cursors/pen.png",
+    "hotX": 4,
+    "hotY": 30
+  },
+  "brush": {
+    "file": "/assets/cursors/brush.png",
+    "hotX": 7,
+    "hotY": 30
+  },
+  "pencil": {
+    "file": "/assets/cursors/pencil.png",
+    "hotX": 3,
+    "hotY": 30
+  },
+  "marker": {
+    "file": "/assets/cursors/marker.png",
+    "hotX": 6,
+    "hotY": 30
+  },
+  "eyedropper": {
+    "file": "/assets/cursors/eyedropper.png",
+    "hotX": 4,
+    "hotY": 30
+  },
+  "bucket": {
+    "file": "/assets/cursors/bucket.png",
+    "hotX": 12,
+    "hotY": 30
+  },
+  "eraser": {
+    "file": "/assets/cursors/eraser.png",
+    "hotX": 8,
+    "hotY": 29
+  },
+  "colorpicker": {
+    "file": "/assets/cursors/colorpicker.png",
+    "hotX": 7,
+    "hotY": 30
+  },
+  "pointer": {
+    "file": "/assets/cursors/pointer.png",
+    "hotX": 13,
+    "hotY": 2
+  },
+  "grabbing": {
+    "file": "/assets/cursors/grabbing.png",
+    "hotX": 16,
+    "hotY": 16
+  },
+  "grab": {
+    "file": "/assets/cursors/grab.png",
+    "hotX": 16,
+    "hotY": 16
+  },
+  "pointer-add": {
+    "file": "/assets/cursors/pointer-add.png",
+    "hotX": 12,
+    "hotY": 2
+  },
+  "pointer-link": {
+    "file": "/assets/cursors/pointer-link.png",
+    "hotX": 8,
+    "hotY": 2
+  },
+  "crop": {
+    "file": "/assets/cursors/crop.png",
+    "hotX": 16,
+    "hotY": 16
+  },
+  "zoom-in": {
+    "file": "/assets/cursors/zoom-in.png",
+    "hotX": 12,
+    "hotY": 12
+  },
+  "zoom-out": {
+    "file": "/assets/cursors/zoom-out.png",
+    "hotX": 12,
+    "hotY": 12
+  },
+  "rotate-left": {
+    "file": "/assets/cursors/rotate-left.png",
+    "hotX": 16,
+    "hotY": 16
+  },
+  "rotate": {
+    "file": "/assets/cursors/rotate.png",
+    "hotX": 16,
+    "hotY": 16
+  },
+  "pointer-box": {
+    "file": "/assets/cursors/pointer-box.png",
+    "hotX": 7,
+    "hotY": 1
+  },
+  "hand-plus": {
+    "file": "/assets/cursors/hand-plus.png",
+    "hotX": 16,
+    "hotY": 16
+  },
+  "nwse-resize": {
+    "file": "/assets/cursors/nwse-resize.png",
+    "hotX": 16,
+    "hotY": 16
+  }
+}

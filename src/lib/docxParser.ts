@@ -1,0 +1,648 @@
+import JSZip from 'jszip';
+import type {
+  MarginsMm,
+  PageImageElement,
+  PaperOrientation,
+  PaperPresetId,
+} from '../types/print';
+
+export interface DocxExtractedAsset {
+  tempId: string;
+  relId: string;
+  name: string;
+  mimeType: string;
+  widthPx: number;
+  heightPx: number;
+  blob: Blob;
+  dataUrl: string;
+}
+
+export interface DocxParsedPage {
+  pageNumber: number;
+  widthMm: number;
+  heightMm: number;
+  orientation: PaperOrientation;
+  paperPreset: PaperPresetId;
+  marginsMm: MarginsMm;
+  html: string;
+  floatingImages: Array<{
+    tempAssetId: string;
+    element: Omit<PageImageElement, 'assetId'>;
+  }>;
+  importNotes: string[];
+}
+
+export interface ParsedDocxDocument {
+  pages: DocxParsedPage[];
+  assets: DocxExtractedAsset[];
+  notes: string[];
+}
+
+function twipsToMm(twips: number): number {
+  return (twips / 1440) * 25.4;
+}
+
+function emuToMm(emu: number): number {
+  return (emu / 914400) * 25.4;
+}
+
+function matchPaperPreset(widthMm: number, heightMm: number): PaperPresetId {
+  const s = Math.min(widthMm, heightMm);
+  const l = Math.max(widthMm, heightMm);
+  if (Math.abs(s - 210) < 4 && Math.abs(l - 297) < 5) return 'A4';
+  if (Math.abs(s - 215.9) < 4 && Math.abs(l - 279.4) < 5) return 'Carta';
+  if (Math.abs(s - 216) < 4 && Math.abs(l - 330) < 6) return 'Oficio';
+  if (Math.abs(s - 215.9) < 4 && Math.abs(l - 355.6) < 6) return 'Legal';
+  if (Math.abs(s - 297) < 5 && Math.abs(l - 420) < 6) return 'A3';
+  return 'Personalizado';
+}
+
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function guessMimeType(filename: string): string {
+  const lower = filename.toLowerCase();
+  if (lower.endsWith('.png')) return 'image/png';
+  if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg';
+  if (lower.endsWith('.webp')) return 'image/webp';
+  if (lower.endsWith('.gif')) return 'image/gif';
+  if (lower.endsWith('.svg')) return 'image/svg+xml';
+  if (lower.endsWith('.bmp')) return 'image/bmp';
+  return 'image/png';
+}
+
+function normalizeHighlightColor(val: string | null): string | undefined {
+  if (!val || val === 'none') return undefined;
+  const map: Record<string, string> = {
+    yellow: '#FEF08A',
+    green: '#BBF7D0',
+    cyan: '#A5F3FC',
+    magenta: '#F5D0FE',
+    blue: '#BFDBFE',
+    red: '#FECACA',
+    darkBlue: '#DBEAFE',
+    darkCyan: '#CCFBF1',
+    darkGreen: '#DCFCE7',
+    darkMagenta: '#F3E8FF',
+    darkRed: '#FEE2E2',
+    darkYellow: '#FEF3C7',
+    lightGray: '#E2E8F0',
+    darkGray: '#CBD5E1',
+  };
+  return map[val] || (val.startsWith('#') ? val : `#${val}`);
+}
+
+async function blobToDataUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(blob);
+  });
+}
+
+async function readImageDimensions(
+  blob: Blob
+): Promise<{ widthPx: number; heightPx: number }> {
+  try {
+    const bitmap = await createImageBitmap(blob);
+    const dims = { widthPx: bitmap.width, heightPx: bitmap.height };
+    bitmap.close();
+    return dims;
+  } catch {
+    return { widthPx: 400, heightPx: 300 };
+  }
+}
+
+function getChildByLocalName(el: Element, localName: string): Element | undefined {
+  return Array.from(el.children).find(
+    (c) => (c.localName || c.nodeName.split(':').pop() || '').toLowerCase() === localName.toLowerCase()
+  );
+}
+
+function getFirstDescendant(el: Element, localName: string): Element | undefined {
+  const list = el.getElementsByTagName('*');
+  for (let i = 0; i < list.length; i++) {
+    const node = list[i];
+    const ln = (node.localName || node.nodeName.split(':').pop() || '').toLowerCase();
+    if (ln === localName.toLowerCase()) return node;
+  }
+  return undefined;
+}
+
+function getAllDescendants(el: Element, localName: string): Element[] {
+  const result: Element[] = [];
+  const list = el.getElementsByTagName('*');
+  for (let i = 0; i < list.length; i++) {
+    const node = list[i];
+    const ln = (node.localName || node.nodeName.split(':').pop() || '').toLowerCase();
+    if (ln === localName.toLowerCase()) result.push(node);
+  }
+  return result;
+}
+
+interface StyleMeta {
+  name?: string;
+  fontSizePt?: number;
+  fontFamily?: string;
+  color?: string;
+  bold?: boolean;
+  italic?: boolean;
+  align?: 'left' | 'center' | 'right' | 'justify';
+}
+
+export async function parseDocxToStructuredPages(
+  arrayBuffer: ArrayBuffer
+): Promise<ParsedDocxDocument> {
+  const zip = await JSZip.loadAsync(arrayBuffer);
+  const documentXmlFile = zip.file('word/document.xml');
+  if (!documentXmlFile) {
+    throw new Error('No se encontró word/document.xml en el archivo Word.');
+  }
+
+  const parser = new DOMParser();
+  const xmlText = await documentXmlFile.async('text');
+  const xmlDoc = parser.parseFromString(xmlText, 'application/xml');
+  if (xmlDoc.getElementsByTagName('parsererror').length > 0) {
+    throw new Error('No se pudo analizar la estructura XML del documento Word.');
+  }
+
+  const body = getFirstDescendant(xmlDoc.documentElement, 'body');
+  if (!body) {
+    throw new Error('El documento Word no contiene un cuerpo legible.');
+  }
+
+  // 1. Read relationships (word/_rels/document.xml.rels)
+  const relMap = new Map<string, { type: string; target: string }>();
+  const relsFile = zip.file('word/_rels/document.xml.rels');
+  if (relsFile) {
+    const relsXml = parser.parseFromString(await relsFile.async('text'), 'application/xml');
+    const relNodes = getAllDescendants(relsXml.documentElement, 'Relationship');
+    for (const rn of relNodes) {
+      const id = rn.getAttribute('Id') || '';
+      const target = rn.getAttribute('Target') || '';
+      const type = rn.getAttribute('Type') || '';
+      if (id && target) relMap.set(id, { type, target });
+    }
+  }
+
+  // 2. Extract embedded images referenced by relationships
+  const assets: DocxExtractedAsset[] = [];
+  const assetByRelId = new Map<string, DocxExtractedAsset>();
+  for (const [relId, rel] of relMap.entries()) {
+    if (rel.type.includes('/image') || /\.(png|jpe?g|webp|gif|bmp|svg)$/i.test(rel.target)) {
+      const normalizedPath = rel.target.startsWith('/')
+        ? rel.target.slice(1)
+        : rel.target.startsWith('word/')
+          ? rel.target
+          : `word/${rel.target.replace(/^\.\.\//, '')}`;
+      const mediaFile = zip.file(normalizedPath);
+      if (mediaFile) {
+        const mime = guessMimeType(normalizedPath);
+        const rawBytes = await mediaFile.async('uint8array');
+        const blob = new Blob([rawBytes.slice()], { type: mime });
+        const dims = await readImageDimensions(blob);
+        const dataUrl = await blobToDataUrl(blob);
+        const extracted: DocxExtractedAsset = {
+          tempId: crypto.randomUUID(),
+          relId,
+          name: normalizedPath.split('/').pop() || `imagen-${relId}.png`,
+          mimeType: mime,
+          widthPx: dims.widthPx,
+          heightPx: dims.heightPx,
+          blob,
+          dataUrl,
+        };
+        assets.push(extracted);
+        assetByRelId.set(relId, extracted);
+      }
+    }
+  }
+
+  // 3. Parse word/styles.xml for fonts/sizes/headings
+  const stylesMap = new Map<string, StyleMeta>();
+  const stylesFile = zip.file('word/styles.xml');
+  if (stylesFile) {
+    try {
+      const stylesXml = parser.parseFromString(await stylesFile.async('text'), 'application/xml');
+      const styleEls = getAllDescendants(stylesXml.documentElement, 'style');
+      for (const st of styleEls) {
+        const styleId = st.getAttribute('w:styleId') || st.getAttribute('styleId') || '';
+        if (!styleId) continue;
+        const nameEl = getChildByLocalName(st, 'name');
+        const rPr = getChildByLocalName(st, 'rPr');
+        const pPr = getChildByLocalName(st, 'pPr');
+        const meta: StyleMeta = {
+          name: nameEl?.getAttribute('w:val') || nameEl?.getAttribute('val') || styleId,
+        };
+        if (rPr) {
+          const sz = getChildByLocalName(rPr, 'sz');
+          const szVal = parseInt(sz?.getAttribute('w:val') || sz?.getAttribute('val') || '', 10);
+          if (Number.isFinite(szVal) && szVal > 0) meta.fontSizePt = szVal / 2;
+          const fonts = getChildByLocalName(rPr, 'rFonts');
+          const ff =
+            fonts?.getAttribute('w:ascii') ||
+            fonts?.getAttribute('w:hAnsi') ||
+            fonts?.getAttribute('ascii');
+          if (ff) meta.fontFamily = ff;
+          const color = getChildByLocalName(rPr, 'color');
+          const cVal = color?.getAttribute('w:val') || color?.getAttribute('val');
+          if (cVal && cVal !== 'auto') meta.color = `#${cVal}`;
+          if (getChildByLocalName(rPr, 'b')) meta.bold = true;
+          if (getChildByLocalName(rPr, 'i')) meta.italic = true;
+        }
+        if (pPr) {
+          const jc = getChildByLocalName(pPr, 'jc');
+          const jVal = (jc?.getAttribute('w:val') || jc?.getAttribute('val') || '').toLowerCase();
+          if (jVal === 'center' || jVal === 'right' || jVal === 'left') meta.align = jVal;
+          else if (jVal === 'both') meta.align = 'justify';
+        }
+        stylesMap.set(styleId, meta);
+      }
+    } catch {
+      // styles.xml optional
+    }
+  }
+
+  // 4. Parse page dimensions & margins from w:sectPr
+  const sectPr = getFirstDescendant(body, 'sectPr');
+  let widthMm = 210;
+  let heightMm = 297;
+  let marginsMm: MarginsMm = { top: 20, right: 20, bottom: 20, left: 20 };
+
+  if (sectPr) {
+    const pgSz = getChildByLocalName(sectPr, 'pgSz');
+    if (pgSz) {
+      const wTw = parseInt(pgSz.getAttribute('w:w') || pgSz.getAttribute('w') || '', 10);
+      const hTw = parseInt(pgSz.getAttribute('w:h') || pgSz.getAttribute('h') || '', 10);
+      if (Number.isFinite(wTw) && wTw > 500) widthMm = Number(twipsToMm(wTw).toFixed(1));
+      if (Number.isFinite(hTw) && hTw > 500) heightMm = Number(twipsToMm(hTw).toFixed(1));
+    }
+    const pgMar = getChildByLocalName(sectPr, 'pgMar');
+    if (pgMar) {
+      const readMar = (attr: string, fallback: number) => {
+        const raw = parseInt(
+          pgMar.getAttribute(`w:${attr}`) || pgMar.getAttribute(attr) || '',
+          10
+        );
+        return Number.isFinite(raw) ? Math.max(4, Number(twipsToMm(raw).toFixed(1))) : fallback;
+      };
+      marginsMm = {
+        top: readMar('top', 20),
+        right: readMar('right', 20),
+        bottom: readMar('bottom', 20),
+        left: readMar('left', 20),
+      };
+    }
+  }
+
+  const orientation: PaperOrientation = widthMm > heightMm ? 'horizontal' : 'vertical';
+  const paperPreset = matchPaperPreset(widthMm, heightMm);
+  const printableWMm = Math.max(40, widthMm - marginsMm.left - marginsMm.right);
+  const printableHMm = Math.max(60, heightMm - marginsMm.top - marginsMm.bottom);
+
+  // 5. Walk w:body children into logical blocks split into pages
+  interface PageBucket {
+    htmlParts: string[];
+    floatingImages: Array<{
+      tempAssetId: string;
+      element: Omit<PageImageElement, 'assetId'>;
+    }>;
+    estimatedHeightMm: number;
+  }
+
+  const pages: PageBucket[] = [{ htmlParts: [], floatingImages: [], estimatedHeightMm: 0 }];
+  let currentPage = pages[0];
+  let unsupportedCount = 0;
+
+  const pushNewPage = () => {
+    const next: PageBucket = { htmlParts: [], floatingImages: [], estimatedHeightMm: 0 };
+    pages.push(next);
+    currentPage = next;
+  };
+
+  const renderRunElement = (r: Element, inheritedMeta?: StyleMeta): { html: string; hasPageBreak: boolean; estImageMm: number } => {
+    let hasPageBreak = false;
+    let estImageMm = 0;
+
+    // Detect explicit page break inside run
+    const brs = getAllDescendants(r, 'br');
+    for (const br of brs) {
+      const bType = (br.getAttribute('w:type') || br.getAttribute('type') || '').toLowerCase();
+      if (bType === 'page') hasPageBreak = true;
+    }
+
+    // Check embedded drawings inside run
+    const drawings = getAllDescendants(r, 'drawing');
+    let drawingHtml = '';
+    for (const d of drawings) {
+      const blip = getFirstDescendant(d, 'blip');
+      const rId = blip?.getAttribute('r:embed') || blip?.getAttribute('embed') || '';
+      const asset = rId ? assetByRelId.get(rId) : undefined;
+      if (!asset) continue;
+
+      const extent = getFirstDescendant(d, 'extent');
+      const cxEmu = parseInt(extent?.getAttribute('cx') || '', 10);
+      const cyEmu = parseInt(extent?.getAttribute('cy') || '', 10);
+      let imgWMm = Number.isFinite(cxEmu) && cxEmu > 0 ? emuToMm(cxEmu) : 70;
+      let imgHMm = Number.isFinite(cyEmu) && cyEmu > 0 ? emuToMm(cyEmu) : (imgWMm * asset.heightPx) / Math.max(1, asset.widthPx);
+      if (imgWMm > printableWMm) {
+        const ratio = printableWMm / imgWMm;
+        imgWMm = printableWMm;
+        imgHMm *= ratio;
+      }
+
+      const anchorEl = getFirstDescendant(d, 'anchor');
+      if (anchorEl) {
+        // Floating wrapped Word image -> emit as floating PageImageElement
+        const wrapNone = getFirstDescendant(anchorEl, 'wrapNone');
+        const behindDoc = anchorEl.getAttribute('behindDoc') === '1';
+        const wrapMode = wrapNone ? (behindDoc ? 'behind' : 'in-front') : 'square';
+        const centerXMm = Math.min(widthMm - marginsMm.right - imgWMm / 2, marginsMm.left + printableWMm / 2);
+        const centerYMm = Math.min(
+          heightMm - marginsMm.bottom - imgHMm / 2,
+          marginsMm.top + currentPage.estimatedHeightMm + imgHMm / 2 + 4
+        );
+        currentPage.floatingImages.push({
+          tempAssetId: asset.tempId,
+          element: {
+            kind: 'image',
+            id: crypto.randomUUID(),
+            name: asset.name,
+            centerXMm,
+            centerYMm,
+            widthMm: Number(imgWMm.toFixed(1)),
+            heightMm: Number(imgHMm.toFixed(1)),
+            angle: 0,
+            opacity: 1,
+            naturalWidthPx: asset.widthPx,
+            naturalHeightPx: asset.heightPx,
+            lockAspectRatio: true,
+            wrapMode,
+            anchorMode: 'move-with-text',
+          },
+        });
+      } else {
+        // Inline Word image -> render directly inside HTML paragraph
+        drawingHtml += `<img src="${asset.dataUrl}" data-asset-id="${asset.tempId}" alt="${escapeHtml(asset.name)}" style="width:${imgWMm.toFixed(1)}mm;height:${imgHMm.toFixed(1)}mm;max-width:100%;display:inline-block;vertical-align:middle;margin:2mm 1mm;" />`;
+        estImageMm += imgHMm + 3;
+      }
+    }
+
+    const rPr = getChildByLocalName(r, 'rPr');
+    const isBold = Boolean(rPr && getChildByLocalName(rPr, 'b')) || Boolean(inheritedMeta?.bold);
+    const isItalic = Boolean(rPr && getChildByLocalName(rPr, 'i')) || Boolean(inheritedMeta?.italic);
+    const uEl = rPr ? getChildByLocalName(rPr, 'u') : undefined;
+    const isUnderline = Boolean(uEl && (uEl.getAttribute('w:val') || 'single') !== 'none');
+    const isStrike = Boolean(rPr && getChildByLocalName(rPr, 'strike'));
+
+    let fontSizePt = inheritedMeta?.fontSizePt;
+    let fontFamily = inheritedMeta?.fontFamily;
+    let color = inheritedMeta?.color;
+    let bgColor: string | undefined;
+
+    if (rPr) {
+      const sz = getChildByLocalName(rPr, 'sz');
+      const szVal = parseInt(sz?.getAttribute('w:val') || sz?.getAttribute('val') || '', 10);
+      if (Number.isFinite(szVal) && szVal > 0) fontSizePt = szVal / 2;
+
+      const rFonts = getChildByLocalName(rPr, 'rFonts');
+      const ff =
+        rFonts?.getAttribute('w:ascii') ||
+        rFonts?.getAttribute('w:hAnsi') ||
+        rFonts?.getAttribute('ascii');
+      if (ff) fontFamily = ff;
+
+      const cEl = getChildByLocalName(rPr, 'color');
+      const cVal = cEl?.getAttribute('w:val') || cEl?.getAttribute('val');
+      if (cVal && cVal !== 'auto') color = `#${cVal}`;
+
+      const hi = getChildByLocalName(rPr, 'highlight');
+      if (hi) {
+        bgColor = normalizeHighlightColor(hi.getAttribute('w:val') || hi.getAttribute('val'));
+      }
+    }
+
+    const tNodes = getAllDescendants(r, 't');
+    let text = '';
+    for (const t of tNodes) {
+      text += t.textContent || '';
+    }
+    const tabs = getAllDescendants(r, 'tab');
+    const tabPrefix = tabs.length > 0 ? '&nbsp;&nbsp;&nbsp;&nbsp;' : '';
+
+    let safe = text ? escapeHtml(text) : '';
+    if (safe) {
+      const inlineStyles: string[] = [];
+      if (fontFamily) inlineStyles.push(`font-family:${escapeHtml(fontFamily)}, sans-serif`);
+      if (fontSizePt) inlineStyles.push(`font-size:${fontSizePt}pt`);
+      if (color) inlineStyles.push(`color:${color}`);
+      if (bgColor) inlineStyles.push(`background-color:${bgColor}`);
+      if (isUnderline) inlineStyles.push('text-decoration:underline');
+      if (isStrike) inlineStyles.push('text-decoration:line-through');
+
+      if (inlineStyles.length > 0) {
+        safe = `<span style="${inlineStyles.join(';')}">${safe}</span>`;
+      }
+      if (isBold) safe = `<strong>${safe}</strong>`;
+      if (isItalic) safe = `<em>${safe}</em>`;
+    }
+
+    return {
+      html: `${tabPrefix}${drawingHtml}${safe}`,
+      hasPageBreak,
+      estImageMm,
+    };
+  };
+
+  const renderParagraphElement = (pEl: Element): { html: string; pageBreakBefore: boolean; pageBreakAfter: boolean; estMm: number } => {
+    const pPr = getChildByLocalName(pEl, 'pPr');
+    const pStyleEl = pPr ? getChildByLocalName(pPr, 'pStyle') : undefined;
+    const styleId = pStyleEl?.getAttribute('w:val') || pStyleEl?.getAttribute('val') || '';
+    const styleMeta = styleId ? stylesMap.get(styleId) : undefined;
+    const styleName = `${styleId} ${styleMeta?.name || ''}`.toLowerCase();
+
+    let tag: 'p' | 'h1' | 'h2' | 'h3' = 'p';
+    if (/heading\s*1|t[ií]tulo\s*1|\btitle\b/.test(styleName)) tag = 'h1';
+    else if (/heading\s*2|t[ií]tulo\s*2|\bsubtitle\b/.test(styleName)) tag = 'h2';
+    else if (/heading\s*3|t[ií]tulo\s*3/.test(styleName)) tag = 'h3';
+
+    let align = styleMeta?.align || 'left';
+    if (pPr) {
+      const jc = getChildByLocalName(pPr, 'jc');
+      const jVal = (jc?.getAttribute('w:val') || jc?.getAttribute('val') || '').toLowerCase();
+      if (jVal === 'center' || jVal === 'right' || jVal === 'left') align = jVal;
+      else if (jVal === 'both') align = 'justify';
+    }
+
+    const pageBreakBefore = Boolean(pPr && getChildByLocalName(pPr, 'pageBreakBefore'));
+    const hasListNum = Boolean(pPr && getChildByLocalName(pPr, 'numPr'));
+
+    let innerHtml = '';
+    let pageBreakAfter = false;
+    let estImageMm = 0;
+
+    for (const child of Array.from(pEl.children)) {
+      const cn = (child.localName || child.nodeName.split(':').pop() || '').toLowerCase();
+      if (cn === 'r') {
+        const res = renderRunElement(child, styleMeta);
+        innerHtml += res.html;
+        if (res.hasPageBreak) pageBreakAfter = true;
+        estImageMm += res.estImageMm;
+      } else if (cn === 'hyperlink') {
+        const relId = child.getAttribute('r:id') || child.getAttribute('id') || '';
+        const href = relId ? relMap.get(relId)?.target : '';
+        let linkInner = '';
+        for (const rChild of Array.from(child.children)) {
+          const rName = (rChild.localName || '').toLowerCase();
+          if (rName === 'r') {
+            const res = renderRunElement(rChild, styleMeta);
+            linkInner += res.html;
+          }
+        }
+        if (linkInner) {
+          innerHtml += href
+            ? `<a href="${escapeHtml(href)}" target="_blank" rel="noreferrer">${linkInner}</a>`
+            : linkInner;
+        }
+      } else if (cn === 'ins') {
+        for (const rChild of getAllDescendants(child, 'r')) {
+          const res = renderRunElement(rChild, styleMeta);
+          innerHtml += res.html;
+        }
+      }
+    }
+
+    const plainTextLen = innerHtml.replace(/<[^>]+>/g, '').trim().length;
+    const charsPerLine = Math.max(32, Math.floor(printableWMm * 0.52));
+    const lines = Math.max(1, Math.ceil(plainTextLen / charsPerLine));
+    const lineMm = tag === 'h1' ? 8.5 : tag === 'h2' ? 7 : 5.6;
+    const estMm = Math.max(lineMm, lines * lineMm + estImageMm + 2.5);
+
+    const styleAttrs: string[] = [];
+    if (align !== 'left') styleAttrs.push(`text-align:${align}`);
+    if (hasListNum) styleAttrs.push('padding-left:6mm');
+
+    const bulletPrefix = hasListNum && innerHtml.trim() ? '• ' : '';
+    const styleStr = styleAttrs.length > 0 ? ` style="${styleAttrs.join(';')}"` : '';
+    const html = innerHtml.trim()
+      ? `<${tag}${styleStr}>${bulletPrefix}${innerHtml}</${tag}>`
+      : '<p><br></p>';
+
+    return { html, pageBreakBefore, pageBreakAfter, estMm };
+  };
+
+  for (const child of Array.from(body.children)) {
+    const ln = (child.localName || child.nodeName.split(':').pop() || '').toLowerCase();
+    if (ln === 'p') {
+      const pRes = renderParagraphElement(child);
+      if (pRes.pageBreakBefore && currentPage.htmlParts.length > 0) {
+        pushNewPage();
+      }
+      if (
+        currentPage.estimatedHeightMm + pRes.estMm > printableHMm &&
+        currentPage.htmlParts.length > 0
+      ) {
+        pushNewPage();
+      }
+      currentPage.htmlParts.push(pRes.html);
+      currentPage.estimatedHeightMm += pRes.estMm;
+      if (pRes.pageBreakAfter) {
+        pushNewPage();
+      }
+    } else if (ln === 'tbl') {
+      const rows = getAllDescendants(child, 'tr');
+      let tableHtml = '<table border="1" style="border-collapse:collapse;width:100%;margin:4pt 0;"><tbody>';
+      for (const row of rows) {
+        tableHtml += '<tr>';
+        for (const cell of Array.from(row.children)) {
+          const cln = (cell.localName || '').toLowerCase();
+          if (cln !== 'tc') continue;
+          const tcPr = getChildByLocalName(cell, 'tcPr');
+          const shd = tcPr ? getChildByLocalName(tcPr, 'shd') : undefined;
+          const fillHex = shd?.getAttribute('w:fill') || shd?.getAttribute('fill');
+          const cellBg =
+            fillHex && fillHex !== 'auto' && fillHex !== 'FFFFFF'
+              ? `background-color:#${fillHex};`
+              : '';
+          const gridSpanEl = tcPr ? getChildByLocalName(tcPr, 'gridSpan') : undefined;
+          const colspanVal = parseInt(
+            gridSpanEl?.getAttribute('w:val') || gridSpanEl?.getAttribute('val') || '1',
+            10
+          );
+          const colspanAttr = colspanVal > 1 ? ` colspan="${colspanVal}"` : '';
+          const cellPs = Array.from(cell.children)
+            .filter((c) => (c.localName || '').toLowerCase() === 'p')
+            .map((p) => renderParagraphElement(p).html)
+            .join('');
+          tableHtml += `<td${colspanAttr} style="padding:4px 6px;border:1px solid #cbd5e1;${cellBg}">${cellPs || '&nbsp;'}</td>`;
+        }
+        tableHtml += '</tr>';
+      }
+      tableHtml += '</tbody></table>';
+      const estTblMm = Math.max(12, rows.length * 8 + 4);
+      if (
+        currentPage.estimatedHeightMm + estTblMm > printableHMm &&
+        currentPage.htmlParts.length > 0
+      ) {
+        pushNewPage();
+      }
+      currentPage.htmlParts.push(tableHtml);
+      currentPage.estimatedHeightMm += estTblMm;
+    } else if (ln !== 'sectpr') {
+      unsupportedCount++;
+    }
+  }
+
+  // Drop trailing blank page generated by a trailing <w:br w:type="page"/>
+  while (
+    pages.length > 1 &&
+    pages[pages.length - 1].htmlParts.every((h) => h === '<p><br></p>') &&
+    pages[pages.length - 1].floatingImages.length === 0
+  ) {
+    pages.pop();
+  }
+
+  const globalNotes: string[] = [];
+  if (unsupportedCount > 0) {
+    globalNotes.push(
+      'Algunos bloques especiales de Word (p. ej. controles XML avanzados) se omitieron para mantener el documento limpio y editable.'
+    );
+  }
+
+  return {
+    pages: pages.map((p, idx) => ({
+      pageNumber: idx + 1,
+      widthMm,
+      heightMm,
+      orientation,
+      paperPreset,
+      marginsMm,
+      html: p.htmlParts.join('\n') || '<p><br></p>',
+      floatingImages: p.floatingImages,
+      importNotes: globalNotes,
+    })),
+    assets,
+    notes: globalNotes,
+  };
+}
+
+/**
+ * Backward-compatible single HTML extractor used by quick text-box helpers.
+ */
+export async function parseDocxToHtml(arrayBuffer: ArrayBuffer): Promise<string> {
+  try {
+    const parsed = await parseDocxToStructuredPages(arrayBuffer);
+    return parsed.pages.map((p) => p.html).join('\n<hr />\n');
+  } catch (err) {
+    console.error('Error parsing docx with JSZip:', err);
+    throw new Error(
+      'No se pudo procesar el archivo Word. Asegúrate de que sea un archivo .docx válido.'
+    );
+  }
+}

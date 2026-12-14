@@ -5,7 +5,9 @@ import React, {
   useImperativeHandle,
   useRef,
 } from 'react';
+import { CURSOR_URI } from '../lib/cursors';
 import { SCENE_PX_PER_MM } from '../lib/paperFormats';
+import type { TextWrapObstacle } from '../lib/richTextRenderer';
 import { normalizeCornerRadiiMm } from '../lib/vectorLibrary';
 import type {
   CornerRadiiMm,
@@ -73,6 +75,8 @@ export const DEFAULT_ACTIVE_FORMAT: ActiveTextFormatState = {
 
 export interface RichTextCommandApi {
   focus: () => void;
+  focusAtClientPoint: (clientX: number, clientY: number) => void;
+  focusAtEdge: (edge: 'start' | 'end') => void;
   toggleBold: () => void;
   toggleItalic: () => void;
   toggleUnderline: () => void;
@@ -101,6 +105,20 @@ export interface RichTextCommandApi {
   setParagraphBackground: (color: string | null) => void;
   insertTabStop: () => void;
   applyTextStyle: (style: TextStyleDefinition) => void;
+  insertTable: (rows: number, cols: number) => void;
+  insertInlineImage: (
+    url: string,
+    widthMm: number,
+    heightMm: number,
+    assetId?: string,
+    name?: string
+  ) => void;
+  insertHyperlink: (url: string, label?: string) => void;
+  selectAll: () => void;
+  getSelectedTextAndHtml: () => { text: string; html: string };
+  deleteSelection: () => void;
+  insertCleanHtmlOrText: (html: string, plainText?: string) => void;
+  splitAtCaretForPageBreak: () => string;
 }
 
 interface RichTextSurfaceProps {
@@ -119,12 +137,22 @@ interface RichTextSurfaceProps {
   cornerRadiiMm?: CornerRadiiMm;
   spellCheck: boolean;
   interactive: boolean;
+  wrapObstacles?: TextWrapObstacle[];
+  autoPaginateOverflow?: boolean;
   formatPainterArmed: CapturedInlineFormat | null;
   onConsumeFormatPainter: () => void;
   onChangeHtml: (nextHtml: string) => void;
   onSelectionFormatChange: (state: ActiveTextFormatState) => void;
   onFocusSurface?: () => void;
   onBlurSurface?: () => void;
+  onOverflowContent?: (overflowHtml: string) => void;
+  onRequestPageBreak?: (trailingHtml: string) => void;
+  onRequestMergePreviousPage?: () => void;
+  onPasteImageBlob?: (blob: Blob) => void;
+  onContextMenuRequested?: (
+    e: React.MouseEvent,
+    hasTextSelection: boolean
+  ) => void;
   className?: string;
 }
 
@@ -147,6 +175,101 @@ function pxToPt(pxStr: string): number {
   const px = parseFloat(pxStr);
   if (!Number.isFinite(px)) return 11;
   return Math.max(6, Math.round((px * 72) / 96));
+}
+
+function escapeHtmlText(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+function sanitizePastedHtml(rawHtml: string): string {
+  if (!rawHtml || typeof DOMParser === 'undefined') return '';
+  const doc = new DOMParser().parseFromString(rawHtml, 'text/html');
+  doc.querySelectorAll('script, style, meta, link, xml, title, head').forEach((n) => n.remove());
+
+  const allowedTags = new Set([
+    'P',
+    'BR',
+    'DIV',
+    'SPAN',
+    'STRONG',
+    'B',
+    'EM',
+    'I',
+    'U',
+    'S',
+    'STRIKE',
+    'H1',
+    'H2',
+    'H3',
+    'H4',
+    'UL',
+    'OL',
+    'LI',
+    'BLOCKQUOTE',
+    'TABLE',
+    'THEAD',
+    'TBODY',
+    'TR',
+    'TD',
+    'TH',
+    'A',
+    'IMG',
+    'SUP',
+    'SUB',
+  ]);
+
+  const cleanNode = (node: Node) => {
+    if (node.nodeType === Node.COMMENT_NODE) {
+      node.parentNode?.removeChild(node);
+      return;
+    }
+    if (node.nodeType !== Node.ELEMENT_NODE) return;
+    const el = node as HTMLElement;
+    const children = Array.from(el.childNodes);
+    children.forEach(cleanNode);
+
+    if (!allowedTags.has(el.tagName)) {
+      const parent = el.parentNode;
+      if (parent) {
+        while (el.firstChild) parent.insertBefore(el.firstChild, el);
+        parent.removeChild(el);
+      }
+      return;
+    }
+
+    // Keep only safe, clean inline styles
+    const preserved: string[] = [];
+    if (el.style.color) preserved.push(`color:${el.style.color}`);
+    if (el.style.backgroundColor && el.style.backgroundColor !== 'transparent') {
+      preserved.push(`background-color:${el.style.backgroundColor}`);
+    }
+    if (el.style.fontWeight) preserved.push(`font-weight:${el.style.fontWeight}`);
+    if (el.style.fontStyle) preserved.push(`font-style:${el.style.fontStyle}`);
+    if (el.style.fontSize) preserved.push(`font-size:${el.style.fontSize}`);
+    if (el.style.fontFamily) preserved.push(`font-family:${el.style.fontFamily}`);
+    if (el.style.textAlign) preserved.push(`text-align:${el.style.textAlign}`);
+    if (el.style.textDecoration) preserved.push(`text-decoration:${el.style.textDecoration}`);
+
+    const href = el.tagName === 'A' ? el.getAttribute('href') : null;
+    const src = el.tagName === 'IMG' ? el.getAttribute('src') : null;
+    const alt = el.tagName === 'IMG' ? el.getAttribute('alt') : null;
+
+    Array.from(el.attributes).forEach((attr) => el.removeAttribute(attr.name));
+    if (preserved.length > 0) el.setAttribute('style', preserved.join(';'));
+    if (href && /^https?:|^mailto:/i.test(href)) {
+      el.setAttribute('href', href);
+      el.setAttribute('target', '_blank');
+      el.setAttribute('rel', 'noreferrer');
+    }
+    if (src) el.setAttribute('src', src);
+    if (alt) el.setAttribute('alt', alt);
+  };
+
+  cleanNode(doc.body);
+  return doc.body.innerHTML;
 }
 
 function getSelectedBlockElements(root: HTMLElement): HTMLElement[] {
@@ -184,7 +307,6 @@ function getSelectedBlockElements(root: HTMLElement): HTMLElement[] {
   root.querySelectorAll('p, div, h1, h2, h3, h4, blockquote, li').forEach((el) => {
     try {
       if (range.intersectsNode(el) && el.parentElement !== null) {
-        // Avoid pushing outer wrappers when inner li/p exists
         const hasChildBlocks = el.querySelector('p, li, h1, h2, h3, blockquote');
         if (!hasChildBlocks) {
           blocks.push(el as HTMLElement);
@@ -223,12 +345,19 @@ export const RichTextSurface = forwardRef<
       cornerRadiiMm,
       spellCheck,
       interactive,
+      wrapObstacles = [],
+      autoPaginateOverflow = false,
       formatPainterArmed,
       onConsumeFormatPainter,
       onChangeHtml,
       onSelectionFormatChange,
       onFocusSurface,
       onBlurSurface,
+      onOverflowContent,
+      onRequestPageBreak,
+      onRequestMergePreviousPage,
+      onPasteImageBlob,
+      onContextMenuRequested,
       className = '',
     },
     ref
@@ -236,27 +365,166 @@ export const RichTextSurface = forwardRef<
     const editorRef = useRef<HTMLDivElement | null>(null);
     const lastEmittedHtmlRef = useRef<string>(html);
     const savedRangeRef = useRef<Range | null>(null);
+    const overflowGuardRef = useRef(false);
 
-    // Keep editor DOM synchronized with external prop changes without clobbering active typing cursor
+    const serializeCleanHtml = useCallback((sourceEl: HTMLElement): string => {
+      const clone = sourceEl.cloneNode(true) as HTMLElement;
+      clone.querySelectorAll('[data-wrap-pad]').forEach((node) => {
+        const el = node as HTMLElement;
+        const origPl = el.getAttribute('data-wrap-orig-pl') ?? '';
+        const origPr = el.getAttribute('data-wrap-orig-pr') ?? '';
+        const origMt = el.getAttribute('data-wrap-orig-mt') ?? '';
+        el.style.paddingLeft = origPl;
+        el.style.paddingRight = origPr;
+        el.style.marginTop = origMt;
+        el.removeAttribute('data-wrap-pad');
+        el.removeAttribute('data-wrap-orig-pl');
+        el.removeAttribute('data-wrap-orig-pr');
+        el.removeAttribute('data-wrap-orig-mt');
+      });
+      return clone.innerHTML;
+    }, []);
+
+    const applyWrapObstaclesToDom = useCallback(() => {
+      const root = editorRef.current;
+      if (!root) return;
+
+      // Reset any previously applied temporary wrap padding first
+      root.querySelectorAll('[data-wrap-pad]').forEach((node) => {
+        const b = node as HTMLElement;
+        b.style.paddingLeft = b.getAttribute('data-wrap-orig-pl') ?? '';
+        b.style.paddingRight = b.getAttribute('data-wrap-orig-pr') ?? '';
+        b.style.marginTop = b.getAttribute('data-wrap-orig-mt') ?? '';
+        b.removeAttribute('data-wrap-pad');
+        b.removeAttribute('data-wrap-orig-pl');
+        b.removeAttribute('data-wrap-orig-pr');
+        b.removeAttribute('data-wrap-orig-mt');
+      });
+
+      const activeObs = wrapObstacles.filter(
+        (o) =>
+          o.wrapMode === 'square' ||
+          o.wrapMode === 'tight' ||
+          o.wrapMode === 'top-bottom'
+      );
+      if (activeObs.length === 0) return;
+
+      const rootRect = root.getBoundingClientRect();
+      if (rootRect.width <= 0) return;
+      const cssToMm = widthMm / rootRect.width;
+
+      const blocks = Array.from(
+        root.querySelectorAll('p, h1, h2, h3, h4, blockquote, ul, ol')
+      ) as HTMLElement[];
+
+      for (const block of blocks) {
+        if (block.parentElement && block.parentElement.closest('p, h1, h2, h3, h4, blockquote, ul, ol')) {
+          continue;
+        }
+        const bRect = block.getBoundingClientRect();
+        const bTopMm = (bRect.top - rootRect.top) * cssToMm;
+        const bBottomMm = (bRect.bottom - rootRect.top) * cssToMm;
+
+        let extraLeftMm = 0;
+        let extraRightMm = 0;
+        let pushTopMm = 0;
+
+        for (const obs of activeObs) {
+          const padMm = 2.5;
+          const oy1 = obs.yMm - padMm;
+          const oy2 = obs.yMm + obs.heightMm + padMm;
+          if (bBottomMm <= oy1 || bTopMm >= oy2) continue;
+
+          if (obs.wrapMode === 'top-bottom' || obs.widthMm > widthMm * 0.72) {
+            pushTopMm = Math.max(pushTopMm, oy2 - bTopMm);
+            continue;
+          }
+
+          const obsCenterX = obs.xMm + obs.widthMm / 2;
+          if (obsCenterX <= widthMm / 2) {
+            extraLeftMm = Math.max(extraLeftMm, obs.xMm + obs.widthMm + padMm);
+          } else {
+            extraRightMm = Math.max(
+              extraRightMm,
+              Math.max(0, widthMm - obs.xMm + padMm)
+            );
+          }
+        }
+
+        if (extraLeftMm > 0 || extraRightMm > 0 || pushTopMm > 0) {
+          block.setAttribute('data-wrap-pad', 'true');
+          block.setAttribute('data-wrap-orig-pl', block.style.paddingLeft || '');
+          block.setAttribute('data-wrap-orig-pr', block.style.paddingRight || '');
+          block.setAttribute('data-wrap-orig-mt', block.style.marginTop || '');
+          if (extraLeftMm > 0) block.style.paddingLeft = `${extraLeftMm.toFixed(1)}mm`;
+          if (extraRightMm > 0) block.style.paddingRight = `${extraRightMm.toFixed(1)}mm`;
+          if (pushTopMm > 0) block.style.marginTop = `${pushTopMm.toFixed(1)}mm`;
+        }
+      }
+    }, [wrapObstacles, widthMm]);
+
+    // Sync incoming html prop without disturbing caret while typing
     useEffect(() => {
       const el = editorRef.current;
       if (!el) return;
-      if (html !== lastEmittedHtmlRef.current || el.innerHTML !== html) {
+      const currentClean = serializeCleanHtml(el);
+      if (html !== lastEmittedHtmlRef.current || currentClean !== html) {
         const isFocused = document.activeElement === el;
         if (!isFocused || html !== lastEmittedHtmlRef.current) {
           el.innerHTML = html || '<p><br></p>';
-          lastEmittedHtmlRef.current = el.innerHTML;
+          lastEmittedHtmlRef.current = html || '<p><br></p>';
+          applyWrapObstaclesToDom();
         }
       }
-    }, [html]);
+    }, [html, serializeCleanHtml, applyWrapObstaclesToDom]);
+
+    useEffect(() => {
+      applyWrapObstaclesToDom();
+    }, [applyWrapObstaclesToDom]);
+
+    const checkOverflowPagination = useCallback(() => {
+      if (!autoPaginateOverflow || !onOverflowContent || overflowGuardRef.current) return;
+      const el = editorRef.current;
+      if (!el) return;
+      if (el.scrollHeight <= el.clientHeight + 6) return;
+      if (el.children.length <= 1) return;
+
+      overflowGuardRef.current = true;
+      try {
+        const popped: string[] = [];
+        while (el.scrollHeight > el.clientHeight + 6 && el.children.length > 1) {
+          const last = el.lastElementChild as HTMLElement | null;
+          if (!last) break;
+          // Clone clean node without wrap padding before removing
+          const cleanLast = last.cloneNode(true) as HTMLElement;
+          cleanLast.removeAttribute('data-wrap-pad');
+          cleanLast.removeAttribute('data-wrap-orig-pl');
+          cleanLast.removeAttribute('data-wrap-orig-pr');
+          cleanLast.removeAttribute('data-wrap-orig-mt');
+          popped.unshift(cleanLast.outerHTML);
+          last.remove();
+        }
+        if (popped.length > 0) {
+          const remainingClean = serializeCleanHtml(el) || '<p><br></p>';
+          lastEmittedHtmlRef.current = remainingClean;
+          onChangeHtml(remainingClean);
+          onOverflowContent(popped.join('\n'));
+        }
+      } finally {
+        overflowGuardRef.current = false;
+      }
+    }, [autoPaginateOverflow, onOverflowContent, onChangeHtml, serializeCleanHtml]);
 
     const emitChange = useCallback(() => {
       const el = editorRef.current;
       if (!el) return;
-      const next = el.innerHTML;
+      const next = serializeCleanHtml(el);
       lastEmittedHtmlRef.current = next;
       onChangeHtml(next);
-    }, [onChangeHtml]);
+      if (autoPaginateOverflow) {
+        requestAnimationFrame(() => checkOverflowPagination());
+      }
+    }, [onChangeHtml, serializeCleanHtml, autoPaginateOverflow, checkOverflowPagination]);
 
     const saveSelection = useCallback(() => {
       const el = editorRef.current;
@@ -273,7 +541,11 @@ export const RichTextSurface = forwardRef<
       if (!el) return;
       el.focus();
       const sel = window.getSelection();
-      if (sel && savedRangeRef.current && el.contains(savedRangeRef.current.commonAncestorContainer)) {
+      if (
+        sel &&
+        savedRangeRef.current &&
+        el.contains(savedRangeRef.current.commonAncestorContainer)
+      ) {
         sel.removeAllRanges();
         sel.addRange(savedRangeRef.current);
       }
@@ -381,7 +653,6 @@ export const RichTextSurface = forwardRef<
           const span = document.createElement('span');
           Object.assign(span.style, styles);
           const fragment = range.extractContents();
-          // Strip conflicting inline styles inside fragment for overridden properties
           fragment.querySelectorAll('span, font').forEach((child) => {
             const c = child as HTMLElement;
             if (styles.fontSize) c.style.fontSize = '';
@@ -424,9 +695,78 @@ export const RichTextSurface = forwardRef<
       const el = editorRef.current;
       if (!el) return;
       if (!el.innerHTML.trim() || el.innerHTML === '<br>') {
-        el.innerHTML = '<p style="font-size:11pt;line-height:1.35;margin:0 0 6pt 0;"><br></p>';
+        el.innerHTML =
+          '<p style="font-size:11pt;line-height:1.35;margin:0 0 6pt 0;"><br></p>';
       }
     }, []);
+
+    const focusAtEdge = useCallback(
+      (edge: 'start' | 'end') => {
+        const el = editorRef.current;
+        if (!el) return;
+        ensureRootHasParagraph();
+        el.focus();
+        const sel = window.getSelection();
+        if (!sel) return;
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        range.collapse(edge === 'start');
+        sel.removeAllRanges();
+        sel.addRange(range);
+        saveSelection();
+        inspectSelectionFormat();
+      },
+      [ensureRootHasParagraph, inspectSelectionFormat, saveSelection]
+    );
+
+    const focusAtClientPoint = useCallback(
+      (clientX: number, clientY: number) => {
+        const el = editorRef.current;
+        if (!el) return;
+        ensureRootHasParagraph();
+        el.focus();
+
+        const sel = window.getSelection();
+        if (!sel) return;
+
+        // Try caretRangeFromPoint (Chromium/WebKit) or caretPositionFromPoint (Firefox)
+        let placed = false;
+        const docAny = document as unknown as {
+          caretRangeFromPoint?: (x: number, y: number) => Range | null;
+          caretPositionFromPoint?: (
+            x: number,
+            y: number
+          ) => { offsetNode: Node; offset: number } | null;
+        };
+
+        if (typeof docAny.caretRangeFromPoint === 'function') {
+          const r = docAny.caretRangeFromPoint(clientX, clientY);
+          if (r && el.contains(r.startContainer)) {
+            sel.removeAllRanges();
+            sel.addRange(r);
+            placed = true;
+          }
+        } else if (typeof docAny.caretPositionFromPoint === 'function') {
+          const pos = docAny.caretPositionFromPoint(clientX, clientY);
+          if (pos && el.contains(pos.offsetNode)) {
+            const r = document.createRange();
+            r.setStart(pos.offsetNode, pos.offset);
+            r.collapse(true);
+            sel.removeAllRanges();
+            sel.addRange(r);
+            placed = true;
+          }
+        }
+
+        if (!placed) {
+          focusAtEdge('end');
+        } else {
+          saveSelection();
+          inspectSelectionFormat();
+        }
+      },
+      [ensureRootHasParagraph, focusAtEdge, inspectSelectionFormat, saveSelection]
+    );
 
     const captureCurrentFormat = useCallback((): CapturedInlineFormat | null => {
       const el = editorRef.current;
@@ -475,6 +815,27 @@ export const RichTextSurface = forwardRef<
       [applyInlineCssToSelection]
     );
 
+    const splitAtCaretForPageBreak = useCallback((): string => {
+      const el = editorRef.current;
+      if (!el) return '<p><br></p>';
+      restoreSelection();
+      const sel = window.getSelection();
+      if (!sel || sel.rangeCount === 0 || !el.contains(sel.anchorNode)) {
+        return '<p><br></p>';
+      }
+      const range = sel.getRangeAt(0);
+      const tailRange = document.createRange();
+      tailRange.setStart(range.endContainer, range.endOffset);
+      tailRange.setEndAfter(el.lastChild || el);
+      const extracted = tailRange.extractContents();
+      const tmp = document.createElement('div');
+      tmp.appendChild(extracted);
+      const trailingHtml = tmp.innerHTML.trim() || '<p><br></p>';
+      ensureRootHasParagraph();
+      emitChange();
+      return trailingHtml;
+    }, [emitChange, ensureRootHasParagraph, restoreSelection]);
+
     useImperativeHandle(
       ref,
       () => ({
@@ -482,6 +843,8 @@ export const RichTextSurface = forwardRef<
           editorRef.current?.focus();
           ensureRootHasParagraph();
         },
+        focusAtClientPoint,
+        focusAtEdge,
         toggleBold: () => runExec('bold'),
         toggleItalic: () => runExec('italic'),
         toggleUnderline: () => runExec('underline'),
@@ -502,7 +865,6 @@ export const RichTextSurface = forwardRef<
             letterSpacing: pt > 0 ? `${pt}pt` : 'normal',
           }),
         toggleTextShadow: () => {
-          const cur = captureCurrentFormat();
           const el = editorRef.current;
           const sel = window.getSelection();
           let activeShadow = false;
@@ -516,7 +878,6 @@ export const RichTextSurface = forwardRef<
               activeShadow = Boolean(s && s !== 'none');
             }
           }
-          void cur;
           applyInlineCssToSelection({
             textShadow: activeShadow
               ? 'none'
@@ -679,7 +1040,6 @@ export const RichTextSurface = forwardRef<
         toggleNumberedList: () => runExec('insertOrderedList'),
         insertMultilevelItem: () => {
           restoreSelection();
-          const el = editorRef.current;
           const sel = window.getSelection();
           const insideList =
             sel?.anchorNode &&
@@ -791,6 +1151,102 @@ export const RichTextSurface = forwardRef<
           emitChange();
           inspectSelectionFormat();
         },
+        insertTable: (rows: number, cols: number) => {
+          restoreSelection();
+          const rCount = Math.max(1, Math.min(20, rows));
+          const cCount = Math.max(1, Math.min(12, cols));
+          let htmlTable =
+            '<table style="border-collapse:collapse;width:100%;margin:4pt 0;"><tbody>';
+          for (let r = 0; r < rCount; r++) {
+            htmlTable += '<tr>';
+            for (let c = 0; c < cCount; c++) {
+              htmlTable +=
+                '<td style="border:1px solid #cbd5e1;padding:4px 6px;min-width:14mm;">&nbsp;</td>';
+            }
+            htmlTable += '</tr>';
+          }
+          htmlTable += '</tbody></table><p><br></p>';
+          document.execCommand('insertHTML', false, htmlTable);
+          saveSelection();
+          emitChange();
+          inspectSelectionFormat();
+        },
+        insertInlineImage: (url, imgWMm, imgHMm, assetId, name) => {
+          restoreSelection();
+          const safeAlt = escapeHtmlText(name || 'Imagen');
+          const safeUrl = url.replace(/"/g, '&quot;');
+          const attrId = assetId ? ` data-asset-id="${escapeHtmlText(assetId)}"` : '';
+          document.execCommand(
+            'insertHTML',
+            false,
+            `<img src="${safeUrl}"${attrId} alt="${safeAlt}" style="width:${imgWMm.toFixed(1)}mm;height:${imgHMm.toFixed(1)}mm;max-width:100%;display:inline-block;vertical-align:middle;margin:1.5mm 2mm;" />`
+          );
+          saveSelection();
+          emitChange();
+          inspectSelectionFormat();
+        },
+        insertHyperlink: (url: string, label?: string) => {
+          restoreSelection();
+          const sel = window.getSelection();
+          const selectedText = sel && !sel.isCollapsed ? sel.toString() : '';
+          const linkText = escapeHtmlText(label || selectedText || url);
+          const safeHref = url.replace(/"/g, '&quot;');
+          document.execCommand(
+            'insertHTML',
+            false,
+            `<a href="${safeHref}" target="_blank" rel="noreferrer" style="color:#6D28D9;text-decoration:underline;">${linkText}</a>`
+          );
+          saveSelection();
+          emitChange();
+          inspectSelectionFormat();
+        },
+        selectAll: () => {
+          const el = editorRef.current;
+          if (!el) return;
+          el.focus();
+          const sel = window.getSelection();
+          if (!sel) return;
+          const r = document.createRange();
+          r.selectNodeContents(el);
+          sel.removeAllRanges();
+          sel.addRange(r);
+          saveSelection();
+          inspectSelectionFormat();
+        },
+        getSelectedTextAndHtml: () => {
+          const sel = window.getSelection();
+          if (!sel || sel.rangeCount === 0 || sel.isCollapsed) {
+            return { text: '', html: '' };
+          }
+          const range = sel.getRangeAt(0);
+          const frag = range.cloneContents();
+          const tmp = document.createElement('div');
+          tmp.appendChild(frag);
+          return {
+            text: sel.toString(),
+            html: tmp.innerHTML,
+          };
+        },
+        deleteSelection: () => {
+          restoreSelection();
+          document.execCommand('delete');
+          saveSelection();
+          emitChange();
+          inspectSelectionFormat();
+        },
+        insertCleanHtmlOrText: (rawHtml: string, plainText?: string) => {
+          restoreSelection();
+          const cleaned = rawHtml ? sanitizePastedHtml(rawHtml) : '';
+          if (cleaned) {
+            document.execCommand('insertHTML', false, cleaned);
+          } else if (plainText) {
+            document.execCommand('insertText', false, plainText);
+          }
+          saveSelection();
+          emitChange();
+          inspectSelectionFormat();
+        },
+        splitAtCaretForPageBreak,
       }),
       [
         applyCapturedFormat,
@@ -798,10 +1254,13 @@ export const RichTextSurface = forwardRef<
         captureCurrentFormat,
         emitChange,
         ensureRootHasParagraph,
+        focusAtClientPoint,
+        focusAtEdge,
         inspectSelectionFormat,
         restoreSelection,
         runExec,
         saveSelection,
+        splitAtCaretForPageBreak,
       ]
     );
 
@@ -863,8 +1322,54 @@ export const RichTextSurface = forwardRef<
             onBlurSurface?.();
           }}
           onInput={() => {
+            applyWrapObstaclesToDom();
             emitChange();
             inspectSelectionFormat();
+          }}
+          onPaste={(e) => {
+            if (!e.clipboardData) return;
+            const items = Array.from(e.clipboardData.items || []);
+            const imgItem = items.find((it) => it.type.startsWith('image/'));
+            if (imgItem && onPasteImageBlob) {
+              const file = imgItem.getAsFile();
+              if (file) {
+                e.preventDefault();
+                onPasteImageBlob(file);
+                return;
+              }
+            }
+            const rawHtml = e.clipboardData.getData('text/html');
+            const rawText = e.clipboardData.getData('text/plain');
+            if (rawHtml) {
+              e.preventDefault();
+              const clean = sanitizePastedHtml(rawHtml);
+              if (clean) {
+                document.execCommand('insertHTML', false, clean);
+              } else if (rawText) {
+                document.execCommand('insertText', false, rawText);
+              }
+              emitChange();
+              inspectSelectionFormat();
+            } else if (rawText) {
+              e.preventDefault();
+              document.execCommand('insertText', false, rawText);
+              emitChange();
+              inspectSelectionFormat();
+            }
+          }}
+          onContextMenu={(e) => {
+            if (onContextMenuRequested) {
+              e.preventDefault();
+              e.stopPropagation();
+              saveSelection();
+              const sel = window.getSelection();
+              const hasSel = Boolean(
+                sel &&
+                  !sel.isCollapsed &&
+                  sel.toString().trim().length > 0
+              );
+              onContextMenuRequested(e, hasSel);
+            }
           }}
           onMouseUp={() => {
             if (formatPainterArmed) {
@@ -879,6 +1384,30 @@ export const RichTextSurface = forwardRef<
           }}
           onKeyUp={() => inspectSelectionFormat()}
           onKeyDown={(e) => {
+            const mod = e.ctrlKey || e.metaKey;
+            if (mod && e.key === 'Enter' && onRequestPageBreak) {
+              e.preventDefault();
+              const trailing = splitAtCaretForPageBreak();
+              onRequestPageBreak(trailing);
+              return;
+            }
+
+            if (e.key === 'Backspace' && onRequestMergePreviousPage) {
+              const sel = window.getSelection();
+              const root = editorRef.current;
+              if (sel && sel.isCollapsed && root && sel.rangeCount > 0) {
+                const r = sel.getRangeAt(0);
+                const pre = document.createRange();
+                pre.setStart(root, 0);
+                pre.setEnd(r.startContainer, r.startOffset);
+                if (pre.toString().length === 0) {
+                  e.preventDefault();
+                  onRequestMergePreviousPage();
+                  return;
+                }
+              }
+            }
+
             if (e.key === 'Tab') {
               e.preventDefault();
               const sel = window.getSelection();
@@ -900,7 +1429,7 @@ export const RichTextSurface = forwardRef<
               emitChange();
               return;
             }
-            const mod = e.ctrlKey || e.metaKey;
+
             if (mod && e.key.toLowerCase() === 'b') {
               e.preventDefault();
               runExec('bold');
@@ -920,9 +1449,9 @@ export const RichTextSurface = forwardRef<
             whiteSpace: 'pre-wrap',
             cursor: interactive
               ? formatPainterArmed
-                ? 'crosshair'
-                : 'text'
-              : 'default',
+                ? CURSOR_URI.brush
+                : CURSOR_URI.text
+              : CURSOR_URI.default,
             userSelect: interactive ? 'text' : 'none',
           }}
           className="layco-richtext-content text-slate-900"

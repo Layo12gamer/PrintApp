@@ -139,6 +139,7 @@ export function createDefaultPage(
     spacingMm?: number;
     customWidthMm?: number;
     customHeightMm?: number;
+    enableDocumentWriting?: boolean;
   }
 ): PageDocument {
   const preset = options?.preset ?? 'A4';
@@ -149,6 +150,7 @@ export function createDefaultPage(
     options?.customWidthMm,
     options?.customHeightMm
   );
+  const docWriting = options?.enableDocumentWriting ?? true;
   return {
     id: crypto.randomUUID(),
     title: `Página ${index}`,
@@ -160,5 +162,8 @@ export function createDefaultPage(
     marginsMm: createUniformMargins(options?.marginMm ?? 10),
     spacingMm: options?.spacingMm ?? 5,
     elements: [],
+    documentContent: docWriting
+      ? { enabled: true, html: '<p><br></p>' }
+      : undefined,
   };
 }

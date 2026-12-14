@@ -4,7 +4,9 @@ import {
   ArrowRight,
   Copy,
   Download,
+  FileInput,
   FilePlus2,
+  FileText,
   FolderKanban,
   FolderOpen,
   HelpCircle,
@@ -57,6 +59,7 @@ interface ProjectsDashboardProps {
   onDeleteProject: (projectId: string) => void;
   onExportBackup: (projectId: string) => void;
   onImportBackupFile: (file: File) => void;
+  onImportDocumentFiles: (files: File[]) => void;
   onResumeJob: (job: PrintJob) => void;
   onOpenQueue: () => void;
   onOpenSettings: () => void;
@@ -76,6 +79,7 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
   onDeleteProject,
   onExportBackup,
   onImportBackupFile,
+  onImportDocumentFiles,
   onResumeJob,
   onOpenQueue,
   onOpenSettings,
@@ -89,6 +93,8 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   const importInputRef = useRef<HTMLInputElement | null>(null);
+  const pdfImportInputRef = useRef<HTMLInputElement | null>(null);
+  const docxImportInputRef = useRef<HTMLInputElement | null>(null);
 
   const filteredProjects = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -268,20 +274,35 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
                   <p className="text-sm text-slate-600 dark:text-slate-300">
                     Diseña documentos, organiza tus imágenes con precisión milimétrica y prepárate para imprimir en segundos.
                   </p>
-                  <div className="flex items-center gap-3 flex-wrap pt-1">
+                  <div className="flex items-center gap-2.5 flex-wrap pt-1">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onCreateProject({
+                          name: `Documento ${projects.length + 1}`,
+                          preset: 'A4',
+                          orientation: 'vertical',
+                          templateId: 'blank',
+                        })
+                      }
+                      className="inline-flex items-center gap-2 h-10 px-5 rounded-xl layco-accent-btn text-xs font-semibold cursor-pointer"
+                    >
+                      <FilePlus2 className="w-4 h-4" />
+                      <span>Documento en blanco</span>
+                    </button>
                     <button
                       type="button"
                       onClick={() => setTemplateModalSection('templates')}
-                      className="inline-flex items-center gap-2 h-10 px-5 rounded-xl layco-accent-btn text-xs font-semibold cursor-pointer"
+                      className="inline-flex items-center gap-2 h-10 px-4 rounded-xl border border-[#DDD6FE] dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold text-[#5B21B6] dark:text-violet-200 hover:bg-[#F5F3FF] dark:hover:bg-slate-700 cursor-pointer"
                     >
-                      <span>Nuevo Proyecto</span>
-                      <ArrowRight className="w-4 h-4" />
+                      <LayoutGrid className="w-4 h-4" />
+                      <span>Plantillas</span>
                     </button>
                     {projects[0] && (
                       <button
                         type="button"
                         onClick={() => onOpenProject(projects[0].id)}
-                        className="inline-flex items-center gap-2 h-10 px-4 rounded-xl border border-[#DDD6FE] dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold text-[#5B21B6] dark:text-violet-200 hover:bg-[#F5F3FF] dark:hover:bg-slate-700 cursor-pointer"
+                        className="inline-flex items-center gap-2 h-10 px-4 rounded-xl border border-[#DDD6FE] dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-[#F5F3FF] dark:hover:bg-slate-700 cursor-pointer"
                       >
                         <FolderOpen className="w-4 h-4" />
                         <span>Continuar último</span>
@@ -293,11 +314,35 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
                 <HeroPrinterIllustration className="w-56 sm:w-64 h-auto shrink-0" />
               </div>
 
+              {/* Hidden PDF & DOCX direct file inputs for dashboard */}
+              <input
+                ref={pdfImportInputRef}
+                type="file"
+                accept=".pdf,application/pdf"
+                className="hidden"
+                onChange={(e) => {
+                  const files = Array.from(e.target.files ?? []);
+                  if (files.length > 0) onImportDocumentFiles(files);
+                  e.target.value = '';
+                }}
+              />
+              <input
+                ref={docxImportInputRef}
+                type="file"
+                accept=".docx,.doc,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                className="hidden"
+                onChange={(e) => {
+                  const files = Array.from(e.target.files ?? []);
+                  if (files.length > 0) onImportDocumentFiles(files);
+                  e.target.value = '';
+                }}
+              />
+
               {/* Accesos rápidos */}
               <div className="space-y-3">
                 <div className="flex items-center justify-between">
                   <h3 className="text-sm font-bold text-[#1E1B4B] dark:text-white">
-                    Accesos rápidos
+                    Crear o abrir
                   </h3>
                   <button
                     type="button"
@@ -309,31 +354,43 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
                   </button>
                 </div>
 
-                <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+                <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3.5">
                   {[
                     {
-                      title: 'Nuevo Proyecto',
-                      sub: 'Crear desde cero o plantilla',
+                      title: 'Documento en blanco',
+                      sub: 'Hoja lista para escribir',
                       icon: FilePlus2,
+                      onClick: () =>
+                        onCreateProject({
+                          name: `Documento ${projects.length + 1}`,
+                          preset: 'A4',
+                          orientation: 'vertical',
+                          templateId: 'blank',
+                        }),
+                    },
+                    {
+                      title: 'Importar PDF',
+                      sub: 'Todas las páginas editables',
+                      icon: FileText,
+                      onClick: () => pdfImportInputRef.current?.click(),
+                    },
+                    {
+                      title: 'Importar DOCX',
+                      sub: 'Word con texto y tablas',
+                      icon: FileInput,
+                      onClick: () => docxImportInputRef.current?.click(),
+                    },
+                    {
+                      title: 'Crear desde plantilla',
+                      sub: 'Cuadrículas, agendas y más',
+                      icon: LayoutGrid,
                       onClick: () => setTemplateModalSection('templates'),
                     },
                     {
-                      title: 'Abrir Proyecto',
+                      title: 'Abrir proyecto existente',
                       sub: `${projects.length} proyectos locales`,
                       icon: FolderOpen,
                       onClick: () => setTemplateModalSection('projects'),
-                    },
-                    {
-                      title: 'Plantillas Listas',
-                      sub: 'Cuadrículas, agendas y más',
-                      icon: LayoutGrid,
-                      onClick: () => setSection('plantillas'),
-                    },
-                    {
-                      title: 'Cola de Impresión',
-                      sub: `${pendingJobs.length} pendientes`,
-                      icon: Printer,
-                      onClick: onOpenQueue,
                     },
                   ].map((card) => {
                     const Icon = card.icon;
@@ -616,6 +673,8 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
           projects={projects}
           onCreate={onCreateProject}
           onOpenProject={onOpenProject}
+          onImportDocumentFiles={onImportDocumentFiles}
+          onImportBackupFile={onImportBackupFile}
           onClose={() => setTemplateModalSection(null)}
         />
       )}

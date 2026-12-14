@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Lock, Trash2, Unlock, X } from 'lucide-react';
+import { CURSOR_URI } from '../lib/cursors';
 import { SCENE_PX_PER_MM } from '../lib/paperFormats';
 import {
   isDrawingElement,
@@ -656,7 +657,8 @@ export const VectorPenOverlay: React.FC<VectorPenOverlayProps> = ({
             commitDraft(draftNodes, false);
           }
         }}
-        className="block w-full h-full cursor-crosshair"
+        className="block w-full h-full"
+        style={{ cursor: mode === 'create' ? CURSOR_URI.pen : CURSOR_URI.default }}
       >
         {/* Active Path Preview */}
         {activePathD && (

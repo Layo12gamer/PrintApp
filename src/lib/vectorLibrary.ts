@@ -2,6 +2,7 @@ import type {
   CornerRadiiMm,
   FillStyle,
   PageShapeElement,
+  ShapeCategory,
   ShapeKind,
   VectorPathNode,
 } from '../types/print';
@@ -711,24 +712,245 @@ export const DECORATIVE_SYMBOLS_AND_EMOJIS: Array<{
   { key: '📌', label: 'Chincheta', iconKind: 'emoji' },
 ];
 
-export const SHAPE_CATALOG: Array<{
-  shapeType: ShapeKind;
+export const SHAPE_CATEGORIES: Array<{
+  id: ShapeCategory;
   label: string;
 }> = [
-  { shapeType: 'rect', label: 'Rectángulo' },
-  { shapeType: 'rounded-rect', label: 'Rect. redondeado' },
-  { shapeType: 'square', label: 'Cuadrado' },
-  { shapeType: 'circle', label: 'Círculo' },
-  { shapeType: 'ellipse', label: 'Elipse' },
-  { shapeType: 'triangle', label: 'Triángulo' },
-  { shapeType: 'diamond', label: 'Rombo' },
-  { shapeType: 'star', label: 'Estrella' },
-  { shapeType: 'arrow', label: 'Flecha' },
-  { shapeType: 'polygon', label: 'Hexágono' },
-  { shapeType: 'speech-bubble', label: 'Globo de diálogo' },
-  { shapeType: 'line', label: 'Línea sólida' },
-  { shapeType: 'dashed-line', label: 'Línea discontinua' },
+  { id: 'basicas', label: 'Formas básicas' },
+  { id: 'lineas', label: 'Líneas' },
+  { id: 'diagramas', label: 'Diagramas' },
+  { id: 'decorativas', label: 'Decorativas' },
 ];
+
+export interface ShapeCatalogItem {
+  shapeType: ShapeKind;
+  label: string;
+  category: ShapeCategory;
+  isLineLike?: boolean;
+  defaultAspect?: number; // width / height ratio
+  previewSvgPaths: string[];
+  previewDashed?: boolean;
+}
+
+export const SHAPE_CATALOG: ShapeCatalogItem[] = [
+  // Formas básicas
+  {
+    shapeType: 'rect',
+    label: 'Rectángulo',
+    category: 'basicas',
+    defaultAspect: 1.5,
+    previewSvgPaths: ['M5 7H27V25H5Z'],
+  },
+  {
+    shapeType: 'rounded-rect',
+    label: 'Rect. redondeado',
+    category: 'basicas',
+    defaultAspect: 1.5,
+    previewSvgPaths: ['M8 7H24Q27 7 27 10V22Q27 25 24 25H8Q5 25 5 22V10Q5 7 8 7Z'],
+  },
+  {
+    shapeType: 'square',
+    label: 'Cuadrado',
+    category: 'basicas',
+    defaultAspect: 1,
+    previewSvgPaths: ['M7 7H25V25H7Z'],
+  },
+  {
+    shapeType: 'circle',
+    label: 'Círculo',
+    category: 'basicas',
+    defaultAspect: 1,
+    previewSvgPaths: ['M16 5A11 11 0 1 0 16 27A11 11 0 1 0 16 5Z'],
+  },
+  {
+    shapeType: 'ellipse',
+    label: 'Elipse',
+    category: 'basicas',
+    defaultAspect: 1.5,
+    previewSvgPaths: ['M16 8A12 8 0 1 0 16 24A12 8 0 1 0 16 8Z'],
+  },
+  {
+    shapeType: 'triangle',
+    label: 'Triángulo',
+    category: 'basicas',
+    defaultAspect: 1.15,
+    previewSvgPaths: ['M16 5L27 26H5Z'],
+  },
+  {
+    shapeType: 'diamond',
+    label: 'Rombo',
+    category: 'basicas',
+    defaultAspect: 1,
+    previewSvgPaths: ['M16 4L27 16L16 28L5 16Z'],
+  },
+  {
+    shapeType: 'pentagon',
+    label: 'Pentágono',
+    category: 'basicas',
+    defaultAspect: 1,
+    previewSvgPaths: ['M16 4L27 12L23 26H9L5 12Z'],
+  },
+  {
+    shapeType: 'polygon',
+    label: 'Hexágono',
+    category: 'basicas',
+    defaultAspect: 1.1,
+    previewSvgPaths: ['M16 4L26 10V22L16 28L6 22V10Z'],
+  },
+  {
+    shapeType: 'octagon',
+    label: 'Octágono',
+    category: 'basicas',
+    defaultAspect: 1,
+    previewSvgPaths: ['M11 5H21L27 11V21L21 27H11L5 21V11Z'],
+  },
+
+  // Líneas
+  {
+    shapeType: 'line',
+    label: 'Línea sólida',
+    category: 'lineas',
+    isLineLike: true,
+    defaultAspect: 4,
+    previewSvgPaths: ['M4 16H28'],
+  },
+  {
+    shapeType: 'dashed-line',
+    label: 'Discontinua',
+    category: 'lineas',
+    isLineLike: true,
+    defaultAspect: 4,
+    previewDashed: true,
+    previewSvgPaths: ['M4 16H28'],
+  },
+  {
+    shapeType: 'arrow-line',
+    label: 'Línea con flecha',
+    category: 'lineas',
+    isLineLike: true,
+    defaultAspect: 3.2,
+    previewSvgPaths: ['M4 16H26', 'M20 11L27 16L20 21'],
+  },
+  {
+    shapeType: 'double-line',
+    label: 'Doble línea',
+    category: 'lineas',
+    isLineLike: true,
+    defaultAspect: 3.5,
+    previewSvgPaths: ['M4 12H28', 'M4 20H28'],
+  },
+  {
+    shapeType: 'connector',
+    label: 'Conector',
+    category: 'lineas',
+    isLineLike: true,
+    defaultAspect: 1.5,
+    previewSvgPaths: ['M5 24H15V8H26', 'M22 5L27 8L22 11'],
+  },
+
+  // Diagramas
+  {
+    shapeType: 'arrow',
+    label: 'Flecha bloque',
+    category: 'diagramas',
+    defaultAspect: 1.8,
+    previewSvgPaths: ['M4 12H18V7L28 16L18 25V20H4Z'],
+  },
+  {
+    shapeType: 'flow-process',
+    label: 'Proceso',
+    category: 'diagramas',
+    defaultAspect: 1.6,
+    previewSvgPaths: ['M5 8H27V24H5Z', 'M9 14H23', 'M9 18H19'],
+  },
+  {
+    shapeType: 'flow-decision',
+    label: 'Decisión',
+    category: 'diagramas',
+    defaultAspect: 1.2,
+    previewSvgPaths: ['M16 5L28 16L16 27L4 16Z'],
+  },
+  {
+    shapeType: 'flow-document',
+    label: 'Documento',
+    category: 'diagramas',
+    defaultAspect: 1.4,
+    previewSvgPaths: ['M5 6H27V22Q21 19 16 23Q11 27 5 23Z'],
+  },
+  {
+    shapeType: 'brace-left',
+    label: 'Llave',
+    category: 'diagramas',
+    isLineLike: true,
+    defaultAspect: 0.45,
+    previewSvgPaths: ['M21 5Q15 5 15 10V13Q15 16 10 16Q15 16 15 19V22Q15 27 21 27'],
+  },
+  {
+    shapeType: 'bracket-left',
+    label: 'Corchete',
+    category: 'diagramas',
+    isLineLike: true,
+    defaultAspect: 0.45,
+    previewSvgPaths: ['M21 5H12V27H21'],
+  },
+  {
+    shapeType: 'group-box',
+    label: 'Contenedor',
+    category: 'diagramas',
+    defaultAspect: 1.35,
+    previewDashed: true,
+    previewSvgPaths: ['M6 7H26V25H6Z'],
+  },
+
+  // Decorativas
+  {
+    shapeType: 'star',
+    label: 'Estrella',
+    category: 'decorativas',
+    defaultAspect: 1,
+    previewSvgPaths: ['M16 4L19.5 11.4L27.6 12.5L21.7 18.2L23.2 26.2L16 22.3L8.8 26.2L10.3 18.2L4.4 12.5L12.5 11.4Z'],
+  },
+  {
+    shapeType: 'speech-bubble',
+    label: 'Globo diálogo',
+    category: 'decorativas',
+    defaultAspect: 1.35,
+    previewSvgPaths: ['M7 6H25Q27 6 27 8V19Q27 21 25 21H14L8 27V21H7Q5 21 5 19V8Q5 6 7 6Z'],
+  },
+  {
+    shapeType: 'thought-bubble',
+    label: 'Nube diálogo',
+    category: 'decorativas',
+    defaultAspect: 1.35,
+    previewSvgPaths: ['M10 19H23A4 4 0 0 0 24 11.5A5 5 0 0 0 14.5 9A4.5 4.5 0 0 0 7 13A3.5 3.5 0 0 0 10 19Z', 'M9 22A1.5 1.5 0 1 0 9 25A1.5 1.5 0 1 0 9 22Z'],
+  },
+  {
+    shapeType: 'banner',
+    label: 'Cinta / Banner',
+    category: 'decorativas',
+    defaultAspect: 2.1,
+    previewSvgPaths: ['M4 9H28L25 16L28 23H4L7 16Z'],
+  },
+  {
+    shapeType: 'tag-label',
+    label: 'Etiqueta',
+    category: 'decorativas',
+    defaultAspect: 1.75,
+    previewSvgPaths: ['M5 8H22L28 16L22 24H5Z'],
+  },
+];
+
+export function isLineLikeShape(shapeType: ShapeKind): boolean {
+  return (
+    shapeType === 'line' ||
+    shapeType === 'dashed-line' ||
+    shapeType === 'arrow-line' ||
+    shapeType === 'double-line' ||
+    shapeType === 'connector' ||
+    shapeType === 'brace-left' ||
+    shapeType === 'bracket-left'
+  );
+}
 
 export function buildPolygonPoints(
   sides: number,
@@ -978,12 +1200,39 @@ export function drawShapePathOnCtx(
       ctx.closePath();
       break;
     }
-    case 'diamond': {
+    case 'diamond':
+    case 'flow-decision': {
       ctx.beginPath();
       ctx.moveTo(centerXPx, y);
       ctx.lineTo(x + wPx, centerYPx);
       ctx.lineTo(centerXPx, y + hPx);
       ctx.lineTo(x, centerYPx);
+      ctx.closePath();
+      break;
+    }
+    case 'pentagon': {
+      const pts = buildPolygonPoints(5, wPx / 2, hPx / 2);
+      ctx.beginPath();
+      pts.forEach((p, idx) =>
+        idx === 0
+          ? ctx.moveTo(centerXPx + p.x, centerYPx + p.y)
+          : ctx.lineTo(centerXPx + p.x, centerYPx + p.y)
+      );
+      ctx.closePath();
+      break;
+    }
+    case 'octagon': {
+      const cutX = wPx * 0.28;
+      const cutY = hPx * 0.28;
+      ctx.beginPath();
+      ctx.moveTo(x + cutX, y);
+      ctx.lineTo(x + wPx - cutX, y);
+      ctx.lineTo(x + wPx, y + cutY);
+      ctx.lineTo(x + wPx, y + hPx - cutY);
+      ctx.lineTo(x + wPx - cutX, y + hPx);
+      ctx.lineTo(x + cutX, y + hPx);
+      ctx.lineTo(x, y + hPx - cutY);
+      ctx.lineTo(x, y + cutY);
       ctx.closePath();
       break;
     }
@@ -1020,10 +1269,111 @@ export function drawShapePathOnCtx(
       ctx.closePath();
       break;
     }
+    case 'flow-process':
+    case 'group-box': {
+      const radiiMm = normalizeCornerRadiiMm(el, el.widthMm, el.heightMm);
+      drawRoundedRectIndividual(ctx, x, y, wPx, hPx, {
+        tl: radiiMm.tl * pxPerMm,
+        tr: radiiMm.tr * pxPerMm,
+        br: radiiMm.br * pxPerMm,
+        bl: radiiMm.bl * pxPerMm,
+      });
+      break;
+    }
+    case 'flow-document': {
+      const waveAmp = Math.min(hPx * 0.14, 14);
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + wPx, y);
+      ctx.lineTo(x + wPx, y + hPx - waveAmp);
+      ctx.quadraticCurveTo(x + wPx * 0.75, y + hPx - waveAmp * 2.2, centerXPx, y + hPx - waveAmp);
+      ctx.quadraticCurveTo(x + wPx * 0.25, y + hPx + waveAmp * 0.4, x, y + hPx - waveAmp);
+      ctx.closePath();
+      break;
+    }
+    case 'banner': {
+      const notch = Math.min(wPx * 0.14, hPx * 0.45);
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + wPx, y);
+      ctx.lineTo(x + wPx - notch, centerYPx);
+      ctx.lineTo(x + wPx, y + hPx);
+      ctx.lineTo(x, y + hPx);
+      ctx.lineTo(x + notch, centerYPx);
+      ctx.closePath();
+      break;
+    }
+    case 'tag-label': {
+      const tipW = Math.min(wPx * 0.24, hPx * 0.6);
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + wPx - tipW, y);
+      ctx.lineTo(x + wPx, centerYPx);
+      ctx.lineTo(x + wPx - tipW, y + hPx);
+      ctx.lineTo(x, y + hPx);
+      ctx.closePath();
+      break;
+    }
     case 'speech-bubble': {
       const radiiMm = normalizeCornerRadiiMm(el, el.widthMm, el.heightMm);
       const avgR = ((radiiMm.tl + radiiMm.tr + radiiMm.br + radiiMm.bl) / 4 || 4) * pxPerMm;
       drawSpeechBubblePath(ctx, x, y, wPx, hPx, avgR);
+      break;
+    }
+    case 'thought-bubble': {
+      const bodyH = hPx * 0.8;
+      const bodyR = Math.min(wPx * 0.22, bodyH * 0.42);
+      drawRoundedRectIndividual(ctx, x + wPx * 0.06, y + bodyH * 0.08, wPx * 0.88, bodyH * 0.86, bodyR);
+      break;
+    }
+    case 'arrow-line': {
+      const head = Math.min(Math.max(8, hPx * 0.45), wPx * 0.35);
+      ctx.beginPath();
+      ctx.moveTo(x, centerYPx);
+      ctx.lineTo(x + wPx, centerYPx);
+      ctx.moveTo(x + wPx - head, centerYPx - head * 0.72);
+      ctx.lineTo(x + wPx, centerYPx);
+      ctx.lineTo(x + wPx - head, centerYPx + head * 0.72);
+      break;
+    }
+    case 'double-line': {
+      const offset = Math.max(2, hPx * 0.28);
+      ctx.beginPath();
+      ctx.moveTo(x, centerYPx - offset);
+      ctx.lineTo(x + wPx, centerYPx - offset);
+      ctx.moveTo(x, centerYPx + offset);
+      ctx.lineTo(x + wPx, centerYPx + offset);
+      break;
+    }
+    case 'connector': {
+      const head = Math.min(8, wPx * 0.25, hPx * 0.35);
+      ctx.beginPath();
+      ctx.moveTo(x, y + hPx);
+      ctx.lineTo(centerXPx, y + hPx);
+      ctx.lineTo(centerXPx, y);
+      ctx.lineTo(x + wPx, y);
+      ctx.moveTo(x + wPx - head, y - head * 0.6);
+      ctx.lineTo(x + wPx, y);
+      ctx.lineTo(x + wPx - head, y + head * 0.6);
+      break;
+    }
+    case 'brace-left': {
+      ctx.beginPath();
+      ctx.moveTo(x + wPx, y);
+      ctx.quadraticCurveTo(centerXPx, y, centerXPx, y + hPx * 0.24);
+      ctx.lineTo(centerXPx, centerYPx - hPx * 0.08);
+      ctx.quadraticCurveTo(centerXPx, centerYPx, x, centerYPx);
+      ctx.quadraticCurveTo(centerXPx, centerYPx, centerXPx, centerYPx + hPx * 0.08);
+      ctx.lineTo(centerXPx, y + hPx - hPx * 0.24);
+      ctx.quadraticCurveTo(centerXPx, y + hPx, x + wPx, y + hPx);
+      break;
+    }
+    case 'bracket-left': {
+      ctx.beginPath();
+      ctx.moveTo(x + wPx, y);
+      ctx.lineTo(x + wPx * 0.25, y);
+      ctx.lineTo(x + wPx * 0.25, y + hPx);
+      ctx.lineTo(x + wPx, y + hPx);
       break;
     }
     case 'custom-path': {

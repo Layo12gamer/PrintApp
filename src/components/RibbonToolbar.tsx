@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useState } from 'react';
 import {
   AlignCenter,
   AlignCenterHorizontal,
@@ -12,81 +12,62 @@ import {
   AlignStartVertical,
   ArrowDownToLine,
   ArrowUpToLine,
-  Bold,
   BookOpenCheck,
-  Brush,
+  Check,
+  ChevronDown,
+  Circle,
   ClipboardPaste,
-  Copy,
+  Columns2,
   CopyPlus,
-  Crop,
   Download,
-  Eraser,
   FilePlus2,
   FileText,
-  FlipHorizontal2,
+  FolderOpen,
   Grid2x2,
   Group,
-  Hand,
-  Highlighter,
+  History,
   ImagePlus,
-  IndentDecrease,
-  IndentIncrease,
-  Italic,
+  LayoutGrid,
   Link2,
   List,
   ListOrdered,
   ListTree,
-  Lock,
   Magnet,
   Maximize,
   Maximize2,
-  MousePointer2,
-  PaintBucket,
+  Minus,
   Paintbrush,
   Palette,
   PanelLeft,
   PanelRight,
-  PenTool,
-  Pencil,
-  Pipette,
-  Plus,
   Printer,
-  Redo2,
-  RemoveFormatting,
-  RotateCcw,
-  RotateCw,
+  Puzzle,
+  RectangleHorizontal,
   Ruler,
   Save,
-  Scissors,
   Search,
   Shapes,
-  SlidersHorizontal,
-  Smile,
   Sparkles,
   SpellCheck,
+  SplitSquareVertical,
   Square,
-  Strikethrough,
-  Subscript,
-  Superscript,
-  Trash2,
+  Star,
+  Table2,
   Type,
-  Underline,
-  Undo2,
   Ungroup,
   ZoomIn,
   ZoomOut,
-  FlipVertical2,
 } from 'lucide-react';
 import {
-  AVAILABLE_FONTS,
   BUILT_IN_TEXT_STYLES,
-  FONT_SIZES_PT,
   type TextCountSummary,
 } from '../lib/textStyles';
 import type {
   DrawingTool,
   LeftPanelTab,
+  MarginsMm,
   PageDocument,
+  PaperOrientation,
   PaperPresetId,
   RibbonCategory,
   ShapeKind,
@@ -106,28 +87,23 @@ interface RibbonToolbarProps {
   hasSelection: boolean;
   selectedCount: number;
   hasGroupedSelection: boolean;
-  hasImageSelection: boolean;
-  canPaste: boolean;
-  canUndo: boolean;
-  canRedo: boolean;
-  zoom: number;
-  drawingTool: DrawingTool;
-  drawingColor: string;
-  drawingWidthMm: number;
-  showRulers: boolean;
-  showGrid: boolean;
-  snapToGrid: boolean;
-  showMarginGuides: boolean;
-  snapToGuides: boolean;
-  leftCollapsed: boolean;
-  rightCollapsed: boolean;
-  // Rich Text & Word Processor Props
   textEditingTarget: 'none' | 'document' | string;
   activeTextFormat: ActiveTextFormatState;
   formatPainterArmed: boolean;
   spellCheckEnabled: boolean;
   customTextStyles: TextStyleDefinition[];
   textCounts: TextCountSummary;
+  zoom: number;
+  drawingTool: DrawingTool;
+  showRulers: boolean;
+  showGrid: boolean;
+  snapToGrid: boolean;
+  showMarginGuides: boolean;
+  snapToGuides: boolean;
+  leftDrawerOpen: boolean;
+  rightCollapsed: boolean;
+  viewLayout: 'single' | 'double' | 'continuous';
+  onChangeViewLayout: (layout: 'single' | 'double' | 'continuous') => void;
   onToggleDocumentBodyMode: () => void;
   onInsertTextBoxMode: () => void;
   onRichTextCommand: (fn: (api: RichTextCommandApi) => void) => void;
@@ -135,48 +111,30 @@ interface RibbonToolbarProps {
   onSaveCustomTextStyle: (name: string) => void;
   onOpenFindReplace: () => void;
   onToggleSpellCheck: () => void;
-  onOpenOutlinePanel: () => void;
-  onSaveVersionSnapshot: () => void;
-  // Layout & Existing Graphic Props
-  onToggleLeftPanel: () => void;
+  onOpenLeftTab: (tab: LeftPanelTab) => void;
+  onToggleLeftDrawer: () => void;
   onToggleRightPanel: () => void;
+  onSaveVersionSnapshot: () => void;
   onImportImages: () => void;
+  onImportDocument: () => void;
   onImportFromUrl: () => void;
   onPasteSystemClipboard: () => void;
-  onUndo: () => void;
-  onRedo: () => void;
-  onCut: () => void;
-  onCopy: () => void;
-  onPaste: () => void;
-  onDuplicate: () => void;
-  onDelete: () => void;
-  onRotate: (deg: number) => void;
+  onInsertShape: (shapeType: ShapeKind) => void;
+  pendingShapeToDraw?: ShapeKind | null;
+  onArmDrawShape?: (shapeType: ShapeKind) => void;
+  onInsertTable?: (rows: number, cols: number) => void;
+  onInsertPageBreak?: () => void;
+  onInsertHyperlink?: () => void;
+  onAddPage: () => void;
+  onDuplicatePage: () => void;
   onAlign: (action: AlignAction) => void;
-  onDistribute: (axis: 'horizontal' | 'vertical') => void;
   onLayerAction: (action: 'front' | 'back' | 'forward' | 'backward') => void;
-  onToggleLockSelected: () => void;
   onGroupSelected: () => void;
   onUngroupSelected: () => void;
   onApplyQuickTemplate: (preset: SmartTemplatePresetId) => void;
   onChangePaperPreset: (preset: PaperPresetId) => void;
   onToggleOrientation: () => void;
-  onOpenCropModal: () => void;
-  onResetCrop: () => void;
-  onSmartFit: (
-    mode:
-      | 'fitPage'
-      | 'fitMargins'
-      | 'center'
-      | 'fillMarginsCrop'
-      | 'restoreOriginal'
-  ) => void;
-  onApplyStyleToTemplate: () => void;
-  onInsertShape: (shapeType: ShapeKind) => void;
-  onAddPage: () => void;
-  onDuplicatePage: () => void;
-  onSetDrawingTool: (tool: DrawingTool) => void;
-  onSetDrawingColor: (hex: string) => void;
-  onSetDrawingWidth: (mm: number) => void;
+  onApplyMarginsPreset: (margins: MarginsMm) => void;
   onZoomChange: (zoom: number) => void;
   onZoomPreset: (mode: 'fit' | 'full' | 'width' | 'center') => void;
   onToggleViewFlag: (
@@ -187,25 +145,84 @@ interface RibbonToolbarProps {
       | 'showMarginGuides'
       | 'snapToGuides'
   ) => void;
-  onOpenPrintPreview: () => void;
+  onOpenPrintCenter: () => void;
   onExportPdf: () => void;
   onOpenQueue: () => void;
-  onOpenRightFormatTab: () => void;
-  onOpenLeftTab: (tab: LeftPanelTab) => void;
-  onFlipSelected: (axis: 'x' | 'y') => void;
+  onOpenSettings: () => void;
+  onOpenHelp: () => void;
 }
 
 const CATEGORIES: Array<{ id: RibbonCategory; label: string }> = [
   { id: 'inicio', label: 'Inicio' },
   { id: 'insertar', label: 'Insertar' },
   { id: 'diseno', label: 'Diseño' },
-  { id: 'disposicion', label: 'Disposición' },
-  { id: 'imagenes', label: 'Imágenes' },
-  { id: 'formato', label: 'Formato' },
   { id: 'revisar', label: 'Revisar' },
   { id: 'vista', label: 'Vista' },
-  { id: 'impresion', label: 'Impresión' },
+  { id: 'complementos', label: 'Complementos' },
 ];
+
+const RibbonGroup: React.FC<{
+  label: string;
+  children: React.ReactNode;
+  last?: boolean;
+}> = ({ label, children, last }) => (
+  <div
+    className={`flex flex-col justify-between px-3 py-1 shrink-0 ${
+      last ? '' : 'border-r border-[#EDE9FE] dark:border-slate-800'
+    }`}
+  >
+    <div className="flex items-center gap-1.5 min-h-[42px]">{children}</div>
+    <span className="text-[10px] font-medium text-slate-400 dark:text-slate-500 text-center leading-none pt-0.5 whitespace-nowrap">
+      {label}
+    </span>
+  </div>
+);
+
+const RibbonTileButton: React.FC<{
+  icon: React.ReactNode;
+  label: string;
+  active?: boolean;
+  disabled?: boolean;
+  title?: string;
+  onClick: () => void;
+}> = ({ icon, label, active, disabled, title, onClick }) => (
+  <button
+    type="button"
+    disabled={disabled}
+    title={title ?? label}
+    onClick={onClick}
+    className={`flex flex-col items-center justify-center gap-0.5 px-2.5 py-1 rounded-lg min-w-[54px] h-[42px] text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-40 disabled:pointer-events-none ${
+      active
+        ? 'bg-[#EDE9FE] dark:bg-violet-950/60 text-[#6D28D9] dark:text-violet-300'
+        : 'text-slate-700 dark:text-slate-200 hover:bg-[#F5F3FF] dark:hover:bg-slate-800'
+    }`}
+  >
+    <span className="shrink-0">{icon}</span>
+    <span className="text-[10px] leading-tight">{label}</span>
+  </button>
+);
+
+const RibbonIconButton: React.FC<{
+  icon: React.ReactNode;
+  active?: boolean;
+  disabled?: boolean;
+  title: string;
+  onClick: () => void;
+}> = ({ icon, active, disabled, title, onClick }) => (
+  <button
+    type="button"
+    disabled={disabled}
+    title={title}
+    onClick={onClick}
+    className={`w-7 h-7 rounded-md flex items-center justify-center transition-colors shrink-0 cursor-pointer disabled:opacity-35 disabled:pointer-events-none ${
+      active
+        ? 'bg-[#EDE9FE] dark:bg-violet-950/60 text-[#6D28D9] dark:text-violet-300'
+        : 'text-slate-600 dark:text-slate-300 hover:bg-[#F5F3FF] dark:hover:bg-slate-800'
+    }`}
+  >
+    {icon}
+  </button>
+);
 
 export const RibbonToolbar: React.FC<RibbonToolbarProps> = ({
   activeTab,
@@ -214,27 +231,22 @@ export const RibbonToolbar: React.FC<RibbonToolbarProps> = ({
   hasSelection,
   selectedCount,
   hasGroupedSelection,
-  hasImageSelection,
-  canPaste,
-  canUndo,
-  canRedo,
-  zoom,
-  drawingTool,
-  drawingColor,
-  drawingWidthMm,
-  showRulers,
-  showGrid,
-  snapToGrid,
-  showMarginGuides,
-  snapToGuides,
-  leftCollapsed,
-  rightCollapsed,
   textEditingTarget,
   activeTextFormat,
   formatPainterArmed,
   spellCheckEnabled,
   customTextStyles,
   textCounts,
+  zoom,
+  showRulers,
+  showGrid,
+  snapToGrid,
+  showMarginGuides,
+  snapToGuides,
+  leftDrawerOpen,
+  rightCollapsed,
+  viewLayout,
+  onChangeViewLayout,
   onToggleDocumentBodyMode,
   onInsertTextBoxMode,
   onRichTextCommand,
@@ -242,1764 +254,804 @@ export const RibbonToolbar: React.FC<RibbonToolbarProps> = ({
   onSaveCustomTextStyle,
   onOpenFindReplace,
   onToggleSpellCheck,
-  onOpenOutlinePanel,
-  onSaveVersionSnapshot,
-  onToggleLeftPanel,
+  onOpenLeftTab,
+  onToggleLeftDrawer,
   onToggleRightPanel,
+  onSaveVersionSnapshot,
   onImportImages,
+  onImportDocument,
   onImportFromUrl,
   onPasteSystemClipboard,
-  onUndo,
-  onRedo,
-  onCut,
-  onCopy,
-  onPaste,
-  onDuplicate,
-  onDelete,
-  onRotate,
+  onInsertShape,
+  pendingShapeToDraw = null,
+  onArmDrawShape,
+  onInsertTable,
+  onInsertPageBreak,
+  onInsertHyperlink,
+  onAddPage,
+  onDuplicatePage,
   onAlign,
-  onDistribute,
   onLayerAction,
-  onToggleLockSelected,
   onGroupSelected,
   onUngroupSelected,
   onApplyQuickTemplate,
   onChangePaperPreset,
   onToggleOrientation,
-  onOpenCropModal,
-  onResetCrop,
-  onSmartFit,
-  onApplyStyleToTemplate,
-  onInsertShape,
-  onAddPage,
-  onDuplicatePage,
-  onSetDrawingTool,
-  onSetDrawingColor,
-  onSetDrawingWidth,
+  onApplyMarginsPreset,
   onZoomChange,
   onZoomPreset,
   onToggleViewFlag,
-  onOpenPrintPreview,
+  onOpenPrintCenter,
   onExportPdf,
   onOpenQueue,
-  onOpenRightFormatTab,
-  onOpenLeftTab,
-  onFlipSelected,
+  onOpenSettings,
+  onOpenHelp,
 }) => {
-  const [toolSearch, setToolSearch] = useState('');
-  const [newStylePromptOpen, setNewStylePromptOpen] = useState(false);
-  const [newStyleName, setNewStyleName] = useState('');
-  const [caseMenuOpen, setCaseMenuOpen] = useState(false);
+  const [paragraphOpen, setParagraphOpen] = useState(false);
+  const [stylesMenuOpen, setStylesMenuOpen] = useState(false);
+  const [tablePickerOpen, setTablePickerOpen] = useState(false);
+  const [hoverTableCell, setHoverTableCell] = useState<{ r: number; c: number }>({
+    r: 3,
+    c: 3,
+  });
 
-  const isTextActive = textEditingTarget !== 'none';
-  const allTextStyles = useMemo(
-    () => [...BUILT_IN_TEXT_STYLES, ...customTextStyles],
-    [customTextStyles]
-  );
+  const isEditingRichText = textEditingTarget !== 'none';
+  const allStyles = [...BUILT_IN_TEXT_STYLES, ...customTextStyles];
 
-  // Prevent mouseDown from stealing selection inside contentEditable
-  const keepSelection = (e: React.MouseEvent) => e.preventDefault();
-
-  const searchableTools = useMemo(
-    () => [
-      {
-        label: 'Escribir documento en hoja',
-        tab: 'Inicio',
-        run: onToggleDocumentBodyMode,
-      },
-      {
-        label: 'Insertar cuadro de texto',
-        tab: 'Insertar',
-        run: onInsertTextBoxMode,
-      },
-      {
-        label: 'Buscar y reemplazar texto',
-        tab: 'Revisar',
-        run: onOpenFindReplace,
-      },
-      {
-        label: 'Importar imágenes (JPG, PNG, WEBP)',
-        tab: 'Inicio',
-        run: onImportImages,
-      },
-      {
-        label: 'Recortar imagen',
-        tab: 'Imágenes',
-        run: () => onSelectTab('imagenes'),
-      },
-      {
-        label: 'Cambiar papel y orientación',
-        tab: 'Disposición',
-        run: () => onSelectTab('disposicion'),
-      },
-      {
-        label: 'Plantillas de impresión rápidas',
-        tab: 'Diseño',
-        run: () => onSelectTab('diseno'),
-      },
-      {
-        label: 'Esquema y títulos del documento',
-        tab: 'Revisar',
-        run: onOpenOutlinePanel,
-      },
-      {
-        label: 'Guardar versión del documento',
-        tab: 'Revisar',
-        run: onSaveVersionSnapshot,
-      },
-      {
-        label: 'Exportar PDF',
-        tab: 'Impresión',
-        run: onExportPdf,
-      },
-      {
-        label: 'Herramienta de medición precisa',
-        tab: 'Vista',
-        run: () => {
-          onSelectTab('vista');
-          onSetDrawingTool('measure');
-        },
-      },
-      {
-        label: 'Desplazar lienzo (Mano / Espacio)',
-        tab: 'Vista',
-        run: () => {
-          onSelectTab('vista');
-          onSetDrawingTool('pan');
-        },
-      },
-      {
-        label: 'Imprimir documento',
-        tab: 'Impresión',
-        run: onOpenPrintPreview,
-      },
-    ],
-    [
-      onExportPdf,
-      onImportImages,
-      onInsertTextBoxMode,
-      onOpenFindReplace,
-      onOpenOutlinePanel,
-      onOpenPrintPreview,
-      onSaveVersionSnapshot,
-      onSelectTab,
-      onToggleDocumentBodyMode,
-    ]
-  );
-
-  const filteredTools = useMemo(() => {
-    const q = toolSearch.trim().toLowerCase();
-    if (!q) return [];
-    return searchableTools
-      .filter(
-        (t) =>
-          t.label.toLowerCase().includes(q) || t.tab.toLowerCase().includes(q)
-      )
-      .slice(0, 6);
-  }, [searchableTools, toolSearch]);
-
-  const toolBtn =
-    'inline-flex flex-col items-center justify-center gap-0.5 h-12 min-w-[54px] px-2 rounded-xl text-[11px] font-medium text-slate-700 dark:text-slate-200 hover:bg-[#F5F3FF] hover:text-[#6D28D9] dark:hover:bg-slate-800 disabled:opacity-35 disabled:pointer-events-none transition-colors whitespace-nowrap shrink-0 cursor-pointer';
-
-  const compactBtn =
-    'inline-flex items-center gap-1.5 h-7 px-2.5 rounded-lg text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-[#F5F3FF] hover:text-[#6D28D9] dark:hover:bg-slate-800 disabled:opacity-35 disabled:pointer-events-none transition-colors whitespace-nowrap shrink-0 cursor-pointer';
-
-  const miniFmtBtn = (active: boolean) =>
-    `inline-flex items-center justify-center w-7 h-7 rounded-lg text-xs transition-colors shrink-0 cursor-pointer disabled:opacity-35 disabled:pointer-events-none ${
-      active
-        ? 'bg-[#EDE9FE] dark:bg-violet-900/60 text-[#6D28D9] dark:text-violet-300 font-semibold'
-        : 'text-slate-700 dark:text-slate-200 hover:bg-[#F5F3FF] dark:hover:bg-slate-800'
-    }`;
-
-  const pillToggleBtn = (active: boolean) =>
-    `h-8 px-2.5 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
-      active
-        ? 'bg-[#EDE9FE] dark:bg-violet-950/60 text-[#6D28D9] dark:text-violet-200 border border-[#C4B5FD] dark:border-violet-800'
-        : 'text-slate-600 dark:text-slate-300 hover:bg-[#F5F3FF] dark:hover:bg-slate-800'
-    }`;
-
-  const groupDivider = (
-    <div className="h-10 w-px bg-[#EDE9FE] dark:bg-slate-700 mx-1.5 shrink-0" />
-  );
+  const applyStyleSafe = (style: TextStyleDefinition) => {
+    if (!isEditingRichText) {
+      onToggleDocumentBodyMode();
+      setTimeout(() => {
+        onRichTextCommand((api) => api.applyTextStyle(style));
+      }, 60);
+    } else {
+      onRichTextCommand((api) => api.applyTextStyle(style));
+    }
+  };
 
   return (
-    <div className="bg-white dark:bg-slate-900 border-b border-[#EDE9FE] dark:border-slate-800 shrink-0 select-none relative">
-      {/* Ribbon Category Tabs Row */}
-      <div className="px-3 pt-1 flex items-center justify-between gap-2 border-b border-[#EDE9FE] dark:border-slate-800 overflow-x-auto bg-[#FAF9FE] dark:bg-slate-900">
-        <div className="flex items-center gap-1">
-          {CATEGORIES.map((cat) => (
-            <button
-              key={cat.id}
-              type="button"
-              onClick={() => onSelectTab(cat.id)}
-              className={`px-3 py-1.5 text-xs font-semibold rounded-t-xl border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                activeTab === cat.id
-                  ? 'border-[#6D28D9] dark:border-violet-400 text-[#6D28D9] dark:text-violet-200 bg-white dark:bg-slate-900'
-                  : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-[#6D28D9] dark:hover:text-slate-200'
-              }`}
-            >
-              {cat.label}
-            </button>
-          ))}
+    <div className="bg-white dark:bg-slate-900 border-b border-[#EDE9FE] dark:border-slate-800 shrink-0 select-none z-20">
+      {/* Category Tab Strip */}
+      <div className="flex items-center justify-between px-4 border-b border-[#F3F0FA] dark:border-slate-800/80 bg-[#FAF9FE]/70 dark:bg-slate-900">
+        <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
+          {CATEGORIES.map((cat) => {
+            const isActive = activeTab === cat.id;
+            return (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() => onSelectTab(cat.id)}
+                className={`relative px-3.5 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  isActive
+                    ? 'text-[#6D28D9] dark:text-[#A78BFA] font-semibold'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                {cat.label}
+                {isActive && (
+                  <span className="absolute bottom-0 left-2 right-2 h-0.5 rounded-full bg-[#6D28D9] dark:bg-[#A78BFA]" />
+                )}
+              </button>
+            );
+          })}
         </div>
 
-        <div className="flex items-center gap-1.5 pb-1 shrink-0">
-          {/* Ribbon Tool Search */}
-          <div className="relative hidden md:block">
-            <Search className="w-3 h-3 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="text"
-              value={toolSearch}
-              onChange={(e) => setToolSearch(e.target.value)}
-              placeholder="Buscar herramienta..."
-              className="h-6.5 w-40 pl-7 pr-2 rounded-lg border border-[#EDE9FE] dark:border-slate-700 bg-white dark:bg-slate-800 text-[11px] focus:outline-none focus:border-[#6D28D9]"
-            />
-            {filteredTools.length > 0 && (
-              <div className="absolute right-0 top-7 w-64 bg-white dark:bg-slate-900 border border-[#EDE9FE] dark:border-slate-700 rounded-xl shadow-xl py-1 z-50">
-                {filteredTools.map((t) => (
-                  <button
-                    key={t.label}
-                    type="button"
-                    onClick={() => {
-                      t.run();
-                      setToolSearch('');
-                    }}
-                    className="w-full px-3 py-1.5 text-left text-xs hover:bg-[#F5F3FF] dark:hover:bg-slate-800 flex items-center justify-between gap-2 cursor-pointer"
-                  >
-                    <span className="truncate text-slate-800 dark:text-slate-200">
-                      {t.label}
-                    </span>
-                    <span className="text-[10px] text-slate-400 shrink-0">
-                      {t.tab}
-                    </span>
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-
-          <button
-            type="button"
-            onClick={onToggleLeftPanel}
-            title={
-              leftCollapsed ? 'Mostrar panel izquierdo' : 'Contraer panel izquierdo'
-            }
-            className={`inline-flex items-center gap-1 h-6.5 px-2.5 rounded-lg text-[11px] font-medium cursor-pointer ${
-              !leftCollapsed
-                ? 'bg-[#EDE9FE] dark:bg-violet-950/60 text-[#6D28D9] dark:text-violet-200'
-                : 'text-slate-500 hover:bg-[#F5F3FF] dark:hover:bg-slate-800'
-            }`}
-          >
-            <PanelLeft className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Panel izq.</span>
-          </button>
-          <button
-            type="button"
-            onClick={onToggleRightPanel}
-            title={rightCollapsed ? 'Mostrar propiedades' : 'Contraer propiedades'}
-            className={`inline-flex items-center gap-1 h-6.5 px-2.5 rounded-lg text-[11px] font-medium cursor-pointer ${
-              !rightCollapsed
-                ? 'bg-[#EDE9FE] dark:bg-violet-950/60 text-[#6D28D9] dark:text-violet-200'
-                : 'text-slate-500 hover:bg-[#F5F3FF] dark:hover:bg-slate-800'
-            }`}
-          >
-            <span className="hidden sm:inline">Propiedades</span>
-            <PanelRight className="w-3.5 h-3.5" />
-          </button>
+        {/* Subtle active page summary */}
+        <div className="hidden lg:flex items-center gap-3 text-[11px] text-slate-500 dark:text-slate-400 shrink-0">
+          <span>
+            {page.paperPreset} · {page.orientation === 'horizontal' ? 'Horizontal' : 'Vertical'}
+          </span>
+          <span className="text-slate-300 dark:text-slate-700">|</span>
+          <span className="tabular-nums">
+            {textCounts.pageWords} palabras
+          </span>
         </div>
       </div>
 
-      {/* Ribbon Active Tools Strip */}
-      <div className="px-3 py-1.5 flex items-center gap-1 overflow-x-auto min-h-[60px]">
+      {/* Ribbon Content Strip */}
+      <div className="flex items-stretch overflow-x-auto no-scrollbar px-2 py-1 bg-white dark:bg-slate-900 min-h-[64px]">
+        {/* 1. INICIO */}
         {activeTab === 'inicio' && (
           <>
-            {/* Document & Quick Actions */}
-            <button
-              type="button"
-              onClick={onToggleDocumentBodyMode}
-              title="Activar o escribir directamente en la hoja como documento de texto"
-              className={`inline-flex flex-col items-center justify-center gap-0.5 h-12 px-2.5 rounded-md text-[11px] font-medium whitespace-nowrap shrink-0 cursor-pointer ${
-                textEditingTarget === 'document'
-                  ? 'layco-accent-btn'
-                  : 'border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800'
-              }`}
-            >
-              <FileText className="w-4 h-4" />
-              <span>Escribir hoja</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={onInsertTextBoxMode}
-              title="Insertar cuadro de texto flotante y editable"
-              className={toolBtn}
-            >
-              <Type className="w-4 h-4" />
-              <span>Cuadro texto</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={onImportImages}
-              title="Importar imágenes (JPG, PNG, WEBP)"
-              className={toolBtn}
-            >
-              <ImagePlus className="w-4 h-4" />
-              <span>Imagen</span>
-            </button>
-
-            {groupDivider}
-
-            {/* Undo / Redo / Clipboard */}
-            <div className="grid grid-cols-2 gap-0.5 shrink-0">
-              <button
-                type="button"
-                onClick={onUndo}
-                disabled={!canUndo}
-                title="Deshacer (Ctrl+Z)"
-                className={miniFmtBtn(false)}
-              >
-                <Undo2 className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={onRedo}
-                disabled={!canRedo}
-                title="Rehacer (Ctrl+Y)"
-                className={miniFmtBtn(false)}
-              >
-                <Redo2 className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={onCopy}
-                disabled={!hasSelection}
-                title="Copiar objeto (Ctrl+C)"
-                className={miniFmtBtn(false)}
-              >
-                <Copy className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={onPaste}
-                disabled={!canPaste}
-                title="Pegar objeto (Ctrl+V)"
-                className={miniFmtBtn(false)}
-              >
-                <ClipboardPaste className="w-3.5 h-3.5" />
-              </button>
-            </div>
-
-            {groupDivider}
-
-            {/* WORD FONT GROUP */}
-            <div className="flex flex-col gap-1 shrink-0">
-              <div className="flex items-center gap-1">
-                <select
-                  value={
-                    AVAILABLE_FONTS.find((f) =>
-                      activeTextFormat.fontFamily
-                        .toLowerCase()
-                        .includes(f.label.split(' ')[0].toLowerCase())
-                    )?.value ?? AVAILABLE_FONTS[0].value
-                  }
-                  disabled={!isTextActive}
-                  onChange={(e) =>
-                    onRichTextCommand((api) => api.setFontFamily(e.target.value))
-                  }
-                  title="Tipografía"
-                  className="h-6 w-32 px-1.5 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-[11px] disabled:opacity-45"
-                >
-                  {AVAILABLE_FONTS.map((f) => (
-                    <option key={f.label} value={f.value}>
-                      {f.label}
-                    </option>
-                  ))}
-                </select>
-
-                <select
-                  value={activeTextFormat.fontSizePt}
-                  disabled={!isTextActive}
-                  onChange={(e) =>
-                    onRichTextCommand((api) =>
-                      api.setFontSizePt(Number(e.target.value) || 11)
-                    )
-                  }
-                  title="Tamaño (pt)"
-                  className="h-6 w-14 px-1 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 font-mono text-[11px] disabled:opacity-45"
-                >
-                  {FONT_SIZES_PT.map((pt) => (
-                    <option key={pt} value={pt}>
-                      {pt} pt
-                    </option>
-                  ))}
-                  {!FONT_SIZES_PT.includes(activeTextFormat.fontSizePt) && (
-                    <option value={activeTextFormat.fontSizePt}>
-                      {activeTextFormat.fontSizePt} pt
-                    </option>
-                  )}
-                </select>
-
-                <button
-                  type="button"
-                  disabled={!isTextActive}
-                  onMouseDown={keepSelection}
-                  onClick={onToggleFormatPainter}
-                  title="Copiar formato (selecciona texto destino para aplicarlo)"
-                  className={miniFmtBtn(formatPainterArmed)}
-                >
-                  <Paintbrush className="w-3.5 h-3.5" />
-                </button>
-
-                <button
-                  type="button"
-                  disabled={!isTextActive}
-                  onMouseDown={keepSelection}
-                  onClick={() =>
-                    onRichTextCommand((api) => api.clearFormatting())
-                  }
-                  title="Limpiar formato"
-                  className={miniFmtBtn(false)}
-                >
-                  <RemoveFormatting className="w-3.5 h-3.5" />
-                </button>
-              </div>
-
-              <div className="flex items-center gap-0.5 relative">
-                <button
-                  type="button"
-                  disabled={!isTextActive}
-                  onMouseDown={keepSelection}
-                  onClick={() => onRichTextCommand((api) => api.toggleBold())}
-                  title="Negrita (Ctrl+B)"
-                  className={miniFmtBtn(activeTextFormat.bold)}
-                >
-                  <Bold className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  type="button"
-                  disabled={!isTextActive}
-                  onMouseDown={keepSelection}
-                  onClick={() => onRichTextCommand((api) => api.toggleItalic())}
-                  title="Cursiva (Ctrl+I)"
-                  className={miniFmtBtn(activeTextFormat.italic)}
-                >
-                  <Italic className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  type="button"
-                  disabled={!isTextActive}
-                  onMouseDown={keepSelection}
-                  onClick={() =>
-                    onRichTextCommand((api) => api.toggleUnderline())
-                  }
-                  title="Subrayado (Ctrl+U)"
-                  className={miniFmtBtn(activeTextFormat.underline)}
-                >
-                  <Underline className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  type="button"
-                  disabled={!isTextActive}
-                  onMouseDown={keepSelection}
-                  onClick={() =>
-                    onRichTextCommand((api) => api.toggleStrikethrough())
-                  }
-                  title="Tachado"
-                  className={miniFmtBtn(activeTextFormat.strikethrough)}
-                >
-                  <Strikethrough className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  type="button"
-                  disabled={!isTextActive}
-                  onMouseDown={keepSelection}
-                  onClick={() =>
-                    onRichTextCommand((api) => api.toggleSuperscript())
-                  }
-                  title="Superíndice"
-                  className={miniFmtBtn(activeTextFormat.superscript)}
-                >
-                  <Superscript className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  type="button"
-                  disabled={!isTextActive}
-                  onMouseDown={keepSelection}
-                  onClick={() =>
-                    onRichTextCommand((api) => api.toggleSubscript())
-                  }
-                  title="Subíndice"
-                  className={miniFmtBtn(activeTextFormat.subscript)}
-                >
-                  <Subscript className="w-3.5 h-3.5" />
-                </button>
-
-                {/* Upper / Lower Case Menu */}
-                <button
-                  type="button"
-                  disabled={!isTextActive}
-                  onMouseDown={keepSelection}
-                  onClick={() => setCaseMenuOpen((o) => !o)}
-                  title="Cambiar mayúsculas y minúsculas"
-                  className="h-7 px-1.5 rounded text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-35 cursor-pointer"
-                >
-                  Aa
-                </button>
-                {caseMenuOpen && (
-                  <div className="absolute left-24 top-8 z-50 w-40 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-lg py-1 text-[11px]">
-                    {(
-                      [
-                        ['upper', 'MAYÚSCULAS'],
-                        ['lower', 'minúsculas'],
-                        ['capitalize', 'Tipo Título'],
-                        ['sentence', 'Tipo oración'],
-                      ] as const
-                    ).map(([mode, label]) => (
-                      <button
-                        key={mode}
-                        type="button"
-                        onMouseDown={keepSelection}
-                        onClick={() => {
-                          onRichTextCommand((api) => api.transformCase(mode));
-                          setCaseMenuOpen(false);
-                        }}
-                        className="w-full px-3 py-1.5 text-left hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                      >
-                        {label}
-                      </button>
-                    ))}
+            <RibbonGroup label="Texto">
+              <RibbonTileButton
+                icon={<Type className="w-4 h-4" />}
+                label={textEditingTarget === 'document' ? 'Escribiendo' : 'Insertar texto'}
+                active={textEditingTarget === 'document'}
+                title="Activar o desactivar escritura directa en la hoja"
+                onClick={onToggleDocumentBodyMode}
+              />
+              <RibbonTileButton
+                icon={<Square className="w-4 h-4" />}
+                label="Cuadro"
+                title="Insertar cuadro de texto flotante"
+                onClick={onInsertTextBoxMode}
+              />
+              <div className="relative">
+                <RibbonTileButton
+                  icon={<AlignLeft className="w-4 h-4" />}
+                  label="Párrafo"
+                  active={paragraphOpen}
+                  title="Listas, sangrías e interlineado"
+                  onClick={() => setParagraphOpen((v) => !v)}
+                />
+                {paragraphOpen && (
+                  <div
+                    onMouseLeave={() => setParagraphOpen(false)}
+                    className="absolute left-0 top-full mt-1 z-50 w-56 rounded-xl bg-white dark:bg-slate-900 border border-[#EDE9FE] dark:border-slate-700 shadow-xl p-2.5 space-y-2 text-xs"
+                  >
+                    <p className="text-[11px] font-semibold text-slate-700 dark:text-slate-200">
+                      Párrafo y listas
+                    </p>
+                    <div className="flex items-center gap-1">
+                      <RibbonIconButton
+                        icon={<List className="w-4 h-4" />}
+                        title="Lista con viñetas"
+                        disabled={!isEditingRichText}
+                        onClick={() => onRichTextCommand((api) => api.toggleBulletList())}
+                      />
+                      <RibbonIconButton
+                        icon={<ListOrdered className="w-4 h-4" />}
+                        title="Lista numerada"
+                        disabled={!isEditingRichText}
+                        onClick={() => onRichTextCommand((api) => api.toggleNumberedList())}
+                      />
+                      <RibbonIconButton
+                        icon={<Paintbrush className="w-4 h-4" />}
+                        active={formatPainterArmed}
+                        title="Copiar formato"
+                        disabled={!isEditingRichText}
+                        onClick={onToggleFormatPainter}
+                      />
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5 pt-1 border-t border-slate-100 dark:border-slate-800">
+                      {[1.0, 1.15, 1.35, 1.5, 2.0].map((lh) => (
+                        <button
+                          key={lh}
+                          type="button"
+                          disabled={!isEditingRichText}
+                          onClick={() => {
+                            onRichTextCommand((api) => api.setLineHeight(lh));
+                            setParagraphOpen(false);
+                          }}
+                          className={`h-7 px-2 rounded-md text-[11px] text-left cursor-pointer disabled:opacity-40 ${
+                            Math.abs(activeTextFormat.lineHeight - lh) < 0.08
+                              ? 'bg-[#EDE9FE] text-[#6D28D9] font-semibold'
+                              : 'hover:bg-slate-100 dark:hover:bg-slate-800'
+                          }`}
+                        >
+                          Interlineado {lh}
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 )}
-
-                <label
-                  title="Color de texto"
-                  className="inline-flex items-center gap-0.5 px-1 h-7 rounded hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                >
-                  <span className="text-[11px] font-bold">A</span>
-                  <input
-                    type="color"
-                    disabled={!isTextActive}
-                    value={
-                      activeTextFormat.color === 'transparent'
-                        ? '#1E293B'
-                        : activeTextFormat.color
-                    }
-                    onChange={(e) =>
-                      onRichTextCommand((api) =>
-                        api.setTextColor(e.target.value)
-                      )
-                    }
-                    className="w-4 h-4 border-0 p-0 bg-transparent cursor-pointer disabled:opacity-35"
-                  />
-                </label>
-
-                <label
-                  title="Color de resaltado"
-                  className="inline-flex items-center gap-0.5 px-1 h-7 rounded hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                >
-                  <Highlighter className="w-3.5 h-3.5 text-amber-500" />
-                  <input
-                    type="color"
-                    disabled={!isTextActive}
-                    value={
-                      activeTextFormat.highlightColor === 'transparent'
-                        ? '#FEF08A'
-                        : activeTextFormat.highlightColor
-                    }
-                    onChange={(e) =>
-                      onRichTextCommand((api) =>
-                        api.setHighlightColor(e.target.value)
-                      )
-                    }
-                    className="w-4 h-4 border-0 p-0 bg-transparent cursor-pointer disabled:opacity-35"
-                  />
-                </label>
-                {activeTextFormat.highlightColor !== 'transparent' && (
-                  <button
-                    type="button"
-                    disabled={!isTextActive}
-                    onMouseDown={keepSelection}
-                    onClick={() =>
-                      onRichTextCommand((api) => api.setHighlightColor(null))
-                    }
-                    title="Quitar resaltado"
-                    className="text-[10px] px-1 h-6 rounded hover:bg-[#F5F3FF] dark:hover:bg-slate-800 text-slate-500 cursor-pointer"
-                  >
-                    ×
-                  </button>
-                )}
-
-                <button
-                  type="button"
-                  disabled={!isTextActive}
-                  onMouseDown={keepSelection}
-                  onClick={() =>
-                    onRichTextCommand((api) => api.toggleTextShadow())
-                  }
-                  title="Sombra de texto"
-                  className={miniFmtBtn(activeTextFormat.hasTextShadow)}
-                >
-                  <span className="text-[11px] font-bold drop-shadow-[1px_1px_1px_rgba(109,40,217,0.7)]">
-                    S
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  disabled={!isTextActive}
-                  onMouseDown={keepSelection}
-                  onClick={() =>
-                    onRichTextCommand((api) => api.toggleTextOutline())
-                  }
-                  title="Contorno de texto"
-                  className={miniFmtBtn(activeTextFormat.hasTextOutline)}
-                >
-                  <span className="text-[11px] font-bold text-transparent [-webkit-text-stroke:1px_#6D28D9]">
-                    O
-                  </span>
-                </button>
-                <select
-                  disabled={!isTextActive}
-                  value={activeTextFormat.letterSpacingPt}
-                  onChange={(e) =>
-                    onRichTextCommand((api) =>
-                      api.setLetterSpacingPt(parseFloat(e.target.value) || 0)
-                    )
-                  }
-                  title="Espaciado entre letras (pt)"
-                  className="h-6 px-1 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-[10px] font-mono disabled:opacity-45"
-                >
-                  <option value={0}>AV 0</option>
-                  <option value={1}>AV +1</option>
-                  <option value={2}>AV +2</option>
-                  <option value={4}>AV +4</option>
-                  <option value={6}>AV +6</option>
-                </select>
               </div>
-            </div>
+            </RibbonGroup>
 
-            {groupDivider}
+            <RibbonGroup label="Gramática">
+              <RibbonTileButton
+                icon={<SpellCheck className="w-4 h-4" />}
+                label="Revisar texto"
+                active={spellCheckEnabled}
+                title="Activar/desactivar revisión ortográfica en el documento"
+                onClick={onToggleSpellCheck}
+              />
+            </RibbonGroup>
 
-            {/* WORD PARAGRAPH GROUP */}
-            <div className="flex flex-col gap-1 shrink-0">
-              <div className="flex items-center gap-0.5">
-                <button
-                  type="button"
-                  disabled={!isTextActive}
-                  onMouseDown={keepSelection}
-                  onClick={() =>
-                    onRichTextCommand((api) => api.toggleBulletList())
-                  }
-                  title="Lista con viñetas"
-                  className={miniFmtBtn(false)}
-                >
-                  <List className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  type="button"
-                  disabled={!isTextActive}
-                  onMouseDown={keepSelection}
-                  onClick={() =>
-                    onRichTextCommand((api) => api.toggleNumberedList())
-                  }
-                  title="Lista numerada"
-                  className={miniFmtBtn(false)}
-                >
-                  <ListOrdered className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  type="button"
-                  disabled={!isTextActive}
-                  onMouseDown={keepSelection}
-                  onClick={() =>
-                    onRichTextCommand((api) => api.insertMultilevelItem())
-                  }
-                  title="Lista multinivel (Tab / Shift+Tab)"
-                  className={miniFmtBtn(false)}
-                >
-                  <ListTree className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  type="button"
-                  disabled={!isTextActive}
-                  onMouseDown={keepSelection}
-                  onClick={() =>
-                    onRichTextCommand((api) => api.changeIndent(-1))
-                  }
-                  title="Disminuir sangría"
-                  className={miniFmtBtn(false)}
-                >
-                  <IndentDecrease className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  type="button"
-                  disabled={!isTextActive}
-                  onMouseDown={keepSelection}
-                  onClick={() => onRichTextCommand((api) => api.changeIndent(1))}
-                  title="Aumentar sangría"
-                  className={miniFmtBtn(false)}
-                >
-                  <IndentIncrease className="w-3.5 h-3.5" />
-                </button>
-
-                <select
-                  disabled={!isTextActive}
-                  value={activeTextFormat.lineHeight}
-                  onChange={(e) =>
-                    onRichTextCommand((api) =>
-                      api.setLineHeight(parseFloat(e.target.value) || 1.35)
-                    )
-                  }
-                  title="Interlineado"
-                  className="h-6 px-1 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-[10px] font-mono disabled:opacity-45 ml-0.5"
-                >
-                  <option value={1}>1.0</option>
-                  <option value={1.15}>1.15</option>
-                  <option value={1.35}>1.35</option>
-                  <option value={1.5}>1.5</option>
-                  <option value={2}>2.0</option>
-                  <option value={2.5}>2.5</option>
-                </select>
-              </div>
-
-              <div className="flex items-center gap-0.5">
-                <button
-                  type="button"
-                  disabled={!isTextActive}
-                  onMouseDown={keepSelection}
-                  onClick={() =>
-                    onRichTextCommand((api) => api.setAlign('left'))
-                  }
-                  title="Alinear a la izquierda"
-                  className={miniFmtBtn(activeTextFormat.align === 'left')}
-                >
-                  <AlignLeft className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  type="button"
-                  disabled={!isTextActive}
-                  onMouseDown={keepSelection}
-                  onClick={() =>
-                    onRichTextCommand((api) => api.setAlign('center'))
-                  }
-                  title="Centrar párrafo"
-                  className={miniFmtBtn(activeTextFormat.align === 'center')}
-                >
-                  <AlignCenter className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  type="button"
-                  disabled={!isTextActive}
-                  onMouseDown={keepSelection}
-                  onClick={() =>
-                    onRichTextCommand((api) => api.setAlign('right'))
-                  }
-                  title="Alinear a la derecha"
-                  className={miniFmtBtn(activeTextFormat.align === 'right')}
-                >
-                  <AlignRight className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  type="button"
-                  disabled={!isTextActive}
-                  onMouseDown={keepSelection}
-                  onClick={() =>
-                    onRichTextCommand((api) => api.setAlign('justify'))
-                  }
-                  title="Justificar texto"
-                  className={miniFmtBtn(activeTextFormat.align === 'justify')}
-                >
-                  <AlignJustify className="w-3.5 h-3.5" />
-                </button>
-
-                <button
-                  type="button"
-                  disabled={!isTextActive}
-                  onMouseDown={keepSelection}
-                  onClick={() =>
-                    onRichTextCommand((api) =>
-                      api.setParagraphSpacing(
-                        activeTextFormat.spaceBeforePt > 0 ? 0 : 6,
-                        activeTextFormat.spaceAfterPt > 6 ? 6 : 10
-                      )
-                    )
-                  }
-                  title="Espaciado anterior/posterior de párrafo"
-                  className={miniFmtBtn(activeTextFormat.spaceBeforePt > 0)}
-                >
-                  <span className="text-[10px] font-mono">Esp</span>
-                </button>
-
-                <button
-                  type="button"
-                  disabled={!isTextActive}
-                  onMouseDown={keepSelection}
-                  onClick={() =>
-                    onRichTextCommand((api) =>
-                      api.toggleParagraphBorder(
-                        !activeTextFormat.hasParagraphBorder
-                      )
-                    )
-                  }
-                  title="Borde de párrafo"
-                  className={miniFmtBtn(activeTextFormat.hasParagraphBorder)}
-                >
-                  <Square className="w-3 h-3" />
-                </button>
-
-                <label
-                  title="Fondo de párrafo"
-                  className="inline-flex items-center px-1 h-7 rounded hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                >
-                  <input
-                    type="color"
-                    disabled={!isTextActive}
-                    value={
-                      activeTextFormat.paragraphBgColor === 'transparent'
-                        ? '#F1F5F9'
-                        : activeTextFormat.paragraphBgColor
-                    }
-                    onChange={(e) =>
-                      onRichTextCommand((api) =>
-                        api.setParagraphBackground(e.target.value)
-                      )
-                    }
-                    className="w-4 h-4 border-0 p-0 bg-transparent cursor-pointer disabled:opacity-35"
-                  />
-                </label>
-
-                <button
-                  type="button"
-                  disabled={!isTextActive}
-                  onMouseDown={keepSelection}
-                  onClick={() =>
-                    onRichTextCommand((api) => api.insertTabStop())
-                  }
-                  title="Insertar tabulación"
-                  className="h-7 px-1.5 rounded text-[10px] font-mono text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-35 cursor-pointer"
-                >
-                  Tab
-                </button>
-              </div>
-            </div>
-
-            {groupDivider}
-
-            {/* REUSABLE WORD STYLES GALLERY */}
-            <div className="flex items-center gap-1 shrink-0 relative">
-              <div className="flex items-center gap-1 max-w-[330px] overflow-x-auto py-0.5">
-                {allTextStyles.map((st) => {
-                  const isActiveStyle =
-                    isTextActive && activeTextFormat.styleTag === st.tag;
+            <RibbonGroup label="Estilos">
+              <div className="flex items-center gap-1.5 relative">
+                {[
+                  { tag: 'title', preview: 'Aa', name: 'Título', styleIdx: 1 },
+                  { tag: 'h1', preview: 'Aa', name: 'Encabezado 1', styleIdx: 3 },
+                  { tag: 'subtitle', preview: 'Aa', name: 'Subtítulo', styleIdx: 2 },
+                  { tag: 'normal', preview: 'Aa', name: 'Normal', styleIdx: 0 },
+                ].map((item) => {
+                  const def = BUILT_IN_TEXT_STYLES[item.styleIdx];
+                  const active = activeTextFormat.styleTag === item.tag;
                   return (
                     <button
-                      key={st.id}
+                      key={item.tag}
                       type="button"
-                      disabled={!isTextActive}
-                      onMouseDown={keepSelection}
-                      onClick={() =>
-                        onRichTextCommand((api) => api.applyTextStyle(st))
-                      }
-                      className={`h-10 px-2 rounded-lg border text-left transition-colors shrink-0 cursor-pointer disabled:opacity-40 ${
-                        isActiveStyle
-                          ? 'border-[#6D28D9] bg-[#F5F3FF] dark:bg-violet-950/40'
-                          : 'border-slate-200 dark:border-slate-700 hover:border-violet-300 dark:hover:border-slate-600'
+                      title={`Aplicar estilo ${item.name}`}
+                      onClick={() => applyStyleSafe(def)}
+                      className={`w-10 h-9 rounded-lg border text-sm font-bold flex items-center justify-center transition-all cursor-pointer ${
+                        active
+                          ? 'bg-[#6D28D9] text-white border-[#6D28D9] shadow-xs'
+                          : item.tag === 'h1' || item.tag === 'subtitle'
+                            ? 'bg-[#F3E8FF] dark:bg-violet-950/40 text-[#6D28D9] dark:text-violet-300 border-[#E9D5FF] dark:border-violet-800 hover:bg-[#EDE9FE]'
+                            : 'bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 border-slate-200 dark:border-slate-700 hover:bg-[#F5F3FF]'
                       }`}
                     >
-                      <span
-                        className="block text-[11px] leading-tight truncate max-w-[82px]"
-                        style={{
-                          fontWeight: st.bold ? 700 : 400,
-                          fontStyle: st.italic ? 'italic' : 'normal',
-                          color: st.color,
-                        }}
-                      >
-                        {st.name}
-                      </span>
-                      <span className="block text-[9px] font-mono text-slate-400">
-                        {st.fontSizePt}pt
-                      </span>
+                      {item.preview}
                     </button>
                   );
                 })}
-              </div>
+                <button
+                  type="button"
+                  onClick={() => setStylesMenuOpen((v) => !v)}
+                  title="Más estilos de texto"
+                  className="w-7 h-9 rounded-lg hover:bg-[#F5F3FF] dark:hover:bg-slate-800 flex items-center justify-center text-slate-500 cursor-pointer"
+                >
+                  <ChevronDown className="w-4 h-4" />
+                </button>
 
-              <button
-                type="button"
-                disabled={!isTextActive}
-                onMouseDown={keepSelection}
-                onClick={() => setNewStylePromptOpen((o) => !o)}
-                title="Guardar formato actual como estilo personalizado"
-                className="h-10 px-2 rounded border border-dashed border-slate-300 dark:border-slate-700 hover:border-[#2563EB] text-[10px] font-medium text-slate-600 dark:text-slate-300 inline-flex flex-col items-center justify-center shrink-0 disabled:opacity-40 cursor-pointer"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Estilo</span>
-              </button>
-
-              {newStylePromptOpen && (
-                <div className="absolute right-0 top-12 z-50 w-56 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-xl p-2.5 space-y-2">
-                  <p className="text-[11px] font-semibold">
-                    Guardar estilo personalizado
-                  </p>
-                  <input
-                    type="text"
-                    autoFocus
-                    placeholder="Nombre del estilo..."
-                    value={newStyleName}
-                    onChange={(e) => setNewStyleName(e.target.value)}
-                    className="w-full h-7 px-2 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs"
-                  />
-                  <div className="flex justify-end gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => setNewStylePromptOpen(false)}
-                      className="h-6 px-2 rounded border border-slate-200 text-[11px] cursor-pointer"
-                    >
-                      Cancelar
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (!newStyleName.trim()) return;
-                        onSaveCustomTextStyle(newStyleName.trim());
-                        setNewStyleName('');
-                        setNewStylePromptOpen(false);
-                      }}
-                      className="h-6 px-2.5 rounded layco-accent-btn text-[11px] font-medium cursor-pointer"
-                    >
-                      Guardar
-                    </button>
+                {stylesMenuOpen && (
+                  <div
+                    onMouseLeave={() => setStylesMenuOpen(false)}
+                    className="absolute left-0 top-full mt-1 z-50 w-56 rounded-xl bg-white dark:bg-slate-900 border border-[#EDE9FE] dark:border-slate-700 shadow-xl p-2 space-y-1 text-xs"
+                  >
+                    {allStyles.map((st) => (
+                      <button
+                        key={st.id}
+                        type="button"
+                        onClick={() => {
+                          applyStyleSafe(st);
+                          setStylesMenuOpen(false);
+                        }}
+                        className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-[#F5F3FF] dark:hover:bg-slate-800 flex items-center justify-between cursor-pointer"
+                      >
+                        <span
+                          style={{
+                            fontWeight: st.bold ? 700 : 400,
+                            fontStyle: st.italic ? 'italic' : 'normal',
+                          }}
+                        >
+                          {st.name}
+                        </span>
+                        <span className="text-[10px] text-slate-400 tabular-nums">
+                          {st.fontSizePt}pt
+                        </span>
+                      </button>
+                    ))}
+                    <div className="pt-1 border-t border-slate-100 dark:border-slate-800">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onSaveCustomTextStyle(`Estilo ${customTextStyles.length + 1}`);
+                          setStylesMenuOpen(false);
+                        }}
+                        className="w-full text-left px-2.5 py-1.5 rounded-lg text-[#6D28D9] dark:text-violet-300 font-medium hover:bg-[#F5F3FF] dark:hover:bg-slate-800 cursor-pointer"
+                      >
+                        + Guardar estilo actual
+                      </button>
+                    </div>
                   </div>
+                )}
+              </div>
+            </RibbonGroup>
+
+            <RibbonGroup label="Organizar">
+              {hasSelection && !isEditingRichText ? (
+                <div className="grid grid-cols-4 gap-0.5">
+                  <RibbonIconButton
+                    icon={<AlignStartVertical className="w-3.5 h-3.5" />}
+                    title="Alinear a la izquierda"
+                    onClick={() => onAlign('left')}
+                  />
+                  <RibbonIconButton
+                    icon={<AlignCenterVertical className="w-3.5 h-3.5" />}
+                    title="Centrar horizontalmente"
+                    onClick={() => onAlign('centerH')}
+                  />
+                  <RibbonIconButton
+                    icon={<AlignEndVertical className="w-3.5 h-3.5" />}
+                    title="Alinear a la derecha"
+                    onClick={() => onAlign('right')}
+                  />
+                  <RibbonIconButton
+                    icon={<ArrowUpToLine className="w-3.5 h-3.5" />}
+                    title="Traer al frente"
+                    onClick={() => onLayerAction('front')}
+                  />
+                  <RibbonIconButton
+                    icon={<AlignStartHorizontal className="w-3.5 h-3.5" />}
+                    title="Alinear arriba"
+                    onClick={() => onAlign('top')}
+                  />
+                  <RibbonIconButton
+                    icon={<AlignCenterHorizontal className="w-3.5 h-3.5" />}
+                    title="Centrar verticalmente"
+                    onClick={() => onAlign('centerV')}
+                  />
+                  <RibbonIconButton
+                    icon={<AlignEndHorizontal className="w-3.5 h-3.5" />}
+                    title="Alinear abajo"
+                    onClick={() => onAlign('bottom')}
+                  />
+                  <RibbonIconButton
+                    icon={<ArrowDownToLine className="w-3.5 h-3.5" />}
+                    title="Enviar atrás"
+                    onClick={() => onLayerAction('back')}
+                  />
+                </div>
+              ) : (
+                <div className="grid grid-cols-4 gap-0.5">
+                  <RibbonIconButton
+                    icon={<AlignLeft className="w-3.5 h-3.5" />}
+                    active={isEditingRichText && activeTextFormat.align === 'left'}
+                    disabled={!isEditingRichText}
+                    title="Alinear texto a la izquierda"
+                    onClick={() => onRichTextCommand((api) => api.setAlign('left'))}
+                  />
+                  <RibbonIconButton
+                    icon={<AlignCenter className="w-3.5 h-3.5" />}
+                    active={isEditingRichText && activeTextFormat.align === 'center'}
+                    disabled={!isEditingRichText}
+                    title="Centrar texto"
+                    onClick={() => onRichTextCommand((api) => api.setAlign('center'))}
+                  />
+                  <RibbonIconButton
+                    icon={<AlignRight className="w-3.5 h-3.5" />}
+                    active={isEditingRichText && activeTextFormat.align === 'right'}
+                    disabled={!isEditingRichText}
+                    title="Alinear texto a la derecha"
+                    onClick={() => onRichTextCommand((api) => api.setAlign('right'))}
+                  />
+                  <RibbonIconButton
+                    icon={<AlignJustify className="w-3.5 h-3.5" />}
+                    active={isEditingRichText && activeTextFormat.align === 'justify'}
+                    disabled={!isEditingRichText}
+                    title="Justificar texto"
+                    onClick={() => onRichTextCommand((api) => api.setAlign('justify'))}
+                  />
+                  <RibbonIconButton
+                    icon={<Group className="w-3.5 h-3.5" />}
+                    disabled={selectedCount < 2}
+                    title="Agrupar objetos seleccionados"
+                    onClick={onGroupSelected}
+                  />
+                  <RibbonIconButton
+                    icon={<Ungroup className="w-3.5 h-3.5" />}
+                    disabled={!hasGroupedSelection}
+                    title="Desagrupar objetos"
+                    onClick={onUngroupSelected}
+                  />
+                  <RibbonIconButton
+                    icon={<ArrowUpToLine className="w-3.5 h-3.5" />}
+                    disabled={!hasSelection}
+                    title="Traer al frente"
+                    onClick={() => onLayerAction('front')}
+                  />
+                  <RibbonIconButton
+                    icon={<ArrowDownToLine className="w-3.5 h-3.5" />}
+                    disabled={!hasSelection}
+                    title="Enviar al fondo"
+                    onClick={() => onLayerAction('back')}
+                  />
                 </div>
               )}
-            </div>
+            </RibbonGroup>
 
-            {groupDivider}
-
-            {/* Quick Object Actions */}
-            <button
-              type="button"
-              onClick={onDuplicate}
-              disabled={!hasSelection}
-              title="Duplicar selección (Ctrl+D)"
-              className={toolBtn}
-            >
-              <CopyPlus className="w-4 h-4" />
-              <span>Duplicar</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => onRotate(90)}
-              disabled={!hasSelection}
-              title="Rotar 90°"
-              className={toolBtn}
-            >
-              <RotateCw className="w-4 h-4" />
-              <span>+90°</span>
-            </button>
-            <button
-              type="button"
-              onClick={onDelete}
-              disabled={!hasSelection}
-              title="Eliminar selección (Supr)"
-              className={`${toolBtn} hover:text-red-600`}
-            >
-              <Trash2 className="w-4 h-4" />
-              <span>Eliminar</span>
-            </button>
+            <RibbonGroup label="Complementos" last>
+              <RibbonTileButton
+                icon={<Puzzle className="w-4 h-4 text-[#6D28D9]" />}
+                label="Complementos"
+                title="Abrir panel de complementos y utilidades"
+                onClick={() => onOpenLeftTab('addons')}
+              />
+            </RibbonGroup>
           </>
         )}
 
+        {/* 2. INSERTAR */}
         {activeTab === 'insertar' && (
           <>
-            <button
-              type="button"
-              onClick={onToggleDocumentBodyMode}
-              className={`inline-flex flex-col items-center justify-center gap-0.5 h-12 px-3 rounded-md text-[11px] font-medium whitespace-nowrap shrink-0 cursor-pointer ${
-                textEditingTarget === 'document'
-                  ? 'layco-accent-btn'
-                  : 'border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
-              }`}
-            >
-              <FileText className="w-4 h-4" />
-              <span>Documento</span>
-            </button>
-            <button
-              type="button"
-              onClick={onInsertTextBoxMode}
-              className={toolBtn}
-            >
-              <Type className="w-4 h-4" />
-              <span>Cuadro texto</span>
-            </button>
+            <RibbonGroup label="Imágenes">
+              <RibbonTileButton
+                icon={<ImagePlus className="w-4 h-4 text-[#6D28D9]" />}
+                label="Desde equipo"
+                onClick={onImportImages}
+              />
+              <RibbonTileButton
+                icon={<Link2 className="w-4 h-4" />}
+                label="Desde URL"
+                onClick={onImportFromUrl}
+              />
+              <RibbonTileButton
+                icon={<ClipboardPaste className="w-4 h-4" />}
+                label="Portapapeles"
+                onClick={onPasteSystemClipboard}
+              />
+            </RibbonGroup>
 
-            {groupDivider}
-
-            <button
-              type="button"
-              onClick={onImportImages}
-              className="inline-flex flex-col items-center justify-center gap-0.5 h-12 px-3 rounded-md layco-accent-btn text-[11px] font-medium whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <ImagePlus className="w-4 h-4" />
-              <span>Desde archivo</span>
-            </button>
-            <button
-              type="button"
-              onClick={onPasteSystemClipboard}
-              className={toolBtn}
-            >
-              <ClipboardPaste className="w-4 h-4" />
-              <span>Portapapeles</span>
-            </button>
-            <button
-              type="button"
-              onClick={onImportFromUrl}
-              className={toolBtn}
-            >
-              <Link2 className="w-4 h-4" />
-              <span>Desde URL</span>
-            </button>
-
-            {groupDivider}
-
-            <button type="button" onClick={onAddPage} className={toolBtn}>
-              <FilePlus2 className="w-4 h-4" />
-              <span>Nueva página</span>
-            </button>
-            <button type="button" onClick={onDuplicatePage} className={toolBtn}>
-              <CopyPlus className="w-4 h-4" />
-              <span>Duplicar pág.</span>
-            </button>
-
-            {groupDivider}
-
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                onClick={() => onOpenLeftTab('shapes')}
-                className={toolBtn}
-              >
-                <Shapes className="w-4 h-4" />
-                <span>Formas</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => onOpenLeftTab('icons')}
-                className={toolBtn}
-              >
-                <Smile className="w-4 h-4" />
-                <span>Iconos</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => onOpenLeftTab('colors')}
-                className={toolBtn}
-              >
-                <Palette className="w-4 h-4" />
-                <span>Colores</span>
-              </button>
-            </div>
-
-            {groupDivider}
-
-            <div className="flex items-center gap-1">
-              {(
-                [
-                  { id: 'rect', label: 'Rectángulo' },
-                  { id: 'rounded-rect', label: 'Redondeado' },
-                  { id: 'circle', label: 'Círculo' },
-                  { id: 'diamond', label: 'Rombo' },
-                  { id: 'star', label: 'Estrella' },
-                  { id: 'speech-bubble', label: 'Globo' },
-                  { id: 'arrow', label: 'Flecha' },
-                  { id: 'line', label: 'Línea' },
-                ] as const
-              ).map((s) => (
-                <button
-                  key={s.id}
-                  type="button"
-                  onClick={() => onInsertShape(s.id)}
-                  className={compactBtn}
-                >
-                  <span>{s.label}</span>
-                </button>
-              ))}
-            </div>
-
-            {groupDivider}
-
-            {/* Vector Pen, Bucket, Eyedropper & Freehand Drawing Tools */}
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                onClick={() => onSetDrawingTool('select')}
-                title="Herramienta de selección"
-                className={pillToggleBtn(drawingTool === 'select')}
-              >
-                <MousePointer2 className="w-3.5 h-3.5" />
-                <span>Selección</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => onSetDrawingTool('pen')}
-                title="Pluma vectorial (trazos y curvas Bézier)"
-                className={pillToggleBtn(drawingTool === 'pen')}
-              >
-                <PenTool className="w-3.5 h-3.5" />
-                <span>Pluma</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => onSetDrawingTool('bucket')}
-                title="Cubeta de relleno (formas e imágenes)"
-                className={pillToggleBtn(drawingTool === 'bucket')}
-              >
-                <PaintBucket className="w-3.5 h-3.5" />
-                <span>Cubeta</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => onSetDrawingTool('eyedropper')}
-                title="Cuentagotas (muestrear color del lienzo)"
-                className={pillToggleBtn(drawingTool === 'eyedropper')}
-              >
-                <Pipette className="w-3.5 h-3.5" />
-                <span>Gotero</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => onSetDrawingTool('pencil')}
-                title="Lápiz de dibujo libre"
-                className={pillToggleBtn(drawingTool === 'pencil')}
-              >
-                <Pencil className="w-3.5 h-3.5" />
-                <span>Lápiz</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => onSetDrawingTool('brush')}
-                title="Pincel artístico"
-                className={pillToggleBtn(drawingTool === 'brush')}
-              >
-                <Brush className="w-3.5 h-3.5" />
-                <span>Pincel</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => onSetDrawingTool('eraser')}
-                title="Borrador (clic en trazo para eliminar)"
-                className={`h-8 px-2.5 rounded-lg text-xs font-medium inline-flex items-center gap-1 cursor-pointer ${
-                  drawingTool === 'eraser'
-                    ? 'bg-red-50 dark:bg-red-950/50 text-red-700 dark:text-red-300 border border-red-200 dark:border-red-800'
-                    : 'text-slate-600 dark:text-slate-300 hover:bg-[#F5F3FF] dark:hover:bg-slate-800'
-                }`}
-              >
-                <Eraser className="w-3.5 h-3.5" />
-                <span>Borrador</span>
-              </button>
-
-              {(drawingTool === 'pencil' || drawingTool === 'brush' || drawingTool === 'pen') && (
-                <div className="flex items-center gap-1.5 ml-1">
-                  <input
-                    type="color"
-                    value={drawingColor}
-                    onChange={(e) => onSetDrawingColor(e.target.value)}
-                    title="Color de trazo"
-                    className="w-7 h-7 rounded-lg border border-slate-200 cursor-pointer"
-                  />
-                  <input
-                    type="number"
-                    min="0.3"
-                    max="15"
-                    step="0.3"
-                    value={drawingWidthMm}
-                    onChange={(e) =>
-                      onSetDrawingWidth(
-                        Math.max(0.3, parseFloat(e.target.value) || 1)
-                      )
-                    }
-                    title="Grosor en mm"
-                    className="w-14 h-7 px-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 font-mono text-xs"
-                  />
-                </div>
+            <RibbonGroup label="Documentos y Páginas">
+              <RibbonTileButton
+                icon={<FolderOpen className="w-4 h-4 text-[#6D28D9]" />}
+                label="Word / PDF"
+                title="Importar documento Word (.docx), PDF o texto"
+                onClick={onImportDocument}
+              />
+              <RibbonTileButton
+                icon={<FilePlus2 className="w-4 h-4" />}
+                label="Nueva hoja"
+                onClick={onAddPage}
+              />
+              <RibbonTileButton
+                icon={<CopyPlus className="w-4 h-4" />}
+                label="Duplicar hoja"
+                onClick={onDuplicatePage}
+              />
+              {onInsertPageBreak && (
+                <RibbonTileButton
+                  icon={<SplitSquareVertical className="w-4 h-4" />}
+                  label="Salto página"
+                  title="Insertar salto de página desde el cursor (Ctrl+Enter)"
+                  onClick={onInsertPageBreak}
+                />
               )}
-            </div>
+            </RibbonGroup>
+
+            <RibbonGroup label="Tabla y Enlaces">
+              <div className="relative">
+                <RibbonTileButton
+                  icon={<Table2 className="w-4 h-4 text-[#6D28D9]" />}
+                  label="Tabla"
+                  active={tablePickerOpen}
+                  title="Insertar tabla editable en el documento"
+                  onClick={() => setTablePickerOpen((v) => !v)}
+                />
+                {tablePickerOpen && (
+                  <div
+                    onMouseLeave={() => setTablePickerOpen(false)}
+                    className="absolute left-0 top-full mt-1 z-50 w-44 rounded-xl bg-white dark:bg-slate-900 border border-[#EDE9FE] dark:border-slate-700 shadow-xl p-2.5 space-y-2 text-xs"
+                  >
+                    <p className="text-[11px] font-semibold text-slate-700 dark:text-slate-200">
+                      Tabla {hoverTableCell.r} × {hoverTableCell.c}
+                    </p>
+                    <div className="grid grid-cols-6 gap-1">
+                      {Array.from({ length: 36 }).map((_, idx) => {
+                        const r = Math.floor(idx / 6) + 1;
+                        const c = (idx % 6) + 1;
+                        const active =
+                          r <= hoverTableCell.r && c <= hoverTableCell.c;
+                        return (
+                          <button
+                            key={idx}
+                            type="button"
+                            onMouseEnter={() => setHoverTableCell({ r, c })}
+                            onClick={() => {
+                              onInsertTable?.(r, c);
+                              setTablePickerOpen(false);
+                            }}
+                            className={`w-5 h-5 rounded-xs border cursor-pointer transition-colors ${
+                              active
+                                ? 'bg-[#EDE9FE] border-[#6D28D9]'
+                                : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700'
+                            }`}
+                          />
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+              {onInsertHyperlink && (
+                <RibbonTileButton
+                  icon={<Link2 className="w-4 h-4" />}
+                  label="Enlace"
+                  title="Insertar hipervínculo en el texto"
+                  onClick={onInsertHyperlink}
+                />
+              )}
+            </RibbonGroup>
+
+            <RibbonGroup label="Formas y Elementos">
+              <RibbonTileButton
+                icon={<RectangleHorizontal className="w-4 h-4" />}
+                label="Rectángulo"
+                active={pendingShapeToDraw === 'rect'}
+                onClick={() =>
+                  onArmDrawShape ? onArmDrawShape('rect') : onInsertShape('rect')
+                }
+              />
+              <RibbonTileButton
+                icon={<Circle className="w-4 h-4" />}
+                label="Círculo"
+                active={pendingShapeToDraw === 'circle'}
+                onClick={() =>
+                  onArmDrawShape
+                    ? onArmDrawShape('circle')
+                    : onInsertShape('circle')
+                }
+              />
+              <RibbonTileButton
+                icon={<Minus className="w-4 h-4" />}
+                label="Línea"
+                active={pendingShapeToDraw === 'line'}
+                onClick={() =>
+                  onArmDrawShape ? onArmDrawShape('line') : onInsertShape('line')
+                }
+              />
+              <RibbonTileButton
+                icon={<Star className="w-4 h-4" />}
+                label="Estrella"
+                active={pendingShapeToDraw === 'star'}
+                onClick={() =>
+                  onArmDrawShape ? onArmDrawShape('star') : onInsertShape('star')
+                }
+              />
+              <RibbonTileButton
+                icon={<Shapes className="w-4 h-4 text-[#6D28D9]" />}
+                label="Galería"
+                onClick={() => onOpenLeftTab('elements')}
+              />
+            </RibbonGroup>
+
+            <RibbonGroup label="Plantillas de cuadrícula" last>
+              <RibbonTileButton
+                icon={<Columns2 className="w-4 h-4" />}
+                label="2 por hoja"
+                onClick={() => onApplyQuickTemplate('2')}
+              />
+              <RibbonTileButton
+                icon={<LayoutGrid className="w-4 h-4" />}
+                label="4 por hoja"
+                onClick={() => onApplyQuickTemplate('4')}
+              />
+              <RibbonTileButton
+                icon={<Sparkles className="w-4 h-4" />}
+                label="9 carnet"
+                onClick={() => onApplyQuickTemplate('9')}
+              />
+            </RibbonGroup>
           </>
         )}
 
+        {/* 3. DISEÑO */}
         {activeTab === 'diseno' && (
           <>
-            <span className="text-[11px] font-semibold text-slate-500 mr-1 whitespace-nowrap">
-              Plantillas rápidas:
-            </span>
-            {(
-              [
-                { id: '1', label: '1 / pág.' },
-                { id: '2', label: '2 / pág.' },
-                { id: '4', label: '4 / pág.' },
-                { id: '6', label: '6 / pág.' },
-                { id: '9', label: '9 / pág.' },
-                { id: '12', label: '12 / pág.' },
-                { id: 'id-photo', label: 'Credencial' },
-                { id: 'labels', label: 'Etiquetas' },
-              ] as const
-            ).map((tpl) => (
-              <button
-                key={tpl.id}
-                type="button"
-                onClick={() => onApplyQuickTemplate(tpl.id)}
-                className={`h-8 px-2.5 rounded-lg border text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer ${
-                  page.templateConfig?.presetId === tpl.id
-                    ? 'border-[#6D28D9] bg-[#F5F3FF] dark:bg-violet-950/50 text-[#6D28D9] dark:text-violet-300'
-                    : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-[#F5F3FF] dark:hover:bg-slate-800'
-                }`}
-              >
-                {tpl.label}
-              </button>
-            ))}
+            <RibbonGroup label="Tamaño de hoja">
+              {(['A4', 'Carta', 'Oficio', 'Legal'] as PaperPresetId[]).map((preset) => (
+                <RibbonTileButton
+                  key={preset}
+                  icon={<FileText className="w-4 h-4" />}
+                  label={preset}
+                  active={page.paperPreset === preset}
+                  onClick={() => onChangePaperPreset(preset)}
+                />
+              ))}
+            </RibbonGroup>
 
-            {groupDivider}
-
-            <label className="inline-flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300">
-              <span>Papel:</span>
-              <select
-                value={page.paperPreset}
-                onChange={(e) =>
-                  onChangePaperPreset(e.target.value as PaperPresetId)
+            <RibbonGroup label="Orientación">
+              <RibbonTileButton
+                icon={
+                  <div
+                    className={`border-2 border-current rounded-xs ${
+                      page.orientation === 'vertical' ? 'w-3 h-4' : 'w-4 h-3'
+                    }`}
+                  />
                 }
-                className="h-8 px-2 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs"
-              >
-                <option value="A4">A4</option>
-                <option value="Carta">Carta</option>
-                <option value="Oficio">Oficio</option>
-                <option value="Legal">Legal</option>
-                <option value="A3">A3</option>
-                <option value="Personalizado">Personalizado</option>
-              </select>
-            </label>
+                label={page.orientation === 'horizontal' ? 'Horizontal' : 'Vertical'}
+                active={page.orientation === 'horizontal'}
+                onClick={onToggleOrientation}
+              />
+            </RibbonGroup>
 
-            <button
-              type="button"
-              onClick={onToggleOrientation}
-              className={compactBtn}
-            >
-              <FlipHorizontal2 className="w-3.5 h-3.5" />
-              <span>
-                Orientación:{' '}
-                {page.orientation === 'vertical' ? 'Vertical' : 'Horizontal'}
-              </span>
-            </button>
+            <RibbonGroup label="Márgenes de página">
+              {[
+                { label: 'Estrecho', mm: 5 },
+                { label: 'Estándar', mm: 10 },
+                { label: 'Normal', mm: 20 },
+                { label: 'Amplio', mm: 25 },
+              ].map((m) => {
+                const isCurr =
+                  Math.abs(page.marginsMm.top - m.mm) < 0.5 &&
+                  Math.abs(page.marginsMm.left - m.mm) < 0.5;
+                return (
+                  <RibbonTileButton
+                    key={m.label}
+                    icon={<Square className="w-4 h-4 border-dashed" />}
+                    label={`${m.label} (${m.mm}mm)`}
+                    active={isCurr}
+                    onClick={() =>
+                      onApplyMarginsPreset({
+                        top: m.mm,
+                        right: m.mm,
+                        bottom: m.mm,
+                        left: m.mm,
+                      })
+                    }
+                  />
+                );
+              })}
+            </RibbonGroup>
+
+            <RibbonGroup label="Tema y Color" last>
+              <RibbonTileButton
+                icon={<Palette className="w-4 h-4 text-[#6D28D9]" />}
+                label="Paletas"
+                onClick={() => onOpenLeftTab('draw')}
+              />
+              <RibbonTileButton
+                icon={<Check className="w-4 h-4" />}
+                label="Ver márgenes"
+                active={showMarginGuides}
+                onClick={() => onToggleViewFlag('showMarginGuides')}
+              />
+            </RibbonGroup>
           </>
         )}
 
-        {activeTab === 'disposicion' && (
-          <>
-            <label className="inline-flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300">
-              <span>Papel:</span>
-              <select
-                value={page.paperPreset}
-                onChange={(e) =>
-                  onChangePaperPreset(e.target.value as PaperPresetId)
-                }
-                className="h-7 px-2 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs"
-              >
-                <option value="A4">A4</option>
-                <option value="Carta">Carta</option>
-                <option value="Oficio">Oficio</option>
-                <option value="Legal">Legal</option>
-                <option value="A3">A3</option>
-                <option value="Personalizado">Personalizado</option>
-              </select>
-            </label>
-
-            <button
-              type="button"
-              onClick={onToggleOrientation}
-              className={compactBtn}
-            >
-              <FlipHorizontal2 className="w-3.5 h-3.5" />
-              <span>
-                {page.orientation === 'vertical' ? 'Vertical' : 'Horizontal'}
-              </span>
-            </button>
-
-            {groupDivider}
-
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                disabled={!hasSelection}
-                onClick={() => onAlign('left')}
-                title="Alinear a la izquierda"
-                className={compactBtn}
-              >
-                <AlignStartVertical className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                disabled={!hasSelection}
-                onClick={() => onAlign('centerH')}
-                title="Centrar horizontalmente"
-                className={compactBtn}
-              >
-                <AlignCenterVertical className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                disabled={!hasSelection}
-                onClick={() => onAlign('right')}
-                title="Alinear a la derecha"
-                className={compactBtn}
-              >
-                <AlignEndVertical className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                disabled={!hasSelection}
-                onClick={() => onAlign('top')}
-                title="Alinear arriba"
-                className={compactBtn}
-              >
-                <AlignStartHorizontal className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                disabled={!hasSelection}
-                onClick={() => onAlign('centerV')}
-                title="Centrar verticalmente"
-                className={compactBtn}
-              >
-                <AlignCenterHorizontal className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                disabled={!hasSelection}
-                onClick={() => onAlign('bottom')}
-                title="Alinear abajo"
-                className={compactBtn}
-              >
-                <AlignEndHorizontal className="w-3.5 h-3.5" />
-              </button>
-            </div>
-
-            {groupDivider}
-
-            <button
-              type="button"
-              onClick={() => onDistribute('horizontal')}
-              className={compactBtn}
-            >
-              <span>Distribuir H</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => onDistribute('vertical')}
-              className={compactBtn}
-            >
-              <span>Distribuir V</span>
-            </button>
-
-            {groupDivider}
-
-            <button
-              type="button"
-              disabled={!hasSelection}
-              onClick={() => onLayerAction('front')}
-              className={compactBtn}
-            >
-              <ArrowUpToLine className="w-3.5 h-3.5" />
-              <span>Al frente</span>
-            </button>
-            <button
-              type="button"
-              disabled={!hasSelection}
-              onClick={() => onLayerAction('back')}
-              className={compactBtn}
-            >
-              <ArrowDownToLine className="w-3.5 h-3.5" />
-              <span>Al fondo</span>
-            </button>
-            <button
-              type="button"
-              disabled={!hasSelection}
-              onClick={onToggleLockSelected}
-              className={compactBtn}
-            >
-              <Lock className="w-3.5 h-3.5" />
-              <span>Bloquear / Fijar</span>
-            </button>
-
-            {groupDivider}
-
-            <button
-              type="button"
-              disabled={selectedCount < 2}
-              onClick={onGroupSelected}
-              title="Agrupar selección (Ctrl+G)"
-              className={compactBtn}
-            >
-              <Group className="w-3.5 h-3.5" />
-              <span>Agrupar</span>
-            </button>
-            <button
-              type="button"
-              disabled={!hasGroupedSelection}
-              onClick={onUngroupSelected}
-              title="Desagrupar selección (Ctrl+Shift+G)"
-              className={compactBtn}
-            >
-              <Ungroup className="w-3.5 h-3.5" />
-              <span>Desagrupar</span>
-            </button>
-          </>
-        )}
-
-        {activeTab === 'imagenes' && (
-          <>
-            <button
-              type="button"
-              disabled={!hasImageSelection}
-              onClick={onOpenCropModal}
-              className={toolBtn}
-            >
-              <Crop className="w-4 h-4" />
-              <span>Recortar</span>
-            </button>
-            <button
-              type="button"
-              disabled={!hasImageSelection}
-              onClick={onResetCrop}
-              className={toolBtn}
-            >
-              <RotateCcw className="w-4 h-4" />
-              <span>Restablecer</span>
-            </button>
-
-            {groupDivider}
-
-            <button
-              type="button"
-              disabled={!hasImageSelection}
-              onClick={() => onSmartFit('fitMargins')}
-              className={compactBtn}
-            >
-              <Maximize className="w-3.5 h-3.5" />
-              <span>Ajustar a márgenes</span>
-            </button>
-            <button
-              type="button"
-              disabled={!hasImageSelection}
-              onClick={() => onSmartFit('fitPage')}
-              className={compactBtn}
-            >
-              <Maximize2 className="w-3.5 h-3.5" />
-              <span>Ajustar a hoja completa</span>
-            </button>
-            <button
-              type="button"
-              disabled={!hasImageSelection}
-              onClick={() => onSmartFit('fillMarginsCrop')}
-              className={compactBtn}
-            >
-              <Crop className="w-3.5 h-3.5 text-amber-600" />
-              <span>Rellenar (recorte)</span>
-            </button>
-            <button
-              type="button"
-              disabled={!hasImageSelection}
-              onClick={() => onSmartFit('restoreOriginal')}
-              className={compactBtn}
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span>Proporción original</span>
-            </button>
-
-            {groupDivider}
-
-            <button
-              type="button"
-              disabled={!hasSelection}
-              onClick={() => onRotate(-90)}
-              className={compactBtn}
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span>-90°</span>
-            </button>
-            <button
-              type="button"
-              disabled={!hasSelection}
-              onClick={() => onRotate(90)}
-              className={compactBtn}
-            >
-              <RotateCw className="w-3.5 h-3.5" />
-              <span>+90°</span>
-            </button>
-            <button
-              type="button"
-              disabled={!hasSelection}
-              onClick={() => onFlipSelected('x')}
-              title="Voltear horizontalmente"
-              className={compactBtn}
-            >
-              <FlipHorizontal2 className="w-3.5 h-3.5" />
-              <span>Voltear H</span>
-            </button>
-            <button
-              type="button"
-              disabled={!hasSelection}
-              onClick={() => onFlipSelected('y')}
-              title="Voltear verticalmente"
-              className={compactBtn}
-            >
-              <FlipVertical2 className="w-3.5 h-3.5" />
-              <span>Voltear V</span>
-            </button>
-          </>
-        )}
-
-        {activeTab === 'formato' && (
-          <>
-            <button
-              type="button"
-              disabled={!hasSelection}
-              onClick={onOpenRightFormatTab}
-              className="inline-flex items-center gap-1.5 h-8 px-3 rounded-md layco-accent-btn text-xs font-medium disabled:opacity-40 cursor-pointer"
-            >
-              <SlidersHorizontal className="w-3.5 h-3.5" />
-              <span>Abrir rueda de colores, bordes y ajustes</span>
-            </button>
-
-            {groupDivider}
-
-            <button
-              type="button"
-              disabled={!hasImageSelection}
-              onClick={onApplyStyleToTemplate}
-              title="Copiar bordes, esquinas redondeadas y sombra a todas las imágenes de la plantilla"
-              className={compactBtn}
-            >
-              <Sparkles className="w-3.5 h-3.5" />
-              <span>Aplicar estilo a toda la plantilla</span>
-            </button>
-          </>
-        )}
-
+        {/* 4. REVISAR */}
         {activeTab === 'revisar' && (
           <>
-            <button
-              type="button"
-              onClick={onOpenFindReplace}
-              className="inline-flex flex-col items-center justify-center gap-0.5 h-12 px-3 rounded-xl layco-accent-btn text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <Search className="w-4 h-4" />
-              <span>Buscar y reemplazar</span>
-            </button>
+            <RibbonGroup label="Idioma y Búsqueda">
+              <RibbonTileButton
+                icon={<Search className="w-4 h-4 text-[#6D28D9]" />}
+                label="Buscar y reemp."
+                onClick={onOpenFindReplace}
+              />
+              <RibbonTileButton
+                icon={<BookOpenCheck className="w-4 h-4" />}
+                label={spellCheckEnabled ? 'Ortografía: Sí' : 'Ortografía: No'}
+                active={spellCheckEnabled}
+                onClick={onToggleSpellCheck}
+              />
+            </RibbonGroup>
 
-            <button
-              type="button"
-              onClick={onToggleSpellCheck}
-              className={pillToggleBtn(spellCheckEnabled)}
-            >
-              <SpellCheck className="w-4 h-4" />
-              <span>
-                Corrección ortográfica: {spellCheckEnabled ? 'Activa' : 'Pausada'}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={onOpenOutlinePanel}
-              className={toolBtn}
-            >
-              <ListTree className="w-4 h-4" />
-              <span>Esquema</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={onSaveVersionSnapshot}
-              className={toolBtn}
-            >
-              <Save className="w-4 h-4" />
-              <span>Guardar versión</span>
-            </button>
-
-            {groupDivider}
-
-            <div className="flex items-center gap-3 px-3 py-1.5 rounded-xl bg-[#FAF9FE] dark:bg-slate-800/60 border border-[#EDE9FE] dark:border-slate-700 text-[11px]">
-              <BookOpenCheck className="w-4 h-4 text-[#6D28D9] dark:text-violet-400 shrink-0" />
-              <div className="leading-tight font-mono tabular-nums">
-                <p className="font-semibold text-slate-800 dark:text-slate-100">
-                  Página: {textCounts.pageWords} pal. ·{' '}
-                  {textCounts.pageCharsWithSpaces} car. (sin esp.:{' '}
-                  {textCounts.pageCharsNoSpaces})
-                </p>
-                <p className="text-[10px] text-slate-500">
-                  Documento total: {textCounts.projectWords} palabras ·{' '}
-                  {textCounts.projectCharsWithSpaces} caracteres
-                </p>
+            <RibbonGroup label="Conteo del documento">
+              <div className="px-3 py-1 rounded-lg bg-[#FAF9FE] dark:bg-slate-800 border border-[#EDE9FE] dark:border-slate-700 text-[11px] text-slate-700 dark:text-slate-200 flex items-center gap-4">
+                <div>
+                  <span className="text-slate-400 block text-[10px]">Página actual</span>
+                  <span className="font-semibold tabular-nums">
+                    {textCounts.pageWords} pal. · {textCounts.pageCharsWithSpaces} car.
+                  </span>
+                </div>
+                <div className="h-6 w-px bg-[#EDE9FE] dark:bg-slate-700" />
+                <div>
+                  <span className="text-slate-400 block text-[10px]">Documento total</span>
+                  <span className="font-semibold tabular-nums">
+                    {textCounts.projectWords} pal. · {textCounts.projectCharsWithSpaces} car.
+                  </span>
+                </div>
               </div>
-            </div>
+            </RibbonGroup>
+
+            <RibbonGroup label="Versiones y Esquema" last>
+              <RibbonTileButton
+                icon={<ListTree className="w-4 h-4" />}
+                label="Esquema"
+                onClick={() => onOpenLeftTab('layers')}
+              />
+              <RibbonTileButton
+                icon={<Save className="w-4 h-4 text-[#6D28D9]" />}
+                label="Guardar versión"
+                onClick={onSaveVersionSnapshot}
+              />
+              <RibbonTileButton
+                icon={<History className="w-4 h-4" />}
+                label="Historial"
+                onClick={() => onOpenLeftTab('resources')}
+              />
+            </RibbonGroup>
           </>
         )}
 
+        {/* 5. VISTA */}
         {activeTab === 'vista' && (
           <>
-            <button
-              type="button"
-              onClick={() => onToggleViewFlag('showRulers')}
-              className={pillToggleBtn(showRulers)}
-            >
-              <Ruler className="w-3.5 h-3.5" />
-              <span>Reglas</span>
-            </button>
+            <RibbonGroup label="Disposición de hojas">
+              <RibbonTileButton
+                icon={<FileText className="w-4 h-4" />}
+                label="1 Página"
+                active={viewLayout === 'single'}
+                onClick={() => onChangeViewLayout('single')}
+              />
+              <RibbonTileButton
+                icon={<Columns2 className="w-4 h-4" />}
+                label="Paralelo"
+                active={viewLayout === 'double'}
+                onClick={() => onChangeViewLayout('double')}
+              />
+              <RibbonTileButton
+                icon={<LayoutGrid className="w-4 h-4" />}
+                label="Multi-hoja"
+                active={viewLayout === 'continuous'}
+                onClick={() => onChangeViewLayout('continuous')}
+              />
+            </RibbonGroup>
 
-            <button
-              type="button"
-              onClick={() => onToggleViewFlag('showGrid')}
-              className={pillToggleBtn(showGrid)}
-            >
-              <Grid2x2 className="w-3.5 h-3.5" />
-              <span>Cuadrícula visual</span>
-            </button>
+            <RibbonGroup label="Zoom">
+              <RibbonTileButton
+                icon={<Maximize className="w-4 h-4" />}
+                label="Ajustar hoja"
+                onClick={() => onZoomPreset('full')}
+              />
+              <RibbonTileButton
+                icon={<Maximize2 className="w-4 h-4" />}
+                label="Ancho"
+                onClick={() => onZoomPreset('width')}
+              />
+              <div className="flex items-center gap-1 px-1">
+                <RibbonIconButton
+                  icon={<ZoomOut className="w-3.5 h-3.5" />}
+                  title="Alejar"
+                  onClick={() =>
+                    onZoomChange(Math.max(0.2, Number((zoom - 0.1).toFixed(2))))
+                  }
+                />
+                <span className="text-[11px] font-mono tabular-nums w-10 text-center">
+                  {Math.round(zoom * 100)}%
+                </span>
+                <RibbonIconButton
+                  icon={<ZoomIn className="w-3.5 h-3.5" />}
+                  title="Acercar"
+                  onClick={() =>
+                    onZoomChange(Math.min(3, Number((zoom + 0.1).toFixed(2))))
+                  }
+                />
+              </div>
+            </RibbonGroup>
 
-            <button
-              type="button"
-              onClick={() => onToggleViewFlag('snapToGrid')}
-              className={pillToggleBtn(snapToGrid)}
-            >
-              <span>Ajustar a cuadrícula</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => onToggleViewFlag('showMarginGuides')}
-              className={pillToggleBtn(showMarginGuides)}
-            >
-              <span>Márgenes</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => onToggleViewFlag('snapToGuides')}
-              className={pillToggleBtn(snapToGuides)}
-            >
-              <Magnet className="w-3.5 h-3.5" />
-              <span>Guías inteligentes</span>
-            </button>
-
-            {groupDivider}
-
-            <button
-              type="button"
-              onClick={() =>
-                onZoomChange(Math.max(0.2, Number((zoom - 0.1).toFixed(2))))
-              }
-              className={compactBtn}
-            >
-              <ZoomOut className="w-3.5 h-3.5" />
-            </button>
-            <span className="font-mono tabular-nums text-xs w-11 text-center">
-              {Math.round(zoom * 100)}%
-            </span>
-            <button
-              type="button"
-              onClick={() =>
-                onZoomChange(Math.min(3.0, Number((zoom + 0.1).toFixed(2))))
-              }
-              className={compactBtn}
-            >
-              <ZoomIn className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => onZoomPreset('full')}
-              className={compactBtn}
-            >
-              <span>Página completa</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => onZoomPreset('width')}
-              className={compactBtn}
-            >
-              <span>Ancho de página</span>
-            </button>
-
-            {groupDivider}
-
-            <button
-              type="button"
-              onClick={() => onSetDrawingTool('select')}
-              title="Cursor de selección (Esc)"
-              className={pillToggleBtn(drawingTool === 'select')}
-            >
-              <MousePointer2 className="w-3.5 h-3.5" />
-              <span>Selección</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => onSetDrawingTool('pan')}
-              title="Desplazar lienzo (o mantén Espacio + arrastrar)"
-              className={pillToggleBtn(drawingTool === 'pan')}
-            >
-              <Hand className="w-3.5 h-3.5" />
-              <span>Mano</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => onSetDrawingTool('zoom')}
-              title="Zoom interactivo (clic acerca · Alt+clic aleja)"
-              className={pillToggleBtn(drawingTool === 'zoom')}
-            >
-              <Search className="w-3.5 h-3.5" />
-              <span>Lupa</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => onSetDrawingTool('measure')}
-              title="Medición precisa (arrastra sobre la hoja para medir distancia en mm/cm)"
-              className={pillToggleBtn(drawingTool === 'measure')}
-            >
-              <Ruler className="w-3.5 h-3.5" />
-              <span>Medir</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => onZoomPreset('center')}
-              className={compactBtn}
-            >
-              <span>Centrar hoja</span>
-            </button>
+            <RibbonGroup label="Guías y Paneles" last>
+              <RibbonTileButton
+                icon={<Ruler className="w-4 h-4" />}
+                label="Reglas"
+                active={showRulers}
+                onClick={() => onToggleViewFlag('showRulers')}
+              />
+              <RibbonTileButton
+                icon={<Grid2x2 className="w-4 h-4" />}
+                label="Cuadrícula"
+                active={showGrid}
+                onClick={() => onToggleViewFlag('showGrid')}
+              />
+              <RibbonTileButton
+                icon={<Magnet className="w-4 h-4" />}
+                label="Ajuste mag."
+                active={snapToGrid || snapToGuides}
+                onClick={() => onToggleViewFlag('snapToGuides')}
+              />
+              <RibbonTileButton
+                icon={<PanelLeft className="w-4 h-4" />}
+                label="Cajón izq."
+                active={leftDrawerOpen}
+                onClick={onToggleLeftDrawer}
+              />
+              <RibbonTileButton
+                icon={<PanelRight className="w-4 h-4" />}
+                label="Propiedades"
+                active={!rightCollapsed}
+                onClick={onToggleRightPanel}
+              />
+            </RibbonGroup>
           </>
         )}
 
-        {activeTab === 'impresion' && (
+        {/* 6. COMPLEMENTOS */}
+        {activeTab === 'complementos' && (
           <>
-            <button
-              type="button"
-              onClick={onOpenPrintPreview}
-              className="inline-flex flex-col items-center justify-center gap-0.5 h-12 px-3 rounded-md layco-accent-btn text-[11px] font-medium whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <Printer className="w-4 h-4" />
-              <span>Imprimir (Ctrl+P)</span>
-            </button>
-            <button
-              type="button"
-              onClick={onExportPdf}
-              className={toolBtn}
-            >
-              <Download className="w-4 h-4" />
-              <span>Exportar PDF</span>
-            </button>
-            {groupDivider}
-            <button
-              type="button"
-              onClick={onOpenQueue}
-              className={compactBtn}
-            >
-              <span>Cola e historial de trabajos</span>
-            </button>
+            <RibbonGroup label="Centro de Salida">
+              <RibbonTileButton
+                icon={<Printer className="w-4 h-4 text-[#6D28D9]" />}
+                label="Centro Imprimir"
+                onClick={onOpenPrintCenter}
+              />
+              <RibbonTileButton
+                icon={<Download className="w-4 h-4" />}
+                label="Exportar PDF"
+                onClick={onExportPdf}
+              />
+              <RibbonTileButton
+                icon={<ListTree className="w-4 h-4" />}
+                label="Cola trabajos"
+                onClick={onOpenQueue}
+              />
+            </RibbonGroup>
+
+            <RibbonGroup label="Utilidades Print App" last>
+              <RibbonTileButton
+                icon={<Puzzle className="w-4 h-4 text-[#6D28D9]" />}
+                label="Ajustes app"
+                onClick={onOpenSettings}
+              />
+              <RibbonTileButton
+                icon={<BookOpenCheck className="w-4 h-4" />}
+                label="Atajos y ayuda"
+                onClick={onOpenHelp}
+              />
+            </RibbonGroup>
           </>
         )}
       </div>

@@ -142,3 +142,34 @@ input[type="range"] {
 .layco-richtext-content li {
   margin-bottom: 1.5pt;
 }
+
+.layco-richtext-content table {
+  border-collapse: collapse;
+  width: 100%;
+  margin: 4pt 0;
+  table-layout: fixed;
+}
+
+.layco-richtext-content td,
+.layco-richtext-content th {
+  border: 1px solid #cbd5e1;
+  padding: 4px 6px;
+  vertical-align: top;
+  word-break: break-word;
+}
+
+.layco-richtext-content img {
+  max-width: 100%;
+  height: auto;
+  display: inline-block;
+  vertical-align: middle;
+}
+
+.layco-richtext-content a {
+  color: #6d28d9;
+  text-decoration: underline;
+}
+
+.layco-richtext-content [data-wrap-obstacle="true"] {
+  pointer-events: none;
+}

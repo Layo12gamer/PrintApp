@@ -7,6 +7,7 @@ import type {
   ProjectVersionSnapshot,
   SavedTemplate,
 } from '../types/print';
+import { DEFAULT_CURSOR_CONFIG } from './cursors';
 
 interface ProjectVersionRecord extends ProjectVersionSnapshot {
   projectId: string;
@@ -49,37 +50,103 @@ const DB_VERSION = 3;
 
 let dbPromise: Promise<IDBPDatabase<LaycoPrintDB>> | null = null;
 
-export function getDb(): Promise<IDBPDatabase<LaycoPrintDB>> {
-  if (!dbPromise) {
-    dbPromise = openDB<LaycoPrintDB>(DB_NAME, DB_VERSION, {
-      upgrade(db) {
-        if (!db.objectStoreNames.contains('projects')) {
-          const projectStore = db.createObjectStore('projects', { keyPath: 'id' });
-          projectStore.createIndex('by-updated', 'updatedAt');
-        }
-        if (!db.objectStoreNames.contains('images')) {
-          const imageStore = db.createObjectStore('images', { keyPath: 'id' });
-          imageStore.createIndex('by-created', 'createdAt');
-        }
-        if (!db.objectStoreNames.contains('jobs')) {
-          const jobStore = db.createObjectStore('jobs', { keyPath: 'id' });
-          jobStore.createIndex('by-updated', 'updatedAt');
-        }
-        if (!db.objectStoreNames.contains('settings')) {
-          db.createObjectStore('settings', { keyPath: 'id' });
-        }
-        if (!db.objectStoreNames.contains('templates')) {
-          const tplStore = db.createObjectStore('templates', { keyPath: 'id' });
-          tplStore.createIndex('by-created', 'createdAt');
-        }
-        if (!db.objectStoreNames.contains('versions')) {
-          const verStore = db.createObjectStore('versions', { keyPath: 'id' });
-          verStore.createIndex('by-project', 'projectId');
-        }
-      },
-    });
+export async function getDb(): Promise<IDBPDatabase<LaycoPrintDB>> {
+  if (dbPromise) {
+    try {
+      const existing = await dbPromise;
+      return existing;
+    } catch {
+      dbPromise = null;
+    }
   }
+
+  dbPromise = openDB<LaycoPrintDB>(DB_NAME, DB_VERSION, {
+    upgrade(db) {
+      if (!db.objectStoreNames.contains('projects')) {
+        const projectStore = db.createObjectStore('projects', { keyPath: 'id' });
+        projectStore.createIndex('by-updated', 'updatedAt');
+      }
+      if (!db.objectStoreNames.contains('images')) {
+        const imageStore = db.createObjectStore('images', { keyPath: 'id' });
+        imageStore.createIndex('by-created', 'createdAt');
+      }
+      if (!db.objectStoreNames.contains('jobs')) {
+        const jobStore = db.createObjectStore('jobs', { keyPath: 'id' });
+        jobStore.createIndex('by-updated', 'updatedAt');
+      }
+      if (!db.objectStoreNames.contains('settings')) {
+        db.createObjectStore('settings', { keyPath: 'id' });
+      }
+      if (!db.objectStoreNames.contains('templates')) {
+        const tplStore = db.createObjectStore('templates', { keyPath: 'id' });
+        tplStore.createIndex('by-created', 'createdAt');
+      }
+      if (!db.objectStoreNames.contains('versions')) {
+        const verStore = db.createObjectStore('versions', { keyPath: 'id' });
+        verStore.createIndex('by-project', 'projectId');
+      }
+    },
+    blocked() {
+      console.warn('Conexión a IndexedDB bloqueada temporalmente por otra pestaña.');
+    },
+    blocking() {
+      dbPromise = null;
+    },
+    terminated() {
+      dbPromise = null;
+    },
+  })
+    .then((db) => {
+      try {
+        db.onclose = () => {
+          dbPromise = null;
+        };
+        db.onversionchange = () => {
+          try {
+            db.close();
+          } catch {
+            // ignore
+          }
+          dbPromise = null;
+        };
+      } catch {
+        // ignore
+      }
+      return db;
+    })
+    .catch((err) => {
+      dbPromise = null;
+      throw err;
+    });
+
   return dbPromise;
+}
+
+/**
+ * Resilient database execution wrapper. Automatically re-opens connection if
+ * the database was closing, closed, or interrupted.
+ */
+export async function withDb<T>(
+  operation: (db: IDBPDatabase<LaycoPrintDB>) => Promise<T>
+): Promise<T> {
+  let db = await getDb();
+  try {
+    return await operation(db);
+  } catch (err: unknown) {
+    const isClosingOrInvalid =
+      err instanceof Error &&
+      (err.name === 'InvalidStateError' ||
+        err.message.includes('closing') ||
+        err.message.includes('closed') ||
+        err.message.includes('The database connection is closing'));
+
+    if (isClosingOrInvalid) {
+      dbPromise = null;
+      db = await getDb();
+      return await operation(db);
+    }
+    throw err;
+  }
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -122,123 +189,139 @@ export const DEFAULT_SETTINGS: AppSettings = {
   quickActions: ['import', 'templates', 'save', 'pdf'],
   spellCheckEnabled: true,
   customTextStyles: [],
+  cursorConfig: DEFAULT_CURSOR_CONFIG,
+  eraserSizeMm: 6,
 };
 
 export async function loadSettings(): Promise<AppSettings> {
-  const db = await getDb();
-  const stored = await db.get('settings', 'default');
-  return stored ? { ...DEFAULT_SETTINGS, ...stored } : DEFAULT_SETTINGS;
+  return withDb(async (db) => {
+    const stored = await db.get('settings', 'default');
+    return stored
+      ? {
+          ...DEFAULT_SETTINGS,
+          ...stored,
+          cursorConfig: {
+            ...DEFAULT_CURSOR_CONFIG,
+            ...(stored.cursorConfig || {}),
+          },
+        }
+      : DEFAULT_SETTINGS;
+  });
 }
 
 export async function saveSettings(settings: AppSettings): Promise<void> {
-  const db = await getDb();
-  await db.put('settings', settings);
+  return withDb(async (db) => {
+    await db.put('settings', settings);
+  });
 }
 
 // Project Modification Versions (IndexedDB)
 export async function listProjectVersions(
   projectId: string
 ): Promise<ProjectVersionSnapshot[]> {
-  const db = await getDb();
-  const all = await db.getAllFromIndex('versions', 'by-project', projectId);
-  return all.sort((a, b) => b.createdAt - a.createdAt);
+  return withDb(async (db) => {
+    const all = await db.getAllFromIndex('versions', 'by-project', projectId);
+    return all.sort((a, b) => b.createdAt - a.createdAt);
+  });
 }
 
 export async function saveProjectVersion(
   projectId: string,
   snapshot: ProjectVersionSnapshot
 ): Promise<void> {
-  const db = await getDb();
-  await db.put('versions', { ...snapshot, projectId });
-  const existing = await listProjectVersions(projectId);
-  if (existing.length > 25) {
-    for (const old of existing.slice(25)) {
-      await db.delete('versions', old.id);
+  return withDb(async (db) => {
+    await db.put('versions', { ...snapshot, projectId });
+    const existing = await listProjectVersions(projectId);
+    if (existing.length > 25) {
+      for (const old of existing.slice(25)) {
+        await db.delete('versions', old.id);
+      }
     }
-  }
+  });
 }
 
 export async function deleteProjectVersion(id: string): Promise<void> {
-  const db = await getDb();
-  await db.delete('versions', id);
+  return withDb((db) => db.delete('versions', id));
 }
 
 // Projects
 export async function listProjects(): Promise<PrintProject[]> {
-  const db = await getDb();
-  const all = await db.getAllFromIndex('projects', 'by-updated');
-  return all.reverse();
+  return withDb(async (db) => {
+    const all = await db.getAllFromIndex('projects', 'by-updated');
+    return all.reverse();
+  });
 }
 
 export async function getProject(id: string): Promise<PrintProject | undefined> {
-  const db = await getDb();
-  return db.get('projects', id);
+  return withDb((db) => db.get('projects', id));
 }
 
 export async function saveProject(project: PrintProject): Promise<void> {
-  const db = await getDb();
-  await db.put('projects', project);
+  return withDb(async (db) => {
+    await db.put('projects', project);
+  });
 }
 
 export async function deleteProject(id: string): Promise<void> {
-  const db = await getDb();
-  await db.delete('projects', id);
+  return withDb((db) => db.delete('projects', id));
 }
 
 // Images (intact originals)
 export async function saveImageAsset(asset: ImageAsset): Promise<void> {
-  const db = await getDb();
-  await db.put('images', asset);
+  return withDb(async (db) => {
+    await db.put('images', asset);
+  });
 }
 
 export async function getImageAsset(id: string): Promise<ImageAsset | undefined> {
-  const db = await getDb();
-  return db.get('images', id);
+  return withDb((db) => db.get('images', id));
 }
 
 export async function listImageAssets(): Promise<ImageAsset[]> {
-  const db = await getDb();
-  const all = await db.getAllFromIndex('images', 'by-created');
-  return all.reverse();
+  return withDb(async (db) => {
+    const all = await db.getAllFromIndex('images', 'by-created');
+    return all.reverse();
+  });
 }
 
 export async function deleteImageAsset(id: string): Promise<void> {
-  const db = await getDb();
-  await db.delete('images', id);
+  return withDb((db) => db.delete('images', id));
 }
 
 // Saved Custom Templates
 export async function listSavedTemplates(): Promise<SavedTemplate[]> {
-  const db = await getDb();
-  const all = await db.getAllFromIndex('templates', 'by-created');
-  return all.reverse();
+  return withDb(async (db) => {
+    const all = await db.getAllFromIndex('templates', 'by-created');
+    return all.reverse();
+  });
 }
 
 export async function saveCustomTemplate(template: SavedTemplate): Promise<void> {
-  const db = await getDb();
-  await db.put('templates', template);
+  return withDb(async (db) => {
+    await db.put('templates', template);
+  });
 }
 
 export async function deleteCustomTemplate(id: string): Promise<void> {
-  const db = await getDb();
-  await db.delete('templates', id);
+  return withDb((db) => db.delete('templates', id));
 }
 
 // Print Jobs & Recovery Queue
 export async function listPrintJobs(): Promise<PrintJob[]> {
-  const db = await getDb();
-  const all = await db.getAllFromIndex('jobs', 'by-updated');
-  return all.reverse();
+  return withDb(async (db) => {
+    const all = await db.getAllFromIndex('jobs', 'by-updated');
+    return all.reverse();
+  });
 }
 
 export async function savePrintJob(job: PrintJob): Promise<void> {
-  const db = await getDb();
-  await db.put('jobs', job);
+  return withDb(async (db) => {
+    await db.put('jobs', job);
+  });
 }
 
 export async function deletePrintJob(id: string): Promise<void> {
-  const db = await getDb();
-  await db.delete('jobs', id);
+  return withDb((db) => db.delete('jobs', id));
 }
 
 // Backup Export / Import (JSON with Base64 assets for full portability)
@@ -377,35 +460,36 @@ export async function importProjectBackup(jsonText: string): Promise<PrintProjec
 }
 
 export async function exportFullWorkspaceBackup(): Promise<string> {
-  const db = await getDb();
-  const [projects, images, jobs, templates, settings] = await Promise.all([
-    db.getAll('projects'),
-    db.getAll('images'),
-    db.getAll('jobs'),
-    db.getAll('templates'),
-    loadSettings(),
-  ]);
-  const serializedImages = await Promise.all(
-    images.map(async (img) => ({
-      id: img.id,
-      name: img.name,
-      mimeType: img.mimeType,
-      sizeBytes: img.sizeBytes,
-      widthPx: img.widthPx,
-      heightPx: img.heightPx,
-      createdAt: img.createdAt,
-      dataUrl: await blobToBase64(img.blob),
-    }))
-  );
-  return JSON.stringify({
-    format: 'LAYCO_PRINT_WORKSPACE_BACKUP',
-    version: 2,
-    exportedAt: Date.now(),
-    projects,
-    images: serializedImages,
-    jobs,
-    templates,
-    settings,
+  return withDb(async (db) => {
+    const [projects, images, jobs, templates, settings] = await Promise.all([
+      db.getAll('projects'),
+      db.getAll('images'),
+      db.getAll('jobs'),
+      db.getAll('templates'),
+      loadSettings(),
+    ]);
+    const serializedImages = await Promise.all(
+      images.map(async (img) => ({
+        id: img.id,
+        name: img.name,
+        mimeType: img.mimeType,
+        sizeBytes: img.sizeBytes,
+        widthPx: img.widthPx,
+        heightPx: img.heightPx,
+        createdAt: img.createdAt,
+        dataUrl: await blobToBase64(img.blob),
+      }))
+    );
+    return JSON.stringify({
+      format: 'LAYCO_PRINT_WORKSPACE_BACKUP',
+      version: 2,
+      exportedAt: Date.now(),
+      projects,
+      images: serializedImages,
+      jobs,
+      templates,
+      settings,
+    });
   });
 }
 
@@ -423,34 +507,35 @@ export async function importFullWorkspaceBackup(jsonText: string): Promise<{
       'El archivo no es un respaldo completo válido de layCO Print App.'
     );
   }
-  const db = await getDb();
-  for (const img of parsed.images ?? []) {
-    const blob = await dataUrlToBlob(img.dataUrl);
-    await db.put('images', {
-      id: img.id,
-      name: img.name,
-      mimeType: img.mimeType,
-      sizeBytes: img.sizeBytes,
-      widthPx: img.widthPx,
-      heightPx: img.heightPx,
-      blob,
-      createdAt: img.createdAt,
-    });
-  }
-  for (const proj of parsed.projects ?? []) {
-    await db.put('projects', proj);
-  }
-  for (const job of parsed.jobs ?? []) {
-    await db.put('jobs', job);
-  }
-  for (const tpl of parsed.templates ?? []) {
-    await db.put('templates', tpl);
-  }
-  if (parsed.settings) {
-    await db.put('settings', { ...DEFAULT_SETTINGS, ...parsed.settings });
-  }
-  return {
-    projectsCount: (parsed.projects ?? []).length,
-    jobsCount: (parsed.jobs ?? []).length,
-  };
+  return withDb(async (db) => {
+    for (const img of parsed.images ?? []) {
+      const blob = await dataUrlToBlob(img.dataUrl);
+      await db.put('images', {
+        id: img.id,
+        name: img.name,
+        mimeType: img.mimeType,
+        sizeBytes: img.sizeBytes,
+        widthPx: img.widthPx,
+        heightPx: img.heightPx,
+        blob,
+        createdAt: img.createdAt,
+      });
+    }
+    for (const proj of parsed.projects ?? []) {
+      await db.put('projects', proj);
+    }
+    for (const job of parsed.jobs ?? []) {
+      await db.put('jobs', job);
+    }
+    for (const tpl of parsed.templates ?? []) {
+      await db.put('templates', tpl);
+    }
+    if (parsed.settings) {
+      await db.put('settings', { ...DEFAULT_SETTINGS, ...parsed.settings });
+    }
+    return {
+      projectsCount: (parsed.projects ?? []).length,
+      jobsCount: (parsed.jobs ?? []).length,
+    };
+  });
 }
