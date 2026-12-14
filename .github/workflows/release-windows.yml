@@ -100,7 +100,9 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release create $env:RELEASE_TAG release/*.exe release/*.blockmap release/latest.yml --title "Print App $env:VERSION" --generate-notes --target $env:RELEASE_COMMIT
+          $assets = @(Get-ChildItem release -File | Where-Object { $_.Extension -eq '.exe' -or $_.Extension -eq '.blockmap' -or $_.Name -eq 'latest.yml' } | ForEach-Object { $_.FullName })
+          if ($assets.Count -lt 2) { throw 'No se encontraron el instalador y los metadatos de actualización.' }
+          gh release create $env:RELEASE_TAG @assets --title "Print App $env:VERSION" --generate-notes --target $env:RELEASE_COMMIT
 
       - name: Upload installer artifacts to workflow
         if: always()
