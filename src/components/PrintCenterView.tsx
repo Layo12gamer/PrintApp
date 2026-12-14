@@ -320,16 +320,19 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({
           canComplete: true,
         });
       } else {
-        await triggerPlatformPdfPrint({
+        const printResult = await triggerPlatformPdfPrint({
           iframeWindow: iframeRef.current?.contentWindow,
           pdfBytes,
           jobTitle: project.name,
         });
         setNotificationToast({
-          title: 'Trabajo enviado al sistema',
-          message: `"${project.name}" preparado (${config.copies} ${config.copies === 1 ? 'copia' : 'copias'}).`,
-          detail:
-            'El diálogo de impresión del navegador gestiona el envío final a tu impresora física.',
+          title: printResult.openedPdfViewer ? 'PDF listo para imprimir' : 'Trabajo enviado al sistema',
+          message: printResult.openedPdfViewer
+            ? `"${project.name}" se abrió en el visor PDF de Windows para revisar la vista previa y elegir la impresora.`
+            : `"${project.name}" preparado (${config.copies} ${config.copies === 1 ? 'copia' : 'copias'}).`,
+          detail: printResult.openedPdfViewer
+            ? 'Desde el visor PDF puedes comprobar cada página y pulsar Imprimir.'
+            : 'El navegador gestiona el envío final a tu impresora física.',
           canComplete: true,
         });
       }
