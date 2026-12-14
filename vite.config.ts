@@ -6,6 +6,9 @@ import {defineConfig} from 'vite';
 
 export default defineConfig(() => {
   return {
+    // Electron loads the production bundle through file://; relative asset paths are required there.
+    // The normal web build keeps root-relative paths for the existing hosting setup.
+    base: process.env.ELECTRON_BUILD === 'true' ? './' : '/',
     plugins: [
       react(),
       tailwindcss(),
