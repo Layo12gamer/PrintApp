@@ -3,53 +3,38 @@
 **Print App** es un editor de documentos y herramienta de maquetación de layCO Software.
 
 <p align="center">
-  <a href="https://github.com/Layo12gamer/PrintApp/releases/latest"><strong>⬇️ Descargar Print App</strong></a>
+  <a href="https://github.com/Layo12gamer/PrintApp/releases/latest"><strong>⬇️ DESCARGAR PRINT APP</strong></a>
   &nbsp; · &nbsp;
   <a href="https://github.com/Layo12gamer/PrintApp/releases">Todas las versiones</a>
   &nbsp; · &nbsp;
-  <a href="https://github.com/Layo12gamer/PrintApp/issues">Informar de un problema</a>
+  <a href="https://github.com/Layo12gamer/PrintApp/issues">Soporte</a>
 </p>
 
-> **Windows:** el enlace de descarga abrirá la última versión publicada. El instalador aparecerá allí cuando se publique una versión de escritorio. No hay que descargar el código fuente para instalar una versión oficial.
+**Windows:** el instalador aparecerá en GitHub Releases cuando se publique la primera versión de escritorio. Descarga únicamente los archivos de la sección **Assets** de una versión oficial.
 
-## Usar Print App
-
-La versión web se puede ejecutar localmente con Node.js:
+## Versión web
 
 ```bash
-npm install
-npm run dev
+bun install
+bun run dev
 ```
 
-Para generar la versión web:
-
-```bash
-npm run build
-```
+Compilación web: `bun run build`.
 
 ## Funciones
 
-- Edición de documentos y maquetación.
-- Importación de archivos PDF y DOCX.
+- Edición y maquetación de documentos.
+- Importación de PDF y DOCX.
 - Herramientas de texto, imágenes, formas y dibujo.
-- Gestión de páginas y opciones de impresión.
-- Almacenamiento local de proyectos en el navegador.
+- Gestión de páginas e impresión.
+- Proyectos guardados localmente.
 
 ## Descargas
 
-<p align="center">
-  <a href="https://github.com/Layo12gamer/PrintApp/releases/latest"><strong>DESCARGAR LA ÚLTIMA VERSIÓN</strong></a>
-</p>
+**[Descargar la última versión para Windows](https://github.com/Layo12gamer/PrintApp/releases/latest)**
 
-Las versiones oficiales y sus instaladores se publican en **[GitHub Releases](https://github.com/Layo12gamer/PrintApp/releases)**. Cuando haya un instalador de Windows, el archivo `.exe` aparecerá en la sección **Assets** de la versión correspondiente.
+Consulta [todas las versiones](https://github.com/Layo12gamer/PrintApp/releases). La distribución de escritorio y las actualizaciones automáticas están en proceso de configuración; no se considerarán disponibles hasta que exista una Release con instalador y se haya probado una actualización real.
 
-## Desarrollo y colaboración
+## Desarrollo
 
-- [Código fuente](https://github.com/Layo12gamer/PrintApp)
-- [Reportar errores o solicitar funciones](https://github.com/Layo12gamer/PrintApp/issues)
-- [Guía de continuidad para asistentes de IA](./AI_HANDOFF.md)
-- [Contexto técnico del proyecto](./docs/PROJECT_CONTEXT.md)
-
----
-
-**layCO Software · Print App**
+Consulta el código fuente y utiliza [Issues](https://github.com/Layo12gamer/PrintApp/issues) para informar de errores o proponer mejoras.
