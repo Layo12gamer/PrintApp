@@ -1,0 +1,48 @@
+name: Release Windows installer
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: windows-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install dependencies
+        run: bun install
+
+      - name: Build desktop web assets
+        run: bun run build:desktop
+
+      - name: Build and publish Windows installer
+        run: bunx electron-builder --win nsis --x64 --publish always
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Upload installer artifacts to workflow
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: print-app-windows-installer
+          path: |
+            release/*.exe
+            release/latest.yml
+          if-no-files-found: ignore
+          retention-days: 14
