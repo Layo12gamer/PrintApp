@@ -1,14 +1,42 @@
 const { app, BrowserWindow, ipcMain, shell } = require('electron');
 const path = require('node:path');
+const express = require('express');
+const http = require('node:http');
 const { autoUpdater } = require('electron-updater');
 
 let mainWindow;
+let localServer;
+let localOrigin;
 let updateCheckStarted = false;
 
 function sendUpdateStatus(payload) {
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send('printapp:update-status', payload);
   }
+}
+
+function startLocalAppServer() {
+  return new Promise((resolve, reject) => {
+    const distDirectory = path.join(__dirname, '..', 'dist');
+    const serverApp = express();
+    serverApp.disable('x-powered-by');
+    serverApp.use(express.static(distDirectory, { index: false, fallthrough: true }));
+    serverApp.get('*', (_request, response) => {
+      response.sendFile(path.join(distDirectory, 'index.html'));
+    });
+
+    localServer = http.createServer(serverApp);
+    localServer.once('error', reject);
+    localServer.listen(0, '127.0.0.1', () => {
+      const address = localServer.address();
+      if (!address || typeof address === 'string') {
+        reject(new Error('No se pudo iniciar el servidor local de Print App.'));
+        return;
+      }
+      localOrigin = `http://127.0.0.1:${address.port}`;
+      resolve(localOrigin);
+    });
+  });
 }
 
 function configureUpdater() {
@@ -40,7 +68,7 @@ function configureUpdater() {
   });
 }
 
-function createWindow() {
+async function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1440,
     height: 920,
@@ -62,7 +90,12 @@ function createWindow() {
     if (url.startsWith('https://') || url.startsWith('http://')) shell.openExternal(url);
     return { action: 'deny' };
   });
-  mainWindow.loadFile(path.join(__dirname, '..', 'dist', 'index.html'));
+  mainWindow.webContents.on('will-navigate', (event, url) => {
+    if (url.startsWith(localOrigin)) return;
+    event.preventDefault();
+    if (url.startsWith('https://') || url.startsWith('http://')) shell.openExternal(url);
+  });
+  await mainWindow.loadURL(localOrigin);
   mainWindow.on('closed', () => { mainWindow = null; });
 }
 
@@ -77,12 +110,21 @@ ipcMain.handle('printapp:check-for-updates', async () => {
   }
 });
 
-app.whenReady().then(() => {
-  createWindow();
-  configureUpdater();
-  app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+app.whenReady().then(async () => {
+  try {
+    await startLocalAppServer();
+    await createWindow();
+    configureUpdater();
+  } catch (error) {
+    console.error('No se pudo iniciar Print App:', error);
+    app.quit();
+  }
+  app.on('activate', async () => {
+    if (BrowserWindow.getAllWindows().length === 0) await createWindow();
   });
+});
+app.on('before-quit', () => {
+  if (localServer) localServer.close();
 });
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();
