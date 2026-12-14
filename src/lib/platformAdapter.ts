@@ -31,10 +31,19 @@ export interface LaycoDesktopBridge {
   >;
 }
 
+
+export interface PrintAppDesktopBridge extends LaycoDesktopBridge {
+  getVersion: () => Promise<string>;
+  checkForUpdates: () => Promise<{ state: string; version?: string; message?: string }>;
+  onUpdateStatus: (
+    callback: (payload: { state: string; version?: string; percent?: number; message?: string }) => void
+  ) => () => void;
+}
+
 declare global {
   interface Window {
     laycoDesktop?: LaycoDesktopBridge;
-    printAppDesktop?: LaycoDesktopBridge;
+    printAppDesktop?: PrintAppDesktopBridge;
   }
 }
 
