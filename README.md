@@ -135,3 +135,25 @@ npm run preview
 <p align="center">
   <strong>layCO Software</strong> — Desarrollado exclusivamente para Print App.
 </p>
+
+
+---
+
+## 📦 Distribución pública y aplicación de Windows
+
+**Estado de distribución:** la versión web es el producto disponible en este repositorio. El instalador de Windows (`.exe`) y las actualizaciones automáticas todavía están en preparación; no descargues instaladores de terceros ni asumas que existe una versión de escritorio publicada hasta que aparezca un archivo oficial en [Releases](https://github.com/Layo12gamer/PrintApp/releases).
+
+- **Código fuente:** [GitHub — PrintApp](https://github.com/Layo12gamer/PrintApp)
+- **Versiones y descargas oficiales:** [GitHub Releases](https://github.com/Layo12gamer/PrintApp/releases)
+- **Estado de validación automática:** [GitHub Actions](https://github.com/Layo12gamer/PrintApp/actions)
+- **Contexto compartido para asistentes de IA:** [AI_HANDOFF.md](./AI_HANDOFF.md)
+- **Contexto técnico del proyecto:** [docs/PROJECT_CONTEXT.md](./docs/PROJECT_CONTEXT.md)
+- **Historial de cambios asistidos:** [docs/AI_CHANGELOG.md](./docs/AI_CHANGELOG.md)
+
+### Cómo se publicará la versión de Windows
+
+La meta es distribuir un instalador NSIS `.exe` desde GitHub Releases y ofrecer actualizaciones automáticas mediante el mecanismo de actualización elegido para la aplicación de escritorio. Esto se anunciará como disponible únicamente después de probar una instalación limpia y una actualización real entre dos versiones.
+
+### Aviso para colaboradores y asistentes de IA
+
+Antes de modificar el proyecto, lee [AI_HANDOFF.md](./AI_HANDOFF.md) y [docs/PROJECT_CONTEXT.md](./docs/PROJECT_CONTEXT.md). Registra los cambios verificados y las pruebas realizadas en [docs/AI_CHANGELOG.md](./docs/AI_CHANGELOG.md). No publiques secretos, no afirmes que una compilación pasó si no la ejecutaste y no anuncies descargas que todavía no existan.
