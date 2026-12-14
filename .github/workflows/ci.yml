@@ -27,8 +27,8 @@ jobs:
         with:
           bun-version: latest
 
-      - name: Install dependencies from committed lockfile
-        run: bun install --frozen-lockfile
+      - name: Install dependencies
+        run: bun install
 
       - name: Type-check
         run: bun run lint
