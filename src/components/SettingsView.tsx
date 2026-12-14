@@ -34,16 +34,6 @@ import type {
   UnitType,
 } from '../types/print';
 
-declare global {
-  interface Window {
-    printAppDesktop?: {
-      getVersion: () => Promise<string>;
-      checkForUpdates: () => Promise<{ state: string; version?: string; message?: string }>;
-      onUpdateStatus: (callback: (payload: { state: string; version?: string; percent?: number; message?: string }) => void) => () => void;
-    };
-  }
-}
-
 type LatestRelease = {
   tag_name: string;
   name: string;
