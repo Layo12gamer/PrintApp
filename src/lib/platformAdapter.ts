@@ -24,8 +24,9 @@ export interface LaycoDesktopBridge {
   ) => Promise<boolean>;
   printPdf?: (
     bytes: Uint8Array,
-    jobTitle: string
-  ) => Promise<{ opened: boolean; filePath?: string; message?: string }>;
+    jobTitle: string,
+    options?: { copies?: number; collate?: boolean; orientation?: 'vertical' | 'horizontal'; duplex?: 'single' | 'double'; colorMode?: 'color' | 'grayscale'; quality?: 'draft' | 'normal' | 'high' }
+  ) => Promise<{ printed: boolean; message?: string }>;
   readClipboardImages?: () => Promise<
     Array<{ name: string; mimeType: string; data: Uint8Array }>
   >;
@@ -96,12 +97,13 @@ export async function triggerPlatformPdfPrint(options: {
   iframeWindow?: Window | null;
   pdfBytes?: Uint8Array | null;
   jobTitle: string;
-}): Promise<{ usedNativeBridge: boolean; openedPdfViewer?: boolean }> {
+  printOptions?: { copies?: number; collate?: boolean; orientation?: 'vertical' | 'horizontal'; duplex?: 'single' | 'double'; colorMode?: 'color' | 'grayscale'; quality?: 'draft' | 'normal' | 'high' };
+}): Promise<{ usedNativeBridge: boolean; printedDirectly?: boolean }> {
   const bridge = getDesktopBridge();
   if (bridge?.isElectron && typeof bridge.printPdf === 'function' && options.pdfBytes) {
-    const result = await bridge.printPdf(options.pdfBytes, options.jobTitle);
-    if (result.opened) return { usedNativeBridge: true, openedPdfViewer: true };
-    throw new Error(result.message || 'No se pudo abrir el documento para imprimir.');
+    const result = await bridge.printPdf(options.pdfBytes, options.jobTitle, options.printOptions);
+    if (result.printed) return { usedNativeBridge: true, printedDirectly: true };
+    throw new Error(result.message || 'Windows no pudo enviar el documento a la impresora predeterminada.');
   }
 
   if (options.iframeWindow) {
