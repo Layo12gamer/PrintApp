@@ -98,8 +98,10 @@ async function printPdfSilently(pdfBytes, jobTitle, printOptions = {}) {
       copies: Math.max(1, Math.min(999, Number(printOptions.copies) || 1)),
       collate: printOptions.collate !== false,
       landscape: printOptions.orientation === 'horizontal',
+      margins: { marginType: 'none' },
+      pageSize: ({ Carta: { width: 215900, height: 279400 }, A4: { width: 210000, height: 297000 }, Oficio: { width: 216000, height: 330000 }, Legal: { width: 215900, height: 355600 } })[printOptions.paperFormat] || 'A4',
       color: printOptions.colorMode !== 'grayscale',
-      duplexMode: printOptions.duplex === 'double' ? 'longEdge' : 'simplex',
+      duplexMode: printOptions.duplex === 'double' ? (printOptions.orientation === 'horizontal' ? 'shortEdge' : 'longEdge') : 'simplex',
       dpi: { horizontal: printOptions.quality === 'high' ? 300 : printOptions.quality === 'normal' ? 150 : 72,
              vertical: printOptions.quality === 'high' ? 300 : printOptions.quality === 'normal' ? 150 : 72 }
     };
