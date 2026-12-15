@@ -510,21 +510,18 @@ export async function floodFillImageAsset(
   const sa = data[seedIdx + 3];
 
   const [fr, fg, fb] = parseHexToRgb(fillColorHex);
-  const maxDist = Math.max(4, (Math.max(0, Math.min(100, tolerancePct)) / 100) * 441.67);
+  const maxDist = Math.max(
+    4,
+    (Math.max(0, Math.min(100, tolerancePct)) / 100) * 441.67
+  );
   const maxDistSq = maxDist * maxDist;
   const seedTransparent = sa < 25;
 
   const totalPixels = w * h;
   const visited = new Uint8Array(totalPixels);
-  const queue = new Int32Array(totalPixels);
-  let head = 0;
-  let tail = 0;
-
-  const startPos = seedY * w + seedX;
-  visited[startPos] = 1;
-  queue[tail++] = startPos;
 
   const matches = (pixelPos: number): boolean => {
+    if (visited[pixelPos]) return false;
     const i = pixelPos * 4;
     const a = data[i + 3];
     if (seedTransparent) {
@@ -537,45 +534,56 @@ export async function floodFillImageAsset(
     return dr * dr + dg * dg + db * db <= maxDistSq;
   };
 
-  while (head < tail) {
-    const pos = queue[head++];
-    const idx = pos * 4;
-    data[idx] = fr;
-    data[idx + 1] = fg;
-    data[idx + 2] = fb;
-    data[idx + 3] = 255;
+  // Fast scanline flood-fill using preallocated Int32Array span stack [x, y]
+  const stack = new Int32Array(totalPixels * 2);
+  let sp = 0;
+  stack[sp++] = seedX;
+  stack[sp++] = seedY;
 
-    const x = pos % w;
-    const y = (pos - x) / w;
+  while (sp > 0) {
+    const y = stack[--sp];
+    const x = stack[--sp];
+    let lx = x;
+    const rowBase = y * w;
+    if (!matches(rowBase + lx)) continue;
 
-    if (x > 0) {
-      const n = pos - 1;
-      if (!visited[n] && matches(n)) {
-        visited[n] = 1;
-        queue[tail++] = n;
-      }
+    while (lx > 0 && matches(rowBase + lx - 1)) {
+      lx--;
     }
-    if (x < w - 1) {
-      const n = pos + 1;
-      if (!visited[n] && matches(n)) {
-        visited[n] = 1;
-        queue[tail++] = n;
-      }
+    let rx = x;
+    while (rx < w - 1 && matches(rowBase + rx + 1)) {
+      rx++;
     }
-    if (y > 0) {
-      const n = pos - w;
-      if (!visited[n] && matches(n)) {
-        visited[n] = 1;
-        queue[tail++] = n;
-      }
+
+    for (let cx = lx; cx <= rx; cx++) {
+      const p = rowBase + cx;
+      visited[p] = 1;
+      const idx = p * 4;
+      data[idx] = fr;
+      data[idx + 1] = fg;
+      data[idx + 2] = fb;
+      data[idx + 3] = 255;
     }
-    if (y < h - 1) {
-      const n = pos + w;
-      if (!visited[n] && matches(n)) {
-        visited[n] = 1;
-        queue[tail++] = n;
+
+    const scanRow = (ny: number) => {
+      if (ny < 0 || ny >= h) return;
+      const nBase = ny * w;
+      let inSpan = false;
+      for (let cx = lx; cx <= rx; cx++) {
+        if (matches(nBase + cx)) {
+          if (!inSpan) {
+            stack[sp++] = cx;
+            stack[sp++] = ny;
+            inSpan = true;
+          }
+        } else {
+          inSpan = false;
+        }
       }
-    }
+    };
+
+    scanRow(y - 1);
+    scanRow(y + 1);
   }
 
   ctx.putImageData(imgData, 0, 0);
@@ -590,3 +598,137 @@ export async function floodFillImageAsset(
   const baseName = asset.name.replace(/\.[^.]+$/, '');
   return importImageBlob(blob, `${baseName}_relleno.png`, 'image/png');
 }
+
+export async function extractPolygonRegionFromImageAsset(
+  element: PageImageElement,
+  pagePolygonMm: Array<{ xMm: number; yMm: number }>
+): Promise<{
+  asset: ImageAsset;
+  boundsMm: {
+    centerXMm: number;
+    centerYMm: number;
+    widthMm: number;
+    heightMm: number;
+  };
+} | null> {
+  if (pagePolygonMm.length < 3) return null;
+  const asset = await getImageAsset(element.assetId);
+  if (!asset) return null;
+
+  const rad = (-(element.angle || 0) * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+
+  // Convert polygon into element-local normalized UV coordinates within element box
+  const localNormPts = pagePolygonMm.map((pt) => {
+    const dx = pt.xMm - element.centerXMm;
+    const dy = pt.yMm - element.centerYMm;
+    const rx = dx * cos - dy * sin;
+    const ry = dx * sin + dy * cos;
+    const lx = element.flipX ? -rx : rx;
+    const ly = element.flipY ? -ry : ry;
+    return {
+      u: (lx + element.widthMm / 2) / Math.max(0.1, element.widthMm),
+      v: (ly + element.heightMm / 2) / Math.max(0.1, element.heightMm),
+    };
+  });
+
+  let minU = Infinity;
+  let maxU = -Infinity;
+  let minV = Infinity;
+  let maxV = -Infinity;
+  for (const p of localNormPts) {
+    if (p.u < minU) minU = p.u;
+    if (p.u > maxU) maxU = p.u;
+    if (p.v < minV) minV = p.v;
+    if (p.v > maxV) maxV = p.v;
+  }
+
+  // Clamp intersection against image [0..1]
+  const cMinU = Math.max(0, minU);
+  const cMaxU = Math.min(1, maxU);
+  const cMinV = Math.max(0, minV);
+  const cMaxV = Math.min(1, maxV);
+  if (cMaxU - cMinU <= 0.01 || cMaxV - cMinV <= 0.01) {
+    return null;
+  }
+
+  const bitmap = await createImageBitmap(asset.blob);
+  const cropX = element.crop ? element.crop.xPx : 0;
+  const cropY = element.crop ? element.crop.yPx : 0;
+  const cropW = element.crop ? element.crop.widthPx : bitmap.width;
+  const cropH = element.crop ? element.crop.heightPx : bitmap.height;
+
+  const outX = Math.max(0, Math.floor(cropX + cMinU * cropW));
+  const outY = Math.max(0, Math.floor(cropY + cMinV * cropH));
+  const outW = Math.max(4, Math.ceil((cMaxU - cMinU) * cropW));
+  const outH = Math.max(4, Math.ceil((cMaxV - cMinV) * cropH));
+
+  const canvas = document.createElement('canvas');
+  canvas.width = outW;
+  canvas.height = outH;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    bitmap.close();
+    return null;
+  }
+
+  ctx.save();
+  ctx.beginPath();
+  localNormPts.forEach((p, idx) => {
+    const px = ((p.u - cMinU) / Math.max(0.0001, cMaxU - cMinU)) * outW;
+    const py = ((p.v - cMinV) / Math.max(0.0001, cMaxV - cMinV)) * outH;
+    if (idx === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  });
+  ctx.closePath();
+  ctx.clip();
+
+  if (element.adjustments && hasNonDefaultAdjustments(element.adjustments)) {
+    ctx.filter = buildCssFilterString(element.adjustments);
+  }
+  ctx.drawImage(
+    bitmap,
+    outX,
+    outY,
+    outW,
+    outH,
+    0,
+    0,
+    outW,
+    outH
+  );
+  ctx.restore();
+  bitmap.close();
+
+  const blob = await new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob((b) => {
+      if (b) resolve(b);
+      else reject(new Error('No se pudo recortar la región seleccionada.'));
+    }, 'image/png');
+  });
+
+  const baseName = asset.name.replace(/\.[^.]+$/, '');
+  const cutAsset = await importImageBlob(blob, `${baseName}_recorte.png`, 'image/png');
+
+  const localCenterX = ((cMinU + cMaxU) / 2 - 0.5) * element.widthMm;
+  const localCenterY = ((cMinV + cMaxV) / 2 - 0.5) * element.heightMm;
+  const fwdRad = ((element.angle || 0) * Math.PI) / 180;
+  const fx = element.flipX ? -localCenterX : localCenterX;
+  const fy = element.flipY ? -localCenterY : localCenterY;
+  const centerXMm =
+    element.centerXMm + fx * Math.cos(fwdRad) - fy * Math.sin(fwdRad);
+  const centerYMm =
+    element.centerYMm + fx * Math.sin(fwdRad) + fy * Math.cos(fwdRad);
+
+  return {
+    asset: cutAsset,
+    boundsMm: {
+      centerXMm: Number(centerXMm.toFixed(2)),
+      centerYMm: Number(centerYMm.toFixed(2)),
+      widthMm: Number(((cMaxU - cMinU) * element.widthMm).toFixed(2)),
+      heightMm: Number(((cMaxV - cMinV) * element.heightMm).toFixed(2)),
+    },
+  };
+}
+

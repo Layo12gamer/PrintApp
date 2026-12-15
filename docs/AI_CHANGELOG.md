@@ -1,3 +1,22 @@
+## 2026-12-15 — Print App v5.5.0 (Helper workspace integration, Vector Connectors, Selection Brush, Assets & Text presets)
+
+- **Goal:** Upgrade the Print App v5.5.0 editor studio so Helper replaces Properties when open with dedicated Left Studio (`Helper IA`) launchers and mode-aware chat, add dual Bézier control handles to all Pen anchor points, introduce straight-line `Conectores` (`Selección`, `Relleno`, `Vacío`) and freehand `Brocha de selección`, enhance the Eyedropper loupe and scanline Bucket fill performance, expand shapes/icons with miniature visual Layer previews, redesign `Texto` with form-with-text and template presets, and replace `Recursos`/`Imágenes` with unified persistent `Assets` (`Fotos` + `Formas`).
+- **Files updated:** `server.ts`, `src/types/print.ts`, `src/lib/helperTypes.ts`, `src/lib/db.ts` (`DB_VERSION = 4` with `customAssets` store), `src/lib/cursors.ts`, `src/lib/changelogWikiData.ts`, `src/lib/vectorLibrary.ts`, `src/lib/imageUtils.ts`, `src/components/VectorPenOverlay.tsx`, `src/components/HelperPanel.tsx`, `src/components/EditorCanvas.tsx`, `src/components/LeftStudioPanel.tsx`, `src/components/RibbonToolbar.tsx`, `src/App.tsx`, `README.md`, `docs/PROJECT_CONTEXT.md`, `docs/AI_CHANGELOG.md`.
+- **Tests run:** `compile_applet` (Vite build) and `lint_applet` (`tsc --noEmit`), both passed with zero errors after all code and doc updates.
+- **Remaining work:** Push commits to GitHub `main` and trigger `.github/workflows/release-windows.yml` if publishing a new Windows release asset.
+
+---
+
+## 2026-12-15 — Print App v5.5.0 (Helper AI live assistant, Changelog Wiki, filled templates, audio & vision layers)
+
+- **Goal:** Upgrade Print App to v5.5.0 with a full interactive Changelog Wiki, a docked AI assistant (`Helper` ribbon tab + panel) featuring live pulsing accent contours, gradual typewriter editing, floating **Acelerar / Finalizar tarea / Pedir cambios / Descartar** controls, image-excluding font audit, audio transcription (`gemini-3.5-transcribe`), image-to-editable layered document reconstruction, and pre-filled professional starter templates.
+- **Files added:** `server.ts`, `src/components/HelperPanel.tsx`, `src/lib/helperTypes.ts`, `src/lib/htmlTypewriter.ts`, `src/lib/fontAnalyzer.ts`, `src/lib/changelogWikiData.ts`.
+- **Files updated:** `package.json` (`5.5.0`, `"dev": "tsx server.ts"`, `"start": "node server.ts"`), `src/index.css`, `src/types/print.ts`, `src/components/ChangelogModal.tsx`, `src/components/RibbonToolbar.tsx`, `src/components/EditorCanvas.tsx`, `src/components/HelperPanel.tsx`, `src/components/ProjectsDashboard.tsx`, `src/components/NewProjectTemplateModal.tsx`, `src/components/HelpModal.tsx`, `src/components/SettingsView.tsx`, `src/lib/projectTemplates.ts`, `src/App.tsx`, `README.md`, `docs/PROJECT_CONTEXT.md`, `docs/AI_CHANGELOG.md`.
+- **Tests run:** `compile_applet` (Vite build) and `lint_applet` (`tsc --noEmit`), both passed with zero errors.
+- **Environment / Release note:** Helper AI endpoints use `process.env.GEMINI_API_KEY` server-side inside `server.ts`. No `.git` repo is present in this sandbox container, so GitHub commit/release `v5.5.0` requires pushing to `main` or triggering `.github/workflows/release-windows.yml`.
+
+---
+
 ## 2026-12-14 — Windows desktop packaging implementation (branch, not yet merged)
 
 - **Goal:** Prepare a Windows installer and GitHub Releases update channel while preserving the existing web app.
@@ -15,6 +34,17 @@
 # Print App — AI Collaboration Changelog
 
 This is a shared, append-only handoff log for assistants and maintainers. Newest entries go first. Record verified work, not intentions.
+
+---
+
+## 2026-12-15 — Changelog UI, README update, and v4.5.2 release preparation
+
+- **Goal:** Update `README.md` for Print App v4.5.2 and add a `Changelog` option directly below `Ayuda` in the left navigation rail to display version progress in-app.
+- **Files added:** `src/components/ChangelogModal.tsx`.
+- **Files updated:** `README.md`, `src/components/ProjectsDashboard.tsx`, `src/components/HelpModal.tsx`, `src/components/SettingsView.tsx`, `src/App.tsx`, `docs/PROJECT_CONTEXT.md`, `docs/AI_CHANGELOG.md`.
+- **GitHub Release status:** This environment has no `.git` repository or GitHub authentication (`git status` returned `not a git repository`). Therefore, no commit was pushed and no GitHub Release (`v4.5.2`) was created automatically; the user must push to `main` or run `.github/workflows/release-windows.yml` in GitHub Actions to publish release `v4.5.2`.
+- **Tests run:** `compile_applet` and `lint_applet` (`tsc --noEmit`).
+- **Remaining work:** Push local files to GitHub `main` and trigger/verify the Windows release workflow (`v4.5.2`).
 
 ---
 

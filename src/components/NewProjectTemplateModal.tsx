@@ -123,6 +123,86 @@ function TemplateMiniWireframe({ id }: { id: string }) {
       </div>
     );
   }
+  if (id === 'cv-profesional') {
+    return (
+      <div className="w-16 h-22 bg-white rounded border border-slate-200 overflow-hidden flex shadow-xs">
+        <div className="w-5 bg-indigo-950 p-1 flex flex-col items-center gap-1">
+          <div className="w-2.5 h-2.5 rounded-full bg-violet-500" />
+          <div className="w-3 h-0.5 bg-violet-300/60 rounded" />
+          <div className="w-3 h-0.5 bg-white/40 rounded" />
+        </div>
+        <div className="flex-1 p-1.5 flex flex-col gap-1">
+          <div className="h-1.5 w-8 bg-indigo-950 rounded" />
+          <div className="h-1 w-6 bg-violet-500 rounded" />
+          <div className="h-px bg-slate-200 my-0.5" />
+          <div className="h-1 w-full bg-slate-200 rounded" />
+          <div className="h-1 w-7 bg-slate-200 rounded" />
+          <div className="h-1 w-full bg-slate-200 rounded" />
+        </div>
+      </div>
+    );
+  }
+  if (id === 'carta-formal' || id === 'carta-recomendacion') {
+    return (
+      <div className="w-16 h-22 bg-white rounded border border-slate-200 overflow-hidden flex flex-col shadow-xs">
+        <div className={`h-2 ${id === 'carta-formal' ? 'bg-violet-700' : 'bg-indigo-950'}`} />
+        <div className="p-1.5 flex flex-col gap-1 flex-1">
+          <div className="h-1 w-8 bg-slate-700 rounded" />
+          <div className="h-0.5 w-6 bg-slate-300 rounded self-end mt-0.5" />
+          <div className="h-1 w-full bg-slate-200 rounded mt-1" />
+          <div className="h-1 w-full bg-slate-200 rounded" />
+          <div className="h-1 w-9 bg-slate-200 rounded" />
+          <div className="h-1 w-5 bg-slate-400 rounded mt-auto" />
+        </div>
+      </div>
+    );
+  }
+  if (id === 'cotizacion-servicio') {
+    return (
+      <div className="w-16 h-22 bg-white rounded border border-slate-200 p-1.5 flex flex-col gap-1 shadow-xs">
+        <div className="h-3 rounded-xs bg-indigo-950 w-full" />
+        <div className="h-2 rounded-xs bg-violet-50 border border-violet-200" />
+        <div className="flex-1 border border-slate-200 rounded-xs flex flex-col">
+          <div className="h-2 bg-violet-100 border-b border-slate-200" />
+          <div className="h-2 border-b border-slate-100" />
+          <div className="h-2" />
+        </div>
+        <div className="h-1.5 w-5 bg-violet-700 rounded self-end" />
+      </div>
+    );
+  }
+  if (id === 'flyer-evento') {
+    return (
+      <div className="w-16 h-22 bg-white rounded border border-slate-200 p-1 flex flex-col gap-1 shadow-xs">
+        <div className="h-8 rounded-xs bg-linear-to-br from-violet-600 to-pink-500 p-1 flex flex-col items-center justify-center gap-0.5">
+          <div className="h-1.5 w-9 bg-white rounded" />
+          <div className="h-1 w-6 bg-white/70 rounded" />
+        </div>
+        <div className="grid grid-cols-3 gap-0.5 flex-1">
+          <div className="rounded-xs bg-violet-50 border border-violet-200" />
+          <div className="rounded-xs bg-violet-50 border border-violet-200" />
+          <div className="rounded-xs bg-violet-50 border border-violet-200" />
+        </div>
+        <div className="h-3 rounded-xs bg-indigo-950" />
+      </div>
+    );
+  }
+  if (id === 'portada-informe') {
+    return (
+      <div className="w-16 h-22 bg-white rounded border border-slate-200 overflow-hidden flex shadow-xs">
+        <div className="w-2.5 bg-linear-to-b from-violet-600 to-indigo-950" />
+        <div className="flex-1 p-1.5 flex flex-col justify-between">
+          <div className="w-3.5 h-3.5 rounded-xs bg-violet-100 border border-violet-200 self-end" />
+          <div className="space-y-1">
+            <div className="h-1 w-6 bg-violet-600 rounded" />
+            <div className="h-2 w-10 bg-slate-800 rounded" />
+            <div className="h-1 w-8 bg-slate-300 rounded" />
+          </div>
+          <div className="h-3 rounded-xs bg-violet-50 border border-violet-200" />
+        </div>
+      </div>
+    );
+  }
   return (
     <div className="w-16 h-22 bg-white rounded border border-slate-200 shadow-xs" />
   );

@@ -687,6 +687,71 @@ export const VECTOR_ICONS: VectorIconDef[] = [
       'M18 16m-3 0a3 3 0 1 0 6 0a3 3 0 1 0 -6 0',
     ],
   },
+  {
+    key: 'signature-pen',
+    label: 'Firma',
+    category: 'papeleria',
+    viewBox: '0 0 24 24',
+    paths: [
+      'M2 19h20',
+      'M4 16c2.5-3 4.5-3 6 0 1.2-2.5 2.8-2.5 4 0',
+      'M15 4l5 5-8 8H7v-5l8-8z',
+    ],
+  },
+  {
+    key: 'id-badge',
+    label: 'Credencial',
+    category: 'oficina',
+    viewBox: '0 0 24 24',
+    paths: [
+      'M4 5h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z',
+      'M8 12a2 2 0 1 0 0-4 2 2 0 0 0 0 4z',
+      'M5 17a3 3 0 0 1 6 0',
+      'M14 10h5',
+      'M14 14h4',
+    ],
+  },
+  {
+    key: 'doc-verified',
+    label: 'Doc. válido',
+    category: 'papeleria',
+    viewBox: '0 0 24 24',
+    paths: [
+      'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z',
+      'M14 2v6h6',
+      'M9 15l2 2 4-4',
+    ],
+  },
+  {
+    key: 'shield-check',
+    label: 'Garantía',
+    category: 'simbolos',
+    viewBox: '0 0 24 24',
+    paths: [
+      'M12 2l8 3v6c0 5.25-3.4 9.74-8 11-4.6-1.26-8-5.75-8-11V5l8-3z',
+      'M9 12l2 2 4-4',
+    ],
+  },
+  {
+    key: 'ticket-offer',
+    label: 'Cupón',
+    category: 'decoracion',
+    viewBox: '0 0 24 24',
+    paths: [
+      'M3 7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v3a2 2 0 0 0 0 4v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-3a2 2 0 0 0 0-4V7z',
+      'M13 5v14',
+    ],
+  },
+  {
+    key: 'sparkles-magic',
+    label: 'Destellos',
+    category: 'decoracion',
+    viewBox: '0 0 24 24',
+    paths: [
+      'M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z',
+      'M19 16l.9 2.1L22 19l-2.1.9L19 22l-.9-2.1L16 19l2.1-.9L19 16z',
+    ],
+  },
 ];
 
 export const DECORATIVE_SYMBOLS_AND_EMOJIS: Array<{
@@ -937,6 +1002,62 @@ export const SHAPE_CATALOG: ShapeCatalogItem[] = [
     category: 'decorativas',
     defaultAspect: 1.75,
     previewSvgPaths: ['M5 8H22L28 16L22 24H5Z'],
+  },
+  {
+    shapeType: 'card-frame',
+    label: 'Marco tarjeta',
+    category: 'basicas',
+    defaultAspect: 1.55,
+    previewSvgPaths: ['M4 6H28V26H4Z', 'M7 9H25V23H7Z'],
+  },
+  {
+    shapeType: 'callout-pill',
+    label: 'Píldora / Insignia',
+    category: 'basicas',
+    defaultAspect: 2.3,
+    previewSvgPaths: ['M10 9H22A7 7 0 0 1 22 23H10A7 7 0 0 1 10 9Z'],
+  },
+  {
+    shapeType: 'cross-plus',
+    label: 'Cruz / Más',
+    category: 'basicas',
+    defaultAspect: 1,
+    previewSvgPaths: ['M12 5H20V12H27V20H20V27H12V20H5V12H12Z'],
+  },
+  {
+    shapeType: 'cylinder',
+    label: 'Cilindro / Base',
+    category: 'diagramas',
+    defaultAspect: 0.9,
+    previewSvgPaths: ['M7 8A9 3.5 0 1 0 25 8A9 3.5 0 1 0 7 8V24A9 3.5 0 0 0 25 24V8'],
+  },
+  {
+    shapeType: 'shield',
+    label: 'Escudo',
+    category: 'decorativas',
+    defaultAspect: 0.88,
+    previewSvgPaths: ['M16 4L26 8V16C26 22 21.5 26.2 16 28C10.5 26.2 6 22 6 16V8Z'],
+  },
+  {
+    shapeType: 'seal',
+    label: 'Sello / Medalla',
+    category: 'decorativas',
+    defaultAspect: 1,
+    previewSvgPaths: ['M16 4L18.7 6.8L22.5 6.2L23.5 10L27 11.8L25.8 15.5L27.5 19L24.4 21.2L24.5 25L20.8 25.8L18.8 29L16 27.2L13.2 29L11.2 25.8L7.5 25L7.6 21.2L4.5 19L6.2 15.5L5 11.8L8.5 10L9.5 6.2L13.3 6.8Z'],
+  },
+  {
+    shapeType: 'ribbon',
+    label: 'Listón',
+    category: 'decorativas',
+    defaultAspect: 2.2,
+    previewSvgPaths: ['M4 10H28L25 16L28 22H4L7 16Z'],
+  },
+  {
+    shapeType: 'heart-shape',
+    label: 'Corazón',
+    category: 'decorativas',
+    defaultAspect: 1.05,
+    previewSvgPaths: ['M16 26C16 26 6 19.5 6 12.2C6 8.6 8.8 6 12 6C14 6 15.3 7 16 8.4C16.7 7 18 6 20 6C23.2 6 26 8.6 26 12.2C26 19.5 16 26 16 26Z'],
   },
 ];
 
@@ -1376,6 +1497,128 @@ export function drawShapePathOnCtx(
       ctx.lineTo(x + wPx, y + hPx);
       break;
     }
+    case 'shield': {
+      ctx.beginPath();
+      ctx.moveTo(centerXPx, y);
+      ctx.lineTo(x + wPx, y + hPx * 0.16);
+      ctx.lineTo(x + wPx, y + hPx * 0.52);
+      ctx.quadraticCurveTo(x + wPx, y + hPx * 0.84, centerXPx, y + hPx);
+      ctx.quadraticCurveTo(x, y + hPx * 0.84, x, y + hPx * 0.52);
+      ctx.lineTo(x, y + hPx * 0.16);
+      ctx.closePath();
+      break;
+    }
+    case 'seal': {
+      const pts = buildStarPoints(12, Math.min(wPx, hPx) / 2, Math.min(wPx, hPx) * 0.41);
+      ctx.beginPath();
+      pts.forEach((p, idx) =>
+        idx === 0
+          ? ctx.moveTo(centerXPx + p.x, centerYPx + p.y)
+          : ctx.lineTo(centerXPx + p.x, centerYPx + p.y)
+      );
+      ctx.closePath();
+      break;
+    }
+    case 'ribbon': {
+      const fold = Math.min(wPx * 0.14, hPx * 0.45);
+      ctx.beginPath();
+      ctx.moveTo(x, y + hPx * 0.14);
+      ctx.lineTo(x + fold, y);
+      ctx.lineTo(x + wPx - fold, y);
+      ctx.lineTo(x + wPx, y + hPx * 0.14);
+      ctx.lineTo(x + wPx - fold * 0.75, centerYPx);
+      ctx.lineTo(x + wPx, y + hPx * 0.86);
+      ctx.lineTo(x + wPx - fold, y + hPx);
+      ctx.lineTo(x + fold, y + hPx);
+      ctx.lineTo(x, y + hPx * 0.86);
+      ctx.lineTo(x + fold * 0.75, centerYPx);
+      ctx.closePath();
+      break;
+    }
+    case 'card-frame': {
+      const radiiMm = normalizeCornerRadiiMm(el, el.widthMm, el.heightMm);
+      drawRoundedRectIndividual(ctx, x, y, wPx, hPx, {
+        tl: (radiiMm.tl || 2) * pxPerMm,
+        tr: (radiiMm.tr || 2) * pxPerMm,
+        br: (radiiMm.br || 2) * pxPerMm,
+        bl: (radiiMm.bl || 2) * pxPerMm,
+      });
+      break;
+    }
+    case 'callout-pill': {
+      const r = Math.min(wPx, hPx) / 2;
+      drawRoundedRectIndividual(ctx, x, y, wPx, hPx, r);
+      break;
+    }
+    case 'cylinder': {
+      const ry = Math.min(hPx * 0.18, wPx * 0.25);
+      ctx.beginPath();
+      ctx.ellipse(centerXPx, y + ry, Math.max(1, wPx / 2), Math.max(1, ry), 0, Math.PI, 0, false);
+      ctx.lineTo(x + wPx, y + hPx - ry);
+      ctx.ellipse(centerXPx, y + hPx - ry, Math.max(1, wPx / 2), Math.max(1, ry), 0, 0, Math.PI, false);
+      ctx.closePath();
+      break;
+    }
+    case 'cross-plus': {
+      const cx1 = x + wPx * 0.34;
+      const cx2 = x + wPx * 0.66;
+      const cy1 = y + hPx * 0.34;
+      const cy2 = y + hPx * 0.66;
+      ctx.beginPath();
+      ctx.moveTo(cx1, y);
+      ctx.lineTo(cx2, y);
+      ctx.lineTo(cx2, cy1);
+      ctx.lineTo(x + wPx, cy1);
+      ctx.lineTo(x + wPx, cy2);
+      ctx.lineTo(cx2, cy2);
+      ctx.lineTo(cx2, y + hPx);
+      ctx.lineTo(cx1, y + hPx);
+      ctx.lineTo(cx1, cy2);
+      ctx.lineTo(x, cy2);
+      ctx.lineTo(x, cy1);
+      ctx.lineTo(cx1, cy1);
+      ctx.closePath();
+      break;
+    }
+    case 'heart-shape': {
+      const topY = y + hPx * 0.28;
+      ctx.beginPath();
+      ctx.moveTo(centerXPx, y + hPx);
+      ctx.bezierCurveTo(
+        x + wPx * 0.05,
+        y + hPx * 0.68,
+        x,
+        y + hPx * 0.44,
+        x,
+        topY
+      );
+      ctx.bezierCurveTo(
+        x,
+        y + hPx * 0.06,
+        x + wPx * 0.38,
+        y,
+        centerXPx,
+        y + hPx * 0.22
+      );
+      ctx.bezierCurveTo(
+        x + wPx * 0.62,
+        y,
+        x + wPx,
+        y + hPx * 0.06,
+        x + wPx,
+        topY
+      );
+      ctx.bezierCurveTo(
+        x + wPx,
+        y + hPx * 0.44,
+        x + wPx * 0.95,
+        y + hPx * 0.68,
+        centerXPx,
+        y + hPx
+      );
+      ctx.closePath();
+      break;
+    }
     case 'custom-path': {
       if (el.customNodes && el.customNodes.length > 0) {
         drawVectorNodesPathOnCtx(
@@ -1400,6 +1643,82 @@ export function drawShapePathOnCtx(
       break;
     }
   }
+}
+
+export function buildVectorNodesSvgPath(
+  nodes: VectorPathNode[],
+  closed: boolean,
+  viewSize = 32,
+  padding = 4
+): string {
+  if (!nodes || nodes.length === 0) return '';
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (const n of nodes) {
+    if (n.xMm < minX) minX = n.xMm;
+    if (n.xMm > maxX) maxX = n.xMm;
+    if (n.yMm < minY) minY = n.yMm;
+    if (n.yMm > maxY) maxY = n.yMm;
+  }
+  const spanX = Math.max(0.5, maxX - minX);
+  const spanY = Math.max(0.5, maxY - minY);
+  const avail = Math.max(4, viewSize - padding * 2);
+  const scale = Math.min(avail / spanX, avail / spanY);
+  const offsetX = padding + (avail - spanX * scale) / 2;
+  const offsetY = padding + (avail - spanY * scale) / 2;
+  const tx = (x: number) => ((x - minX) * scale + offsetX).toFixed(2);
+  const ty = (y: number) => ((y - minY) * scale + offsetY).toFixed(2);
+
+  const parts: string[] = [`M ${tx(nodes[0].xMm)} ${ty(nodes[0].yMm)}`];
+  for (let i = 1; i < nodes.length; i++) {
+    const prev = nodes[i - 1];
+    const curr = nodes[i];
+    if (
+      prev.outXMm !== undefined ||
+      prev.outYMm !== undefined ||
+      curr.inXMm !== undefined ||
+      curr.inYMm !== undefined
+    ) {
+      parts.push(
+        `C ${tx(prev.outXMm ?? prev.xMm)} ${ty(prev.outYMm ?? prev.yMm)}, ${tx(curr.inXMm ?? curr.xMm)} ${ty(curr.inYMm ?? curr.yMm)}, ${tx(curr.xMm)} ${ty(curr.yMm)}`
+      );
+    } else {
+      parts.push(`L ${tx(curr.xMm)} ${ty(curr.yMm)}`);
+    }
+  }
+  if (closed && nodes.length > 2) {
+    const last = nodes[nodes.length - 1];
+    const first = nodes[0];
+    if (
+      last.outXMm !== undefined ||
+      last.outYMm !== undefined ||
+      first.inXMm !== undefined ||
+      first.inYMm !== undefined
+    ) {
+      parts.push(
+        `C ${tx(last.outXMm ?? last.xMm)} ${ty(last.outYMm ?? last.yMm)}, ${tx(first.inXMm ?? first.xMm)} ${ty(first.inYMm ?? first.yMm)}, ${tx(first.xMm)} ${ty(first.yMm)}`
+      );
+    }
+    parts.push('Z');
+  }
+  return parts.join(' ');
+}
+
+export function buildDrawingPointsSvgPath(
+  points: Array<{ xMm: number; yMm: number }>,
+  closed = false,
+  viewSize = 32,
+  padding = 4
+): string {
+  if (!points || points.length === 0) return '';
+  return buildVectorNodesSvgPath(
+    points.map((p) => ({ xMm: p.xMm, yMm: p.yMm })),
+    closed,
+    viewSize,
+    padding
+  );
 }
 
 export function resolveCanvasFill(

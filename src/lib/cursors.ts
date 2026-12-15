@@ -571,6 +571,8 @@ export function getCanvasToolCursor(
   if (tool === 'measure') return CURSOR_URI.measure;
   if (tool === 'text') return CURSOR_URI.textBox;
   if (tool === 'pen') return CURSOR_URI.pen;
+  if (tool === 'connector') return CURSOR_URI.crosshair;
+  if (tool === 'selection-brush') return CURSOR_URI.lasso;
   if (tool === 'bucket') return CURSOR_URI.bucket;
   if (tool === 'eyedropper') return CURSOR_URI.eyedropper;
   if (tool === 'pencil') return CURSOR_URI.pencil;

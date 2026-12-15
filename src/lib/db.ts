@@ -5,6 +5,7 @@ import type {
   PrintJob,
   PrintProject,
   ProjectVersionSnapshot,
+  SavedCustomAsset,
   SavedTemplate,
 } from '../types/print';
 import { DEFAULT_CURSOR_CONFIG } from './cursors';
@@ -43,10 +44,15 @@ interface LaycoPrintDB extends DBSchema {
     value: ProjectVersionRecord;
     indexes: { 'by-project': string };
   };
+  customAssets: {
+    key: string;
+    value: SavedCustomAsset;
+    indexes: { 'by-updated': number };
+  };
 }
 
 const DB_NAME = 'laico_print_app_db';
-const DB_VERSION = 3;
+const DB_VERSION = 4;
 
 let dbPromise: Promise<IDBPDatabase<LaycoPrintDB>> | null = null;
 
@@ -84,6 +90,10 @@ export async function getDb(): Promise<IDBPDatabase<LaycoPrintDB>> {
       if (!db.objectStoreNames.contains('versions')) {
         const verStore = db.createObjectStore('versions', { keyPath: 'id' });
         verStore.createIndex('by-project', 'projectId');
+      }
+      if (!db.objectStoreNames.contains('customAssets')) {
+        const customStore = db.createObjectStore('customAssets', { keyPath: 'id' });
+        customStore.createIndex('by-updated', 'updatedAt');
       }
     },
     blocked() {
@@ -288,6 +298,24 @@ export async function deleteImageAsset(id: string): Promise<void> {
   return withDb((db) => db.delete('images', id));
 }
 
+// Persistent Custom Assets (Edited Shapes & Drawings)
+export async function listCustomAssets(): Promise<SavedCustomAsset[]> {
+  return withDb(async (db) => {
+    const all = await db.getAllFromIndex('customAssets', 'by-updated');
+    return all.reverse();
+  });
+}
+
+export async function saveCustomAsset(asset: SavedCustomAsset): Promise<void> {
+  return withDb(async (db) => {
+    await db.put('customAssets', asset);
+  });
+}
+
+export async function deleteCustomAsset(id: string): Promise<void> {
+  return withDb((db) => db.delete('customAssets', id));
+}
+
 // Saved Custom Templates
 export async function listSavedTemplates(): Promise<SavedTemplate[]> {
   return withDb(async (db) => {
@@ -461,11 +489,12 @@ export async function importProjectBackup(jsonText: string): Promise<PrintProjec
 
 export async function exportFullWorkspaceBackup(): Promise<string> {
   return withDb(async (db) => {
-    const [projects, images, jobs, templates, settings] = await Promise.all([
+    const [projects, images, jobs, templates, customAssets, settings] = await Promise.all([
       db.getAll('projects'),
       db.getAll('images'),
       db.getAll('jobs'),
       db.getAll('templates'),
+      db.getAll('customAssets'),
       loadSettings(),
     ]);
     const serializedImages = await Promise.all(
@@ -482,12 +511,13 @@ export async function exportFullWorkspaceBackup(): Promise<string> {
     );
     return JSON.stringify({
       format: 'LAYCO_PRINT_WORKSPACE_BACKUP',
-      version: 2,
+      version: 3,
       exportedAt: Date.now(),
       projects,
       images: serializedImages,
       jobs,
       templates,
+      customAssets,
       settings,
     });
   });
@@ -529,6 +559,9 @@ export async function importFullWorkspaceBackup(jsonText: string): Promise<{
     }
     for (const tpl of parsed.templates ?? []) {
       await db.put('templates', tpl);
+    }
+    for (const asset of parsed.customAssets ?? []) {
+      await db.put('customAssets', asset);
     }
     if (parsed.settings) {
       await db.put('settings', { ...DEFAULT_SETTINGS, ...parsed.settings });

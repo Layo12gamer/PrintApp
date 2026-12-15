@@ -173,3 +173,19 @@ input[type="range"] {
 .layco-richtext-content [data-wrap-obstacle="true"] {
   pointer-events: none;
 }
+
+@keyframes helperAccentPulse {
+  0%, 100% {
+    box-shadow: 0 0 0 2px var(--helper-accent, #6D28D9), 0 0 12px 2px color-mix(in srgb, var(--helper-accent, #6D28D9) 42%, transparent);
+    opacity: 1;
+  }
+  50% {
+    box-shadow: 0 0 0 4px var(--helper-accent, #6D28D9), 0 0 22px 6px color-mix(in srgb, var(--helper-accent, #6D28D9) 62%, transparent);
+    opacity: 0.72;
+  }
+}
+
+.helper-accent-pulse {
+  animation: helperAccentPulse 1.6s ease-in-out infinite;
+}
+

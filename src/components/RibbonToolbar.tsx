@@ -12,7 +12,9 @@ import {
   AlignStartVertical,
   ArrowDownToLine,
   ArrowUpToLine,
+  AudioLines,
   BookOpenCheck,
+  Bot,
   Check,
   ChevronDown,
   Circle,
@@ -27,6 +29,7 @@ import {
   Group,
   History,
   ImagePlus,
+  Layers,
   LayoutGrid,
   Link2,
   List,
@@ -55,6 +58,7 @@ import {
   Table2,
   Type,
   Ungroup,
+  Wand2,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
@@ -150,6 +154,10 @@ interface RibbonToolbarProps {
   onOpenQueue: () => void;
   onOpenSettings: () => void;
   onOpenHelp: () => void;
+  helperOpen?: boolean;
+  onToggleHelper?: () => void;
+  onOpenHelperSection?: (section: 'chat' | 'fonts' | 'audio' | 'vision') => void;
+  onTriggerHelperPrompt?: (prompt: string) => void;
 }
 
 const CATEGORIES: Array<{ id: RibbonCategory; label: string }> = [
@@ -159,6 +167,7 @@ const CATEGORIES: Array<{ id: RibbonCategory; label: string }> = [
   { id: 'revisar', label: 'Revisar' },
   { id: 'vista', label: 'Vista' },
   { id: 'complementos', label: 'Complementos' },
+  { id: 'helper', label: 'Helper' },
 ];
 
 const RibbonGroup: React.FC<{
@@ -286,6 +295,10 @@ export const RibbonToolbar: React.FC<RibbonToolbarProps> = ({
   onOpenQueue,
   onOpenSettings,
   onOpenHelp,
+  helperOpen = false,
+  onToggleHelper,
+  onOpenHelperSection,
+  onTriggerHelperPrompt,
 }) => {
   const [paragraphOpen, setParagraphOpen] = useState(false);
   const [stylesMenuOpen, setStylesMenuOpen] = useState(false);
@@ -922,7 +935,7 @@ export const RibbonToolbar: React.FC<RibbonToolbarProps> = ({
               <RibbonTileButton
                 icon={<History className="w-4 h-4" />}
                 label="Historial"
-                onClick={() => onOpenLeftTab('resources')}
+                onClick={() => onOpenLeftTab('layers')}
               />
             </RibbonGroup>
           </>
@@ -1050,6 +1063,89 @@ export const RibbonToolbar: React.FC<RibbonToolbarProps> = ({
                 icon={<BookOpenCheck className="w-4 h-4" />}
                 label="Atajos y ayuda"
                 onClick={onOpenHelp}
+              />
+            </RibbonGroup>
+          </>
+        )}
+
+        {/* 7. HELPER */}
+        {activeTab === 'helper' && (
+          <>
+            <RibbonGroup label="Asistente IA">
+              <RibbonTileButton
+                icon={<Bot className="w-4 h-4 text-[#6D28D9]" />}
+                label={helperOpen ? 'Panel abierto' : 'Abrir Helper'}
+                active={helperOpen}
+                onClick={() => onToggleHelper?.()}
+              />
+              <RibbonTileButton
+                icon={<Wand2 className="w-4 h-4 text-[#6D28D9]" />}
+                label="Mejorar texto"
+                onClick={() =>
+                  onTriggerHelperPrompt?.(
+                    'Mejora el contenido seleccionado para que sea más claro, atractivo y bien presentado.'
+                  )
+                }
+              />
+            </RibbonGroup>
+
+            <RibbonGroup label="Estilos rápidos">
+              <RibbonTileButton
+                icon={<Sparkles className="w-4 h-4" />}
+                label="Divertido"
+                onClick={() =>
+                  onTriggerHelperPrompt?.(
+                    'Reescribe el texto con un tono más divertido y creativo, añadiendo énfasis visual.'
+                  )
+                }
+              />
+              <RibbonTileButton
+                icon={<FileText className="w-4 h-4" />}
+                label="Profesional"
+                onClick={() =>
+                  onTriggerHelperPrompt?.(
+                    'Mejora el texto con tono profesional, estructura clara y estilo editorial.'
+                  )
+                }
+              />
+              <RibbonTileButton
+                icon={<BookOpenCheck className="w-4 h-4" />}
+                label="Corporativo"
+                onClick={() =>
+                  onTriggerHelperPrompt?.(
+                    'Adapta este texto a un tono corporativo formal con colores sobrios y jerarquía.'
+                  )
+                }
+              />
+              <RibbonTileButton
+                icon={<Type className="w-4 h-4" />}
+                label="Simple"
+                onClick={() =>
+                  onTriggerHelperPrompt?.(
+                    'Haz el texto más simple, conciso y directo al punto.'
+                  )
+                }
+              />
+            </RibbonGroup>
+
+            <RibbonGroup label="Herramientas inteligentes" last>
+              <RibbonTileButton
+                icon={<Type className="w-4 h-4 text-[#6D28D9]" />}
+                label="Analizar fuentes"
+                title="Analiza exclusivamente fuentes y estilos del documento (excluye imágenes)"
+                onClick={() => onOpenHelperSection?.('fonts')}
+              />
+              <RibbonTileButton
+                icon={<AudioLines className="w-4 h-4 text-[#6D28D9]" />}
+                label="Transcribir audio"
+                title="Convierte audios MP3, WAV, OGG, M4A o WEBM en texto"
+                onClick={() => onOpenHelperSection?.('audio')}
+              />
+              <RibbonTileButton
+                icon={<Layers className="w-4 h-4 text-[#6D28D9]" />}
+                label="Imagen a editable"
+                title="Convierte una imagen en capas separadas editables"
+                onClick={() => onOpenHelperSection?.('vision')}
               />
             </RibbonGroup>
           </>

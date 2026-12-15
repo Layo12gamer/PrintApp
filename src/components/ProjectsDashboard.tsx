@@ -4,6 +4,7 @@ import {
   ArrowRight,
   Copy,
   Download,
+  FileClock,
   FileInput,
   FilePlus2,
   FileText,
@@ -64,6 +65,7 @@ interface ProjectsDashboardProps {
   onOpenQueue: () => void;
   onOpenSettings: () => void;
   onOpenHelp: () => void;
+  onOpenChangelog: () => void;
 }
 
 type HomeSubSection = 'inicio' | 'proyectos' | 'plantillas';
@@ -84,6 +86,7 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
   onOpenQueue,
   onOpenSettings,
   onOpenHelp,
+  onOpenChangelog,
 }) => {
   const [section, setSection] = useState<HomeSubSection>('inicio');
   const [searchQuery, setSearchQuery] = useState('');
@@ -192,6 +195,20 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
             >
               <HelpCircle className="w-4 h-4 shrink-0" />
               <span>Ayuda</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onOpenChangelog}
+              className="w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-[#F5F3FF] dark:hover:bg-slate-800 transition-colors cursor-pointer"
+            >
+              <span className="flex items-center gap-3">
+                <FileClock className="w-4 h-4 shrink-0 text-[#6D28D9] dark:text-violet-400" />
+                <span>Changelog</span>
+              </span>
+              <span className="px-1.5 py-0.5 rounded-full bg-[#EDE9FE] text-[#6D28D9] dark:bg-violet-950/60 dark:text-violet-300 font-mono text-[10px]">
+                v5.5.0
+              </span>
             </button>
           </nav>
         </div>
@@ -415,6 +432,49 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
                       </button>
                     );
                   })}
+                </div>
+
+                {/* Plantillas listas con contenido */}
+                <div className="pt-2 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                      Plantillas profesionales listas para editar
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={() => setSection('plantillas')}
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-[#6D28D9] dark:text-violet-300 hover:underline cursor-pointer"
+                    >
+                      <span>Ver catálogo completo</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+                    {STARTER_PROJECT_TEMPLATES.filter((t) =>
+                      [
+                        'cv-profesional',
+                        'carta-formal',
+                        'carta-recomendacion',
+                        'cotizacion-servicio',
+                        'flyer-evento',
+                        'portada-informe',
+                      ].includes(t.id)
+                    ).map((tpl) => (
+                      <button
+                        key={tpl.id}
+                        type="button"
+                        onClick={() => handleLaunchTemplate(tpl)}
+                        className="p-3 rounded-xl border border-[#EDE9FE] dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-[#6D28D9] text-left transition-colors cursor-pointer flex flex-col justify-between gap-1.5"
+                      >
+                        <span className="text-[10px] font-semibold text-[#6D28D9] dark:text-violet-300">
+                          {tpl.badge}
+                        </span>
+                        <p className="text-xs font-bold text-[#1E1B4B] dark:text-white leading-snug">
+                          {tpl.name}
+                        </p>
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </div>
             </>

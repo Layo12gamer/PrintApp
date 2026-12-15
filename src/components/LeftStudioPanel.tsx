@@ -2,6 +2,8 @@ import React, { useEffect, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
+  AudioLines,
+  Bot,
   Brush,
   ChevronLeft,
   ClipboardPaste,
@@ -12,15 +14,19 @@ import {
   EyeOff,
   FileImage,
   FilePlus2,
+  FileText,
   FolderArchive,
-  FolderOpen,
+  GitBranch,
   History,
   ImagePlus,
+  Lasso,
   Layers,
   LayoutGrid,
   Link2,
+  ListChecks,
   ListTree,
   Lock,
+  MapPin,
   MousePointer2,
   PaintBucket,
   PenTool,
@@ -29,17 +35,24 @@ import {
   Plus,
   Printer,
   Puzzle,
+  Quote,
   RotateCcw,
   Save,
   Search,
   Sparkles,
+  Tag,
   Trash2,
   Type,
   Unlock,
+  User,
+  Wand2,
 } from 'lucide-react';
+import { type HelperChatMode } from '../lib/helperTypes';
 import { getAssetObjectUrl } from '../lib/imageUtils';
 import { BUILT_IN_TEMPLATES } from '../lib/templates';
 import {
+  buildDrawingPointsSvgPath,
+  buildVectorNodesSvgPath,
   DECORATIVE_SYMBOLS_AND_EMOJIS,
   SHAPE_CATALOG,
   SHAPE_CATEGORIES,
@@ -54,6 +67,7 @@ import {
   isShapeElement,
   isTextElement,
   type AppSettings,
+  type ConnectorMode,
   type CustomColorPalette,
   type DocumentHeadingItem,
   type DrawingTool,
@@ -64,12 +78,14 @@ import {
   type PageElement,
   type PrintJob,
   type ProjectVersionSnapshot,
+  type SavedCustomAsset,
   type SavedTemplate,
   type ShapeCategory,
   type ShapeKind,
   type SmartTemplateConfig,
 } from '../types/print';
 import { ColorWheelPicker } from './ColorWheelPicker';
+import { type HelperPanelSection } from './HelperPanel';
 
 interface LeftStudioPanelProps {
   drawerOpen: boolean;
@@ -80,10 +96,13 @@ interface LeftStudioPanelProps {
   pagesCount: number;
   selectedElementIds: string[];
   assets: ImageAsset[];
+  customAssets?: SavedCustomAsset[];
   savedTemplates: SavedTemplate[];
   recentJobs: PrintJob[];
   drawingTool: DrawingTool;
   onSetDrawingTool: (tool: DrawingTool) => void;
+  connectorMode?: ConnectorMode;
+  onChangeConnectorMode?: (mode: ConnectorMode) => void;
   pendingShapeToDraw?: ShapeKind | null;
   onArmDrawShape?: (shapeType: ShapeKind) => void;
   drawingWidthMm?: number;
@@ -96,6 +115,7 @@ interface LeftStudioPanelProps {
   onChangeEraserSizeMm?: (mm: number) => void;
   onToggleDocumentBodyMode: () => void;
   onInsertTextBoxAt: () => void;
+  onInsertTextPreset?: (presetId: string) => void;
   activeFill: FillStyle;
   onChangeActiveFill: (fill: FillStyle) => void;
   bucketTolerance: number;
@@ -109,6 +129,9 @@ interface LeftStudioPanelProps {
   onImportFromUrl: (url: string) => Promise<void>;
   onPasteSystemClipboard: () => void;
   onInsertExistingAsset: (asset: ImageAsset) => void;
+  onDeleteGlobalImageAsset?: (id: string) => void;
+  onInsertCustomAsset?: (asset: SavedCustomAsset) => void;
+  onDeleteCustomAsset?: (id: string) => void;
   onApplyTemplate: (config: SmartTemplateConfig, distributeAllOnPage: boolean) => void;
   onSaveCustomTemplate: (name: string, config: SmartTemplateConfig) => Promise<void>;
   onDeleteCustomTemplate: (id: string) => Promise<void>;
@@ -138,6 +161,7 @@ interface LeftStudioPanelProps {
   onRestoreVersionSnapshot: (snapshot: ProjectVersionSnapshot) => void;
   onDeleteVersionSnapshot: (id: string) => Promise<void>;
   onElementContextMenu?: (x: number, y: number, element: PageElement) => void;
+  onOpenHelperWithMode?: (section: HelperPanelSection, chatMode: HelperChatMode) => void;
 }
 
 const RAIL_CATEGORIES: Array<{
@@ -147,14 +171,172 @@ const RAIL_CATEGORIES: Array<{
   hasDrawer: boolean;
 }> = [
   { id: 'select', label: 'Seleccionar', icon: MousePointer2, hasDrawer: false },
-  { id: 'text', label: 'Texto', icon: Type, hasDrawer: false },
-  { id: 'images', label: 'Imágenes', icon: FileImage, hasDrawer: true },
+  { id: 'text', label: 'Texto', icon: Type, hasDrawer: true },
+  { id: 'images', label: 'Assets', icon: FileImage, hasDrawer: true },
   { id: 'elements', label: 'Elementos', icon: Sparkles, hasDrawer: true },
   { id: 'draw', label: 'Dibujar', icon: PenTool, hasDrawer: true },
   { id: 'layers', label: 'Capas', icon: Layers, hasDrawer: true },
   { id: 'addons', label: 'Complementos', icon: Puzzle, hasDrawer: true },
-  { id: 'resources', label: 'Recursos', icon: FolderOpen, hasDrawer: true },
+  { id: 'ai', label: 'Helper IA', icon: Bot, hasDrawer: true },
 ];
+
+const LayerVisualPreview: React.FC<{
+  element: PageElement;
+  assetUrl?: string;
+}> = ({ element, assetUrl }) => {
+  if (isImageElement(element)) {
+    return (
+      <div className="w-10 h-10 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 overflow-hidden flex items-center justify-center shrink-0">
+        {assetUrl ? (
+          <img
+            src={assetUrl}
+            alt={element.name}
+            className="w-full h-full object-contain"
+          />
+        ) : (
+          <FileImage className="w-4 h-4 text-slate-400" />
+        )}
+      </div>
+    );
+  }
+
+  if (isTextElement(element)) {
+    const plain = element.html
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/&nbsp;/gi, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    const snippet = (plain || 'Texto').slice(0, 26);
+    const fillBg =
+      element.backgroundColor && element.backgroundColor !== 'transparent'
+        ? element.backgroundColor
+        : '#ffffff';
+    return (
+      <div
+        className="w-10 h-10 rounded-lg border border-slate-200 dark:border-slate-700 px-1 py-0.5 flex items-center justify-center overflow-hidden shrink-0"
+        style={{ backgroundColor: fillBg }}
+      >
+        <span className="text-[7px] leading-[8px] font-semibold line-clamp-3 break-words text-center text-slate-800 dark:text-slate-100">
+          {snippet || 'Aa'}
+        </span>
+      </div>
+    );
+  }
+
+  if (isShapeElement(element)) {
+    const fillColor =
+      element.fill.type === 'none'
+        ? 'none'
+        : element.fill.color || 'rgba(109,40,217,0.22)';
+    const strokeColor = element.stroke?.color || '#6D28D9';
+
+    if (element.shapeType === 'custom-path' && element.customNodes?.length) {
+      const pathD = buildVectorNodesSvgPath(
+        element.customNodes,
+        element.closed ?? true,
+        32,
+        3
+      );
+      return (
+        <div className="w-10 h-10 rounded-lg border border-slate-200 dark:border-slate-700 bg-[#FAF9FE] dark:bg-slate-800 p-1 flex items-center justify-center shrink-0">
+          <svg viewBox="0 0 32 32" className="w-full h-full">
+            <path
+              d={pathD}
+              fill={fillColor}
+              stroke={strokeColor}
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+        </div>
+      );
+    }
+
+    const catalogItem = SHAPE_CATALOG.find(
+      (s) => s.shapeType === element.shapeType
+    );
+    return (
+      <div className="w-10 h-10 rounded-lg border border-slate-200 dark:border-slate-700 bg-[#FAF9FE] dark:bg-slate-800 p-1 flex items-center justify-center shrink-0">
+        <svg
+          viewBox="0 0 32 32"
+          className="w-full h-full"
+          fill={catalogItem?.isLineLike ? 'none' : fillColor}
+          stroke={strokeColor}
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          {(catalogItem?.previewSvgPaths ?? ['M4 6 H28 V26 H4 Z']).map(
+            (d, idx) => (
+              <path key={idx} d={d} />
+            )
+          )}
+        </svg>
+      </div>
+    );
+  }
+
+  if (isIconElement(element)) {
+    if (element.iconKind === 'svg') {
+      const iconDef = VECTOR_ICONS.find((ic) => ic.key === element.iconKey);
+      return (
+        <div className="w-10 h-10 rounded-lg border border-slate-200 dark:border-slate-700 bg-[#FAF9FE] dark:bg-slate-800 p-1.5 flex items-center justify-center shrink-0">
+          <svg
+            viewBox={iconDef?.viewBox ?? '0 0 24 24'}
+            className="w-full h-full"
+            fill="none"
+            stroke={element.color || '#6D28D9'}
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            {(iconDef?.paths ?? ['M12 2L15 8.5L22 9.3L17 14L18.2 21L12 17.7L5.8 21L7 14L2 9.3L9 8.5Z']).map(
+              (d, idx) => (
+                <path key={idx} d={d} />
+              )
+            )}
+          </svg>
+        </div>
+      );
+    }
+    return (
+      <div className="w-10 h-10 rounded-lg border border-slate-200 dark:border-slate-700 bg-[#FAF9FE] dark:bg-slate-800 flex items-center justify-center text-base shrink-0">
+        {element.iconKey}
+      </div>
+    );
+  }
+
+  if (isDrawingElement(element)) {
+    const pathD = element.vectorNodes?.length
+      ? buildVectorNodesSvgPath(element.vectorNodes, element.closed ?? false, 32, 3)
+      : buildDrawingPointsSvgPath(element.points, element.closed ?? false, 32, 3);
+    const fillCol =
+      element.closed && element.fill && element.fill.type !== 'none'
+        ? element.fill.color
+        : 'none';
+    return (
+      <div className="w-10 h-10 rounded-lg border border-slate-200 dark:border-slate-700 bg-[#FAF9FE] dark:bg-slate-800 p-1 flex items-center justify-center shrink-0">
+        <svg viewBox="0 0 32 32" className="w-full h-full">
+          <path
+            d={pathD}
+            fill={fillCol}
+            stroke={element.strokeColor || '#6D28D9'}
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+      </div>
+    );
+  }
+
+  return (
+    <div className="w-10 h-10 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 flex items-center justify-center shrink-0">
+      <Sparkles className="w-4 h-4 text-slate-400" />
+    </div>
+  );
+};
 
 export const LeftStudioPanel: React.FC<LeftStudioPanelProps> = ({
   drawerOpen,
@@ -165,10 +347,13 @@ export const LeftStudioPanel: React.FC<LeftStudioPanelProps> = ({
   pagesCount,
   selectedElementIds,
   assets,
+  customAssets = [],
   savedTemplates,
   recentJobs,
   drawingTool,
   onSetDrawingTool,
+  connectorMode = 'selection',
+  onChangeConnectorMode,
   pendingShapeToDraw = null,
   onArmDrawShape,
   drawingWidthMm = 1.2,
@@ -181,6 +366,7 @@ export const LeftStudioPanel: React.FC<LeftStudioPanelProps> = ({
   onChangeEraserSizeMm,
   onToggleDocumentBodyMode,
   onInsertTextBoxAt,
+  onInsertTextPreset,
   activeFill,
   onChangeActiveFill,
   bucketTolerance,
@@ -194,6 +380,9 @@ export const LeftStudioPanel: React.FC<LeftStudioPanelProps> = ({
   onImportFromUrl,
   onPasteSystemClipboard,
   onInsertExistingAsset,
+  onDeleteGlobalImageAsset,
+  onInsertCustomAsset,
+  onDeleteCustomAsset,
   onApplyTemplate,
   onSaveCustomTemplate,
   onDeleteCustomTemplate,
@@ -218,10 +407,12 @@ export const LeftStudioPanel: React.FC<LeftStudioPanelProps> = ({
   onRestoreVersionSnapshot,
   onDeleteVersionSnapshot,
   onElementContextMenu,
+  onOpenHelperWithMode,
 }) => {
   const [assetUrls, setAssetUrls] = useState<Record<string, string>>({});
   const [urlInput, setUrlInput] = useState('');
   const [urlBusy, setUrlBusy] = useState(false);
+  const [assetSubTab, setAssetSubTab] = useState<'photos' | 'shapes'>('photos');
 
   // Elements drawer sub-filter
   const [elementSubTab, setElementSubTab] = useState<
@@ -243,7 +434,7 @@ export const LeftStudioPanel: React.FC<LeftStudioPanelProps> = ({
     let active = true;
     const loadThumbs = async () => {
       const next: Record<string, string> = {};
-      for (const a of assets.slice(0, 40)) {
+      for (const a of assets.slice(0, 60)) {
         const url = await getAssetObjectUrl(a.id);
         if (url) next[a.id] = url;
       }
@@ -274,7 +465,6 @@ export const LeftStudioPanel: React.FC<LeftStudioPanelProps> = ({
           const Icon = cat.icon;
           const isRailActive =
             (cat.id === 'select' && drawingTool === 'select' && !drawerOpen) ||
-            (cat.id === 'text' && drawingTool === 'text' && !drawerOpen) ||
             (cat.hasDrawer && activeTab === cat.id && drawerOpen);
 
           return (
@@ -315,98 +505,453 @@ export const LeftStudioPanel: React.FC<LeftStudioPanelProps> = ({
           </div>
 
           <div className="flex-1 overflow-y-auto p-3 space-y-4 text-xs">
-            {/* 1. IMAGES */}
-            {activeTab === 'images' && (
-              <>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={onImportImages}
-                    className="h-9 px-2.5 rounded-xl layco-accent-btn font-medium flex items-center justify-center gap-1.5 cursor-pointer"
-                  >
-                    <ImagePlus className="w-3.5 h-3.5" />
-                    <span>Subir fotos</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={onPasteSystemClipboard}
-                    className="h-9 px-2.5 rounded-xl border border-[#DDD6FE] dark:border-slate-700 hover:bg-[#F5F3FF] dark:hover:bg-slate-800 font-medium flex items-center justify-center gap-1.5 cursor-pointer"
-                  >
-                    <ClipboardPaste className="w-3.5 h-3.5 text-[#6D28D9]" />
-                    <span>Pegar</span>
-                  </button>
-                </div>
-
-                <form
-                  onSubmit={async (e) => {
-                    e.preventDefault();
-                    if (!urlInput.trim()) return;
-                    setUrlBusy(true);
-                    try {
-                      await onImportFromUrl(urlInput);
-                      setUrlInput('');
-                    } finally {
-                      setUrlBusy(false);
-                    }
-                  }}
-                  className="space-y-1.5 pt-2 border-t border-slate-100 dark:border-slate-800"
-                >
-                  <label className="text-[11px] font-medium text-slate-600 dark:text-slate-300 flex items-center gap-1">
-                    <Link2 className="w-3 h-3 text-[#6D28D9]" />
-                    <span>Importar desde URL</span>
-                  </label>
-                  <div className="flex gap-1.5">
-                    <input
-                      type="url"
-                      placeholder="https://..."
-                      value={urlInput}
-                      onChange={(e) => setUrlInput(e.target.value)}
-                      className="flex-1 h-8 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-[11px]"
-                    />
+            {/* 0. TEXT FORMS & PRESETS */}
+            {activeTab === 'text' && (
+              <div className="space-y-4">
+                <div>
+                  <span className="font-semibold text-slate-700 dark:text-slate-200 block mb-2">
+                    Creación rápida de texto
+                  </span>
+                  <div className="grid grid-cols-3 gap-1.5">
                     <button
-                      type="submit"
-                      disabled={urlBusy}
-                      className="h-8 px-2.5 rounded-lg border border-[#DDD6FE] dark:border-slate-700 hover:bg-[#F5F3FF] text-[#6D28D9] dark:text-violet-300 font-medium cursor-pointer"
+                      type="button"
+                      onClick={onInsertTextBoxAt}
+                      className="p-2 rounded-xl border border-[#DDD6FE] bg-[#FAF9FE] hover:bg-[#F5F3FF] dark:bg-slate-800 dark:border-slate-700 flex flex-col items-center gap-1.5 cursor-pointer"
                     >
-                      {urlBusy ? '...' : 'Ok'}
+                      <div className="w-full h-9 rounded-lg border border-dashed border-[#6D28D9] bg-white dark:bg-slate-900 flex items-center justify-center text-[11px] font-bold text-[#6D28D9]">
+                        Aa
+                      </div>
+                      <span className="text-[10px] font-medium text-center leading-tight">
+                        Cuadro libre
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onSetDrawingTool('text')}
+                      className={`p-2 rounded-xl border flex flex-col items-center gap-1.5 cursor-pointer ${
+                        drawingTool === 'text'
+                          ? 'border-[#6D28D9] bg-[#EDE9FE] text-[#6D28D9] font-semibold'
+                          : 'border-slate-200 dark:border-slate-700 hover:bg-[#F5F3FF]/60'
+                      }`}
+                    >
+                      <div className="w-full h-9 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 flex items-center justify-center">
+                        <Type className="w-4 h-4 text-[#6D28D9]" />
+                      </div>
+                      <span className="text-[10px] font-medium text-center leading-tight">
+                        Clic en hoja
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={onToggleDocumentBodyMode}
+                      className="p-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-[#F5F3FF]/60 flex flex-col items-center gap-1.5 cursor-pointer"
+                    >
+                      <div className="w-full h-9 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-1.5 py-1 flex flex-col justify-center gap-1">
+                        <span className="h-0.5 w-full bg-slate-400 rounded" />
+                        <span className="h-0.5 w-4/5 bg-slate-300 rounded" />
+                        <span className="h-0.5 w-3/5 bg-slate-300 rounded" />
+                      </div>
+                      <span className="text-[10px] font-medium text-center leading-tight">
+                        Modo hoja
+                      </span>
                     </button>
                   </div>
-                </form>
+                </div>
 
                 <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="font-semibold text-slate-700 dark:text-slate-200">
-                      Biblioteca local ({assets.length})
-                    </span>
+                  <span className="font-semibold text-slate-700 dark:text-slate-200 block">
+                    Formas con texto
+                  </span>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => onInsertTextPreset?.('banner-title')}
+                      className="p-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-[#6D28D9] text-left space-y-1.5 cursor-pointer transition-colors"
+                    >
+                      <div className="h-11 rounded-lg bg-[#6D28D9] text-white px-2 flex flex-col justify-center">
+                        <span className="text-[9px] font-bold tracking-wide uppercase">
+                          TÍTULO PRINCIPAL
+                        </span>
+                        <span className="text-[7px] text-violet-100 truncate">
+                          Subtítulo destacado
+                        </span>
+                      </div>
+                      <span className="text-[10px] font-semibold text-slate-700 dark:text-slate-200 block">
+                        Banner título
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => onInsertTextPreset?.('info-card')}
+                      className="p-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-[#6D28D9] text-left space-y-1.5 cursor-pointer transition-colors"
+                    >
+                      <div className="h-11 rounded-lg bg-[#FAF9FE] border border-[#DDD6FE] p-1.5 flex flex-col justify-between">
+                        <div className="h-1.5 w-10 rounded-full bg-[#6D28D9]" />
+                        <div className="space-y-0.5">
+                          <div className="h-1 w-full rounded bg-slate-300" />
+                          <div className="h-1 w-3/4 rounded bg-slate-200" />
+                        </div>
+                      </div>
+                      <span className="text-[10px] font-semibold text-slate-700 dark:text-slate-200 block">
+                        Tarjeta info
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => onInsertTextPreset?.('pill-badge')}
+                      className="p-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-[#6D28D9] text-left space-y-1.5 cursor-pointer transition-colors"
+                    >
+                      <div className="h-11 rounded-lg bg-slate-50 dark:bg-slate-800 flex items-center justify-center">
+                        <span className="px-2.5 py-1 rounded-full bg-[#EDE9FE] border border-[#C4B5FD] text-[#5B21B6] text-[9px] font-bold flex items-center gap-1">
+                          <Tag className="w-2.5 h-2.5" />
+                          ETIQUETA
+                        </span>
+                      </div>
+                      <span className="text-[10px] font-semibold text-slate-700 dark:text-slate-200 block">
+                        Insignia / Píldora
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => onInsertTextPreset?.('callout-quote')}
+                      className="p-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-[#6D28D9] text-left space-y-1.5 cursor-pointer transition-colors"
+                    >
+                      <div className="h-11 rounded-lg bg-[#FAF9FE] border-l-4 border-[#6D28D9] px-2 flex items-center gap-1.5">
+                        <Quote className="w-3.5 h-3.5 text-[#6D28D9] shrink-0" />
+                        <span className="text-[8px] italic text-slate-600 line-clamp-2">
+                          “Nota o cita destacada en bloque”
+                        </span>
+                      </div>
+                      <span className="text-[10px] font-semibold text-slate-700 dark:text-slate-200 block">
+                        Cita destacada
+                      </span>
+                    </button>
                   </div>
-                  {assets.length === 0 ? (
-                    <div className="p-4 text-center rounded-xl border border-dashed border-[#DDD6FE] dark:border-slate-700 text-slate-400">
-                      Tus imágenes importadas aparecerán aquí para reutilizarlas.
-                    </div>
-                  ) : (
-                    <div className="grid grid-cols-3 gap-1.5">
-                      {assets.slice(0, 30).map((asset) => (
-                        <button
-                          key={asset.id}
-                          type="button"
-                          onClick={() => onInsertExistingAsset(asset)}
-                          title={`Insertar ${asset.name}`}
-                          className="aspect-square rounded-lg border border-slate-200 dark:border-slate-700 overflow-hidden bg-slate-50 hover:border-[#6D28D9] transition-colors cursor-pointer"
-                        >
-                          {assetUrls[asset.id] ? (
-                            <img
-                              src={assetUrls[asset.id]}
-                              alt={asset.name}
-                              className="w-full h-full object-cover"
-                            />
-                          ) : (
-                            <span className="text-[9px] text-slate-400">IMG</span>
-                          )}
-                        </button>
-                      ))}
-                    </div>
-                  )}
                 </div>
+
+                <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-2">
+                  <span className="font-semibold text-slate-700 dark:text-slate-200 block">
+                    Plantillas de secciones de texto
+                  </span>
+                  <div className="space-y-1.5">
+                    {(
+                      [
+                        {
+                          id: 'address',
+                          title: 'Dirección y contacto',
+                          preview: 'Av. Reforma 250 · Tel. (55) 1234-5678 · correo@empresa.com',
+                          Icon: MapPin,
+                        },
+                        {
+                          id: 'name-role',
+                          title: 'Nombre y cargo',
+                          preview: 'María Fernanda López · Directora Creativa',
+                          Icon: User,
+                        },
+                        {
+                          id: 'signature',
+                          title: 'Sección de firma',
+                          preview: '______________________ / Firma y Autorización',
+                          Icon: PenTool,
+                        },
+                        {
+                          id: 'letter-header',
+                          title: 'Encabezado de carta',
+                          preview: 'Ciudad, 15 de diciembre · Asunto / Destinatario',
+                          Icon: FileText,
+                        },
+                        {
+                          id: 'checklist',
+                          title: 'Lista de verificación',
+                          preview: '☐ Revisar diseño · ☐ Confirmar márgenes · ☐ Imprimir',
+                          Icon: ListChecks,
+                        },
+                        {
+                          id: 'footer-folio',
+                          title: 'Pie y folio',
+                          preview: 'Documento oficial · Folio #001 · Confidencial',
+                          Icon: Tag,
+                        },
+                      ] as const
+                    ).map(({ id, title, preview, Icon }) => (
+                      <button
+                        key={id}
+                        type="button"
+                        onClick={() => onInsertTextPreset?.(id)}
+                        className="w-full p-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-[#6D28D9] hover:bg-[#FAF9FE] dark:hover:bg-slate-800 text-left flex items-start gap-2 cursor-pointer transition-colors"
+                      >
+                        <div className="w-7 h-7 rounded-lg bg-[#EDE9FE] dark:bg-violet-950/60 text-[#6D28D9] flex items-center justify-center shrink-0 mt-0.5">
+                          <Icon className="w-3.5 h-3.5" />
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <p className="text-[11px] font-semibold text-slate-800 dark:text-slate-100">
+                            {title}
+                          </p>
+                          <p className="text-[9.5px] text-slate-500 dark:text-slate-400 truncate">
+                            {preview}
+                          </p>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* 1. ASSETS (PERSISTENT PHOTOS + EDITED SHAPES) */}
+            {activeTab === 'images' && (
+              <>
+                <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#F5F3FF] dark:bg-slate-800">
+                  <button
+                    type="button"
+                    onClick={() => setAssetSubTab('photos')}
+                    className={`h-7 rounded-lg text-[11px] font-medium cursor-pointer transition-colors ${
+                      assetSubTab === 'photos'
+                        ? 'bg-white dark:bg-slate-900 text-[#6D28D9] dark:text-violet-300 shadow-xs'
+                        : 'text-slate-600 dark:text-slate-400'
+                    }`}
+                  >
+                    Fotos ({assets.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAssetSubTab('shapes')}
+                    className={`h-7 rounded-lg text-[11px] font-medium cursor-pointer transition-colors ${
+                      assetSubTab === 'shapes'
+                        ? 'bg-white dark:bg-slate-900 text-[#6D28D9] dark:text-violet-300 shadow-xs'
+                        : 'text-slate-600 dark:text-slate-400'
+                    }`}
+                  >
+                    Formas ({customAssets.length})
+                  </button>
+                </div>
+
+                {assetSubTab === 'photos' ? (
+                  <>
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={onImportImages}
+                        className="h-9 px-2.5 rounded-xl layco-accent-btn font-medium flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <ImagePlus className="w-3.5 h-3.5" />
+                        <span>Subir fotos</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={onPasteSystemClipboard}
+                        className="h-9 px-2.5 rounded-xl border border-[#DDD6FE] dark:border-slate-700 hover:bg-[#F5F3FF] dark:hover:bg-slate-800 font-medium flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <ClipboardPaste className="w-3.5 h-3.5 text-[#6D28D9]" />
+                        <span>Pegar</span>
+                      </button>
+                    </div>
+
+                    <form
+                      onSubmit={async (e) => {
+                        e.preventDefault();
+                        if (!urlInput.trim()) return;
+                        setUrlBusy(true);
+                        try {
+                          await onImportFromUrl(urlInput);
+                          setUrlInput('');
+                        } finally {
+                          setUrlBusy(false);
+                        }
+                      }}
+                      className="space-y-1.5 pt-2 border-t border-slate-100 dark:border-slate-800"
+                    >
+                      <label className="text-[11px] font-medium text-slate-600 dark:text-slate-300 flex items-center gap-1">
+                        <Link2 className="w-3 h-3 text-[#6D28D9]" />
+                        <span>Importar desde URL</span>
+                      </label>
+                      <div className="flex gap-1.5">
+                        <input
+                          type="url"
+                          placeholder="https://..."
+                          value={urlInput}
+                          onChange={(e) => setUrlInput(e.target.value)}
+                          className="flex-1 h-8 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-[11px]"
+                        />
+                        <button
+                          type="submit"
+                          disabled={urlBusy}
+                          className="h-8 px-2.5 rounded-lg border border-[#DDD6FE] dark:border-slate-700 hover:bg-[#F5F3FF] text-[#6D28D9] dark:text-violet-300 font-medium cursor-pointer"
+                        >
+                          {urlBusy ? '...' : 'Ok'}
+                        </button>
+                      </div>
+                    </form>
+
+                    <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-2">
+                      <div>
+                        <span className="font-semibold text-slate-700 dark:text-slate-200 block">
+                          Fotos guardadas ({assets.length})
+                        </span>
+                        <p className="text-[10px] text-slate-400">
+                          Se conservan aquí aunque las elimines de la hoja.
+                        </p>
+                      </div>
+                      {assets.length === 0 ? (
+                        <div className="p-4 text-center rounded-xl border border-dashed border-[#DDD6FE] dark:border-slate-700 text-slate-400">
+                          Sube o pega imágenes y quedarán guardadas en tus Assets.
+                        </div>
+                      ) : (
+                        <div className="grid grid-cols-3 gap-1.5">
+                          {assets.slice(0, 60).map((asset) => (
+                            <div
+                              key={asset.id}
+                              className="group relative aspect-square rounded-lg border border-slate-200 dark:border-slate-700 overflow-hidden bg-slate-50 hover:border-[#6D28D9] transition-colors"
+                            >
+                              <button
+                                type="button"
+                                onClick={() => onInsertExistingAsset(asset)}
+                                title={`Insertar ${asset.name}`}
+                                className="w-full h-full cursor-pointer block"
+                              >
+                                {assetUrls[asset.id] ? (
+                                  <img
+                                    src={assetUrls[asset.id]}
+                                    alt={asset.name}
+                                    className="w-full h-full object-cover"
+                                  />
+                                ) : (
+                                  <span className="text-[9px] text-slate-400">IMG</span>
+                                )}
+                              </button>
+                              {onDeleteGlobalImageAsset && (
+                                <button
+                                  type="button"
+                                  title="Eliminar definitivamente de Assets"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    onDeleteGlobalImageAsset(asset.id);
+                                  }}
+                                  className="opacity-0 group-hover:opacity-100 absolute top-1 right-1 p-1 rounded bg-white/90 dark:bg-slate-900/90 text-slate-500 hover:text-red-500 shadow-xs transition-opacity cursor-pointer"
+                                >
+                                  <Trash2 className="w-3 h-3" />
+                                </button>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </>
+                ) : (
+                  <div className="space-y-2.5">
+                    <div>
+                      <span className="font-semibold text-slate-700 dark:text-slate-200 block">
+                        Formas y trazos editados ({customAssets.length})
+                      </span>
+                      <p className="text-[10px] text-slate-400">
+                        Cualquier forma, conector o vector modificado se guarda aquí automáticamente.
+                      </p>
+                    </div>
+                    {customAssets.length === 0 ? (
+                      <div className="p-4 text-center rounded-xl border border-dashed border-[#DDD6FE] dark:border-slate-700 text-slate-400">
+                        Edita una forma, usa Pluma o crea un Conector para verlo aquí.
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-2 gap-2">
+                        {customAssets.map((cAsset) => {
+                          const el = cAsset.element;
+                          const isShape = isShapeElement(el);
+                          const fillColor =
+                            el.fill && el.fill.type !== 'none'
+                              ? el.fill.color || 'rgba(109,40,217,0.22)'
+                              : 'none';
+                          const strokeColor = isShape
+                            ? el.stroke?.color || '#6D28D9'
+                            : el.strokeColor || '#6D28D9';
+                          const catalogMatch = isShape
+                            ? SHAPE_CATALOG.find((s) => s.shapeType === el.shapeType)
+                            : undefined;
+                          const vectorNodes = isShape ? el.customNodes : el.vectorNodes;
+                          const customPath = cAsset.previewSvgPath
+                            ? cAsset.previewSvgPath
+                            : vectorNodes?.length
+                              ? buildVectorNodesSvgPath(
+                                  vectorNodes,
+                                  el.closed ?? isShape,
+                                  32,
+                                  3
+                                )
+                              : !isShape && el.points?.length
+                                ? buildDrawingPointsSvgPath(
+                                    el.points,
+                                    el.closed ?? false,
+                                    32,
+                                    3
+                                  )
+                                : '';
+                          return (
+                            <div
+                              key={cAsset.id}
+                              className="group relative rounded-xl border border-slate-200 dark:border-slate-700 hover:border-[#6D28D9] bg-[#FAF9FE] dark:bg-slate-800 p-2 flex flex-col items-center gap-1.5"
+                            >
+                              <button
+                                type="button"
+                                onClick={() => onInsertCustomAsset?.(cAsset)}
+                                className="w-full flex flex-col items-center gap-1 cursor-pointer"
+                              >
+                                <div className="w-full h-14 flex items-center justify-center">
+                                  {customPath ? (
+                                    <svg
+                                      viewBox={cAsset.previewViewBox || '0 0 32 32'}
+                                      className="w-11 h-11"
+                                    >
+                                      <path
+                                        d={customPath}
+                                        fill={fillColor}
+                                        stroke={strokeColor}
+                                        strokeWidth="2"
+                                        strokeLinecap="round"
+                                        strokeLinejoin="round"
+                                      />
+                                    </svg>
+                                  ) : (
+                                    <svg
+                                      viewBox="0 0 32 32"
+                                      className="w-10 h-10"
+                                      fill={catalogMatch?.isLineLike ? 'none' : fillColor}
+                                      stroke={strokeColor}
+                                      strokeWidth="2"
+                                      strokeLinecap="round"
+                                      strokeLinejoin="round"
+                                    >
+                                      {(catalogMatch?.previewSvgPaths ?? ['M4 6 H28 V26 H4 Z']).map(
+                                        (d, idx) => (
+                                          <path key={idx} d={d} />
+                                        )
+                                      )}
+                                    </svg>
+                                  )}
+                                </div>
+                                <span className="text-[10px] font-medium text-slate-700 dark:text-slate-200 truncate w-full text-center">
+                                  {cAsset.name}
+                                </span>
+                              </button>
+                              {onDeleteCustomAsset && (
+                                <button
+                                  type="button"
+                                  title="Eliminar forma guardada"
+                                  onClick={() => onDeleteCustomAsset(cAsset.id)}
+                                  className="opacity-0 group-hover:opacity-100 absolute top-1.5 right-1.5 p-1 rounded bg-white/90 dark:bg-slate-900/90 text-slate-400 hover:text-red-500 shadow-xs transition-opacity cursor-pointer"
+                                >
+                                  <Trash2 className="w-3 h-3" />
+                                </button>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
               </>
             )}
 
@@ -770,6 +1315,8 @@ export const LeftStudioPanel: React.FC<LeftStudioPanelProps> = ({
                     {(
                       [
                         ['pen', 'Pluma', PenTool],
+                        ['connector', 'Conectores', GitBranch],
+                        ['selection-brush', 'Brocha sel.', Lasso],
                         ['pencil', 'Lápiz', Pencil],
                         ['brush', 'Pincel', Brush],
                         ['bucket', 'Relleno', PaintBucket],
@@ -794,9 +1341,53 @@ export const LeftStudioPanel: React.FC<LeftStudioPanelProps> = ({
                   </div>
                 </div>
 
+                {drawingTool === 'connector' && (
+                  <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-2">
+                    <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-200 block">
+                      Modo de conector (líneas rectas)
+                    </span>
+                    <div className="grid grid-cols-3 gap-1">
+                      {(
+                        [
+                          ['selection', 'Selección'],
+                          ['fill', 'Relleno'],
+                          ['empty', 'Vacío'],
+                        ] as const
+                      ).map(([modeId, modeLabel]) => (
+                        <button
+                          key={modeId}
+                          type="button"
+                          onClick={() => onChangeConnectorMode?.(modeId)}
+                          className={`h-8 rounded-lg border text-[10px] font-semibold cursor-pointer transition-colors ${
+                            connectorMode === modeId
+                              ? 'border-[#6D28D9] bg-[#EDE9FE] text-[#6D28D9]'
+                              : 'border-slate-200 dark:border-slate-700 hover:bg-[#F5F3FF]'
+                          }`}
+                        >
+                          {modeLabel}
+                        </button>
+                      ))}
+                    </div>
+                    <p className="text-[10px] text-slate-500 leading-relaxed">
+                      {connectorMode === 'selection'
+                        ? 'Traza un polígono recto para seleccionar objetos (excepto texto), moverlos juntos o recortar una imagen.'
+                        : connectorMode === 'fill'
+                          ? 'Crea una forma poligonal cerrada rellena con el color activo.'
+                          : 'Traza una figura de contorno limpio sin relleno editable por vértices.'}
+                    </p>
+                  </div>
+                )}
+
+                {drawingTool === 'selection-brush' && (
+                  <div className="p-2.5 rounded-xl bg-[#FAF9FE] dark:bg-slate-800 border border-[#DDD6FE] dark:border-slate-700 text-[10px] text-slate-600 dark:text-slate-300 leading-relaxed">
+                    Dibuja libremente un lazo sobre la hoja para seleccionar formas, iconos o imágenes (no aplica para texto), moverlas o recortar PNGs.
+                  </div>
+                )}
+
                 {(drawingTool === 'pen' ||
                   drawingTool === 'pencil' ||
-                  drawingTool === 'brush') && (
+                  drawingTool === 'brush' ||
+                  (drawingTool === 'connector' && connectorMode !== 'selection')) && (
                   <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-2.5">
                     <label className="block">
                       <div className="flex justify-between text-[11px] text-slate-500 mb-1">
@@ -937,7 +1528,7 @@ export const LeftStudioPanel: React.FC<LeftStudioPanelProps> = ({
               </div>
             )}
 
-            {/* 4. LAYERS & OUTLINE */}
+            {/* 4. LAYERS, OUTLINE, PAGES & VERSION HISTORY */}
             {activeTab === 'layers' && (
               <div className="space-y-4">
                 <div>
@@ -964,12 +1555,18 @@ export const LeftStudioPanel: React.FC<LeftStudioPanelProps> = ({
                               e.preventDefault();
                               onElementContextMenu?.(e.clientX, e.clientY, el);
                             }}
-                            className={`flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl border transition-colors cursor-pointer ${
+                            className={`flex items-center justify-between gap-2 px-2 py-1.5 rounded-xl border transition-colors cursor-pointer ${
                               isSel
                                 ? 'border-[#6D28D9] bg-[#F5F3FF] dark:bg-violet-950/40'
                                 : 'border-slate-200 dark:border-slate-800 hover:bg-[#FAF9FE] dark:hover:bg-slate-800/50'
                             }`}
                           >
+                            <LayerVisualPreview
+                              element={el}
+                              assetUrl={
+                                isImageElement(el) ? assetUrls[el.assetId] : undefined
+                              }
+                            />
                             <div className="min-w-0 flex-1">
                               <p className="text-[11px] font-semibold text-slate-800 dark:text-slate-100 truncate">
                                 {el.name}
@@ -980,7 +1577,9 @@ export const LeftStudioPanel: React.FC<LeftStudioPanelProps> = ({
                                   : isTextElement(el)
                                     ? 'Cuadro de texto'
                                     : isShapeElement(el)
-                                      ? 'Forma'
+                                      ? el.shapeType === 'custom-path'
+                                        ? 'Trazo vectorial'
+                                        : 'Forma'
                                       : isIconElement(el)
                                         ? 'Icono'
                                         : 'Dibujo'}
@@ -1055,90 +1654,10 @@ export const LeftStudioPanel: React.FC<LeftStudioPanelProps> = ({
                     ))}
                   </div>
                 )}
-              </div>
-            )}
-
-            {/* 5. ADDONS / COMPLEMENTS */}
-            {activeTab === 'addons' && (
-              <div className="space-y-3">
-                <span className="font-semibold text-slate-700 dark:text-slate-200 block">
-                  Accesos y flujo Print App
-                </span>
-                <button
-                  type="button"
-                  onClick={onOpenPrintCenter}
-                  className="w-full h-10 px-3 rounded-xl layco-accent-btn font-semibold flex items-center gap-2 cursor-pointer"
-                >
-                  <Printer className="w-4 h-4" />
-                  <span>Abrir Centro de Impresión</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={onExportPdf}
-                  className="w-full h-9 px-3 rounded-xl border border-[#DDD6FE] dark:border-slate-700 hover:bg-[#F5F3FF] dark:hover:bg-slate-800 font-medium flex items-center gap-2 cursor-pointer"
-                >
-                  <Download className="w-4 h-4 text-[#6D28D9]" />
-                  <span>Exportar PDF rápido</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={onImportDocument}
-                  className="w-full h-9 px-3 rounded-xl border border-[#DDD6FE] dark:border-slate-700 hover:bg-[#F5F3FF] dark:hover:bg-slate-800 font-medium flex items-center gap-2 cursor-pointer"
-                >
-                  <FolderArchive className="w-4 h-4 text-[#6D28D9]" />
-                  <span>Importar Word (.docx) o PDF</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={onToggleDocumentBodyMode}
-                  className="w-full h-9 px-3 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 font-medium flex items-center gap-2 cursor-pointer"
-                >
-                  <Type className="w-4 h-4 text-[#6D28D9]" />
-                  <span>Modo procesador de texto en hoja</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={onInsertTextBoxAt}
-                  className="w-full h-9 px-3 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 font-medium flex items-center gap-2 cursor-pointer"
-                >
-                  <Plus className="w-4 h-4 text-[#6D28D9]" />
-                  <span>Insertar cuadro de texto</span>
-                </button>
 
                 <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="font-semibold text-slate-700 dark:text-slate-200">
-                      Trabajos recientes ({recentJobs.length})
-                    </span>
-                    <button
-                      type="button"
-                      onClick={onOpenQueue}
-                      className="text-[11px] text-[#6D28D9] hover:underline cursor-pointer"
-                    >
-                      Ver cola
-                    </button>
-                  </div>
-                  {recentJobs.slice(0, 3).map((job) => (
-                    <div
-                      key={job.id}
-                      className="p-2 rounded-lg border border-slate-200 dark:border-slate-800 text-[11px]"
-                    >
-                      <p className="font-medium truncate">{job.projectName}</p>
-                      <p className="text-[10px] text-slate-400">
-                        {job.status} · {job.copies} copia(s)
-                      </p>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* 6. RESOURCES */}
-            {activeTab === 'resources' && (
-              <div className="space-y-4">
-                <div className="space-y-2">
                   <span className="font-semibold text-slate-700 dark:text-slate-200 block">
-                    Gestión rápida de páginas ({pagesCount})
+                    Páginas ({pagesCount})
                   </span>
                   <div className="grid grid-cols-2 gap-1.5">
                     <button
@@ -1249,6 +1768,155 @@ export const LeftStudioPanel: React.FC<LeftStudioPanelProps> = ({
                     ))}
                   </div>
                 </div>
+              </div>
+            )}
+
+            {/* 5. ADDONS / COMPLEMENTS */}
+            {activeTab === 'addons' && (
+              <div className="space-y-3">
+                <span className="font-semibold text-slate-700 dark:text-slate-200 block">
+                  Accesos y flujo Print App
+                </span>
+                <button
+                  type="button"
+                  onClick={onOpenPrintCenter}
+                  className="w-full h-10 px-3 rounded-xl layco-accent-btn font-semibold flex items-center gap-2 cursor-pointer"
+                >
+                  <Printer className="w-4 h-4" />
+                  <span>Abrir Centro de Impresión</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={onExportPdf}
+                  className="w-full h-9 px-3 rounded-xl border border-[#DDD6FE] dark:border-slate-700 hover:bg-[#F5F3FF] dark:hover:bg-slate-800 font-medium flex items-center gap-2 cursor-pointer"
+                >
+                  <Download className="w-4 h-4 text-[#6D28D9]" />
+                  <span>Exportar PDF rápido</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={onImportDocument}
+                  className="w-full h-9 px-3 rounded-xl border border-[#DDD6FE] dark:border-slate-700 hover:bg-[#F5F3FF] dark:hover:bg-slate-800 font-medium flex items-center gap-2 cursor-pointer"
+                >
+                  <FolderArchive className="w-4 h-4 text-[#6D28D9]" />
+                  <span>Importar Word (.docx) o PDF</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={onToggleDocumentBodyMode}
+                  className="w-full h-9 px-3 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 font-medium flex items-center gap-2 cursor-pointer"
+                >
+                  <Type className="w-4 h-4 text-[#6D28D9]" />
+                  <span>Modo procesador de texto en hoja</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={onInsertTextBoxAt}
+                  className="w-full h-9 px-3 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 font-medium flex items-center gap-2 cursor-pointer"
+                >
+                  <Plus className="w-4 h-4 text-[#6D28D9]" />
+                  <span>Insertar cuadro de texto</span>
+                </button>
+
+                <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="font-semibold text-slate-700 dark:text-slate-200">
+                      Trabajos recientes ({recentJobs.length})
+                    </span>
+                    <button
+                      type="button"
+                      onClick={onOpenQueue}
+                      className="text-[11px] text-[#6D28D9] hover:underline cursor-pointer"
+                    >
+                      Ver cola
+                    </button>
+                  </div>
+                  {recentJobs.slice(0, 3).map((job) => (
+                    <div
+                      key={job.id}
+                      className="p-2 rounded-lg border border-slate-200 dark:border-slate-800 text-[11px]"
+                    >
+                      <p className="font-medium truncate">{job.projectName}</p>
+                      <p className="text-[10px] text-slate-400">
+                        {job.status} · {job.copies} copia(s)
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* 6. HELPER IA TOOLS (LEFT STUDIO) */}
+            {activeTab === 'ai' && (
+              <div className="space-y-3">
+                <div className="p-2.5 rounded-xl bg-gradient-to-br from-[#F5F3FF] to-[#EDE9FE] dark:from-violet-950/60 dark:to-slate-800 border border-[#DDD6FE] dark:border-violet-800">
+                  <span className="text-[11px] font-bold text-[#5B21B6] dark:text-violet-200 flex items-center gap-1.5">
+                    <Bot className="w-3.5 h-3.5" />
+                    <span>Suite Helper IA</span>
+                  </span>
+                  <p className="text-[10px] text-slate-600 dark:text-slate-300 mt-1 leading-relaxed">
+                    Al abrir cualquiera de estas herramientas, Helper reemplaza el panel de Propiedades a la derecha y adapta el modo del chat.
+                  </p>
+                </div>
+
+                {(
+                  [
+                    {
+                      section: 'chat',
+                      mode: 'general',
+                      title: 'Chat Documento y App',
+                      desc: 'Pregunta sobre tu documento, funciones de Print App y novedades del Changelog.',
+                      Icon: Bot,
+                    },
+                    {
+                      section: 'chat',
+                      mode: 'edit',
+                      title: 'Edición IA paso a paso',
+                      desc: 'Reescribe o mejora textos y estilos con pulso visual configurable.',
+                      Icon: Wand2,
+                    },
+                    {
+                      section: 'fonts',
+                      mode: 'fonts',
+                      title: 'Analizar fuentes',
+                      desc: 'Audita todas las tipografías del proyecto (sin analizar imágenes).',
+                      Icon: Type,
+                    },
+                    {
+                      section: 'audio',
+                      mode: 'audio',
+                      title: 'Transcribir audio',
+                      desc: 'Convierte MP3, WAV, OGG, M4A o WEBM directamente en texto en la hoja.',
+                      Icon: AudioLines,
+                    },
+                    {
+                      section: 'vision',
+                      mode: 'vision',
+                      title: 'Imagen a capas editables',
+                      desc: 'Reconstruye una imagen en bloques de texto, formas y colores editables.',
+                      Icon: Layers,
+                    },
+                  ] as const
+                ).map(({ section, mode, title, desc, Icon }) => (
+                  <button
+                    key={`${section}-${mode}`}
+                    type="button"
+                    onClick={() => onOpenHelperWithMode?.(section, mode)}
+                    className="w-full p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-[#6D28D9] hover:bg-[#FAF9FE] dark:hover:bg-slate-800 text-left flex items-start gap-2.5 cursor-pointer transition-colors"
+                  >
+                    <div className="w-8 h-8 rounded-lg bg-[#EDE9FE] dark:bg-violet-950/60 text-[#6D28D9] flex items-center justify-center shrink-0">
+                      <Icon className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[11px] font-semibold text-slate-800 dark:text-slate-100">
+                        {title}
+                      </p>
+                      <p className="text-[10px] text-slate-500 dark:text-slate-400 leading-snug mt-0.5">
+                        {desc}
+                      </p>
+                    </div>
+                  </button>
+                ))}
               </div>
             )}
           </div>

@@ -36,7 +36,12 @@ import { CropModal } from './components/CropModal';
 import { EditorCanvas } from './components/EditorCanvas';
 import type { AlignAction } from './components/EditorToolbar';
 import { FindReplaceModal } from './components/FindReplaceModal';
+import { ChangelogModal } from './components/ChangelogModal';
 import { HelpModal } from './components/HelpModal';
+import {
+  HelperPanel,
+  type HelperPanelSection,
+} from './components/HelperPanel';
 import { PrintAppBrandLogo } from './components/icons/PrintAppIcons';
 import { LeftStudioPanel } from './components/LeftStudioPanel';
 import { PrintCenterView } from './components/PrintCenterView';
@@ -44,6 +49,19 @@ import { PrintQueueView } from './components/PrintQueueView';
 import { ProjectsDashboard } from './components/ProjectsDashboard';
 import { PropertiesPanel } from './components/PropertiesPanel';
 import { RibbonToolbar } from './components/RibbonToolbar';
+import {
+  countVisibleHtmlChars,
+  sliceHtmlByVisibleChars,
+} from './lib/htmlTypewriter';
+import { CHANGELOG_KNOWLEDGE_SUMMARY } from './lib/changelogWikiData';
+import type {
+  HelperChatMessage,
+  HelperChatMode,
+  HelperPendingEdit,
+  HelperSelectionContext,
+  HelperStylePatch,
+  HelperVisionLayerDto,
+} from './lib/helperTypes';
 import {
   DEFAULT_ACTIVE_FORMAT,
   type ActiveTextFormatState,
@@ -53,18 +71,22 @@ import {
 import { SettingsView } from './components/SettingsView';
 import {
   DEFAULT_SETTINGS,
+  deleteCustomAsset,
   deleteCustomTemplate,
+  deleteImageAsset,
   deletePrintJob,
   deleteProject,
   deleteProjectVersion,
   exportProjectBackup,
   importProjectBackup,
+  listCustomAssets,
   listImageAssets,
   listPrintJobs,
   listProjectVersions,
   listProjects,
   listSavedTemplates,
   loadSettings,
+  saveCustomAsset,
   saveCustomTemplate,
   savePrintJob,
   saveProject,
@@ -73,6 +95,7 @@ import {
 } from './lib/db';
 import {
   createInitialElementForPage,
+  extractPolygonRegionFromImageAsset,
   fitElementToBoxContain,
   fitElementToBoxCoverCrop,
   floodFillImageAsset,
@@ -102,7 +125,12 @@ import {
   createDefaultTextBoxHtml,
   extractDocumentHeadings,
 } from './lib/textStyles';
-import { isLineLikeShape, SHAPE_CATALOG } from './lib/vectorLibrary';
+import {
+  buildDrawingPointsSvgPath,
+  buildVectorNodesSvgPath,
+  isLineLikeShape,
+  SHAPE_CATALOG,
+} from './lib/vectorLibrary';
 import {
   isDrawingElement,
   isIconElement,
@@ -111,6 +139,7 @@ import {
   isTextElement,
   type AppSettings,
   type AppView,
+  type ConnectorMode,
   type CustomColorPalette,
   type DocumentHeadingItem,
   type DrawingTool,
@@ -132,6 +161,7 @@ import {
   type PrintProject,
   type ProjectVersionSnapshot,
   type RibbonCategory,
+  type SavedCustomAsset,
   type SavedTemplate,
   type ShapeKind,
   type SmartTemplateConfig,
@@ -147,6 +177,7 @@ export default function App() {
   const [projects, setProjects] = useState<PrintProject[]>([]);
   const [jobs, setJobs] = useState<PrintJob[]>([]);
   const [assets, setAssets] = useState<ImageAsset[]>([]);
+  const [customAssets, setCustomAssets] = useState<SavedCustomAsset[]>([]);
   const [savedTemplates, setSavedTemplates] = useState<SavedTemplate[]>([]);
   const [currentProject, setCurrentProject] = useState<PrintProject | null>(
     null
@@ -171,6 +202,10 @@ export default function App() {
   } | null>(null);
   const [zoom, setZoom] = useState<number>(0.65);
   const [drawingTool, setDrawingTool] = useState<DrawingTool>('select');
+  const [connectorMode, setConnectorMode] = useState<ConnectorMode>('selection');
+  const [activeSelectionPolygonMm, setActiveSelectionPolygonMm] = useState<
+    Array<{ xMm: number; yMm: number }> | null
+  >(null);
   const [drawingColor, setDrawingColor] = useState<string>('#6D28D9');
   const [drawingWidthMm, setDrawingWidthMm] = useState<number>(1.2);
   const [drawingOpacity, setDrawingOpacity] = useState<number>(1);
@@ -226,6 +261,7 @@ export default function App() {
   >(null);
   const [findReplaceOpen, setFindReplaceOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
+  const [changelogOpen, setChangelogOpen] = useState(false);
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
 
   // Word Processor & Document Editing State
@@ -239,6 +275,19 @@ export default function App() {
   const [projectVersions, setProjectVersions] = useState<
     ProjectVersionSnapshot[]
   >([]);
+
+  // Helper AI Studio State
+  const [helperOpen, setHelperOpen] = useState(false);
+  const [helperSection, setHelperSection] = useState<HelperPanelSection>('chat');
+  const [helperChatMode, setHelperChatMode] = useState<HelperChatMode>('edit');
+  const [helperMessages, setHelperMessages] = useState<HelperChatMessage[]>([]);
+  const [helperBusy, setHelperBusy] = useState(false);
+  const [helperPendingEdit, setHelperPendingEdit] =
+    useState<HelperPendingEdit | null>(null);
+  const [liveSelectionSnapshot, setLiveSelectionSnapshot] = useState<{
+    text: string;
+    html: string;
+  }>({ text: '', html: '' });
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const documentInputRef = useRef<HTMLInputElement | null>(null);
@@ -266,18 +315,21 @@ export default function App() {
       loadedProjects,
       loadedJobs,
       loadedAssets,
+      loadedCustomAssets,
       loadedTemplates,
     ] = await Promise.all([
       loadSettings(),
       listProjects(),
       listPrintJobs(),
       listImageAssets(),
+      listCustomAssets(),
       listSavedTemplates(),
     ]);
     setSettings(loadedSettings);
     setProjects(loadedProjects);
     setJobs(loadedJobs);
     setAssets(loadedAssets);
+    setCustomAssets(loadedCustomAssets);
     setSavedTemplates(loadedTemplates);
     setIsLoaded(true);
   }, []);
@@ -1054,10 +1106,66 @@ export default function App() {
     [insertAssetsIntoProject, textEditingTarget]
   );
 
+  const persistCustomShapeOrDrawing = useCallback(
+    async (
+      element: PageShapeElement | PageDrawingElement,
+      customName?: string
+    ) => {
+      try {
+        const now = Date.now();
+        const isShape = isShapeElement(element);
+        const vectorNodes = isShape ? element.customNodes : element.vectorNodes;
+        const previewSvgPath = vectorNodes?.length
+          ? buildVectorNodesSvgPath(vectorNodes, element.closed ?? isShape, 32, 3)
+          : !isShape && element.points?.length
+            ? buildDrawingPointsSvgPath(
+                element.points,
+                element.closed ?? false,
+                32,
+                3
+              )
+            : undefined;
+        const record: SavedCustomAsset = {
+          id: `ca-${element.id}`,
+          name:
+            customName ||
+            element.name ||
+            (isShape ? 'Forma editada' : 'Trazo guardado'),
+          category: isShape ? 'shape' : 'drawing',
+          element: JSON.parse(JSON.stringify(element)),
+          previewSvgPath,
+          previewViewBox: '0 0 32 32',
+          createdAt: now,
+          updatedAt: now,
+        };
+        await saveCustomAsset(record);
+        const refreshed = await listCustomAssets();
+        setCustomAssets(refreshed);
+      } catch {
+        // Non-blocking asset catalog sync
+      }
+    },
+    []
+  );
+
   // Element Editing Actions
   const updateActivePageElements = useCallback(
     (nextElements: PageElement[]) => {
       if (!activePage) return;
+      const prevMap = new Map(activePage.elements.map((e) => [e.id, e]));
+      for (const el of nextElements) {
+        const prevEl = prevMap.get(el.id);
+        if (!prevEl && isDrawingElement(el)) {
+          void persistCustomShapeOrDrawing(el);
+        } else if (
+          prevEl &&
+          isShapeElement(el) &&
+          isShapeElement(prevEl) &&
+          el.cornerRadiusMm !== prevEl.cornerRadiusMm
+        ) {
+          void persistCustomShapeOrDrawing(el);
+        }
+      }
       commitProjectChange((prev) => ({
         ...prev,
         pages: prev.pages.map((p) =>
@@ -1065,7 +1173,7 @@ export default function App() {
         ),
       }));
     },
-    [activePage, commitProjectChange]
+    [activePage, commitProjectChange, persistCustomShapeOrDrawing]
   );
 
   const handleCopySelected = useCallback(() => {
@@ -1410,14 +1518,27 @@ export default function App() {
     [activePage, selectedElementIds, updateActivePageElements]
   );
 
+
+
   const handleUpdateSingleElement = (
     elementId: string,
     updater: (el: PageElement) => PageElement
   ) => {
     if (!activePage) return;
-    updateActivePageElements(
-      activePage.elements.map((el) => (el.id === elementId ? updater(el) : el))
-    );
+    let modifiedShapeOrDrawing: PageShapeElement | PageDrawingElement | null =
+      null;
+    const nextElements = activePage.elements.map((el) => {
+      if (el.id !== elementId) return el;
+      const updated = updater(el);
+      if (isShapeElement(updated) || isDrawingElement(updated)) {
+        modifiedShapeOrDrawing = updated;
+      }
+      return updated;
+    });
+    updateActivePageElements(nextElements);
+    if (modifiedShapeOrDrawing) {
+      void persistCustomShapeOrDrawing(modifiedShapeOrDrawing);
+    }
   };
 
   const handleSmartFitSelected = (
@@ -1872,6 +1993,152 @@ export default function App() {
       setTimeout(() => richTextApiRef.current?.focus(), 40);
     },
     [activePage, updateActivePageElements]
+  );
+
+  const handleInsertTextPreset = useCallback(
+    (presetId: string) => {
+      if (!activePage) return;
+      const cx = Number((activePage.widthMm / 2).toFixed(2));
+      const cy = Number((activePage.heightMm / 2).toFixed(2));
+      const baseBorder = {
+        enabled: false,
+        color: '#DDD6FE',
+        widthMm: 0.4,
+        style: 'solid' as const,
+      };
+      let boxW = 110;
+      let boxH = 30;
+      let name = 'Texto prearmado';
+      let html = createDefaultTextBoxHtml();
+      let backgroundColor = 'transparent';
+      let border = baseBorder;
+      let cornerRadiusMm = 0;
+      let paddingMm = 3;
+      let verticalAlign: 'top' | 'middle' | 'bottom' = 'top';
+
+      switch (presetId) {
+        case 'banner-title':
+          boxW = Math.min(165, Math.max(90, activePage.widthMm - 30));
+          boxH = 34;
+          name = 'Banner título';
+          backgroundColor = settings.accentColor || '#6D28D9';
+          cornerRadiusMm = 4;
+          paddingMm = 5;
+          verticalAlign = 'middle';
+          html =
+            '<p style="text-align: center;"><span style="font-family: Arial, sans-serif; font-size: 24pt; color: #FFFFFF;"><strong>TÍTULO PRINCIPAL</strong></span></p><p style="text-align: center;"><span style="font-family: Arial, sans-serif; font-size: 12pt; color: #EDE9FE;">Subtítulo o eslogan descriptivo de presentación</span></p>';
+          break;
+        case 'info-card':
+          boxW = 120;
+          boxH = 44;
+          name = 'Tarjeta informativa';
+          backgroundColor = '#FAF9FE';
+          border = { enabled: true, color: '#C4B5FD', widthMm: 0.6, style: 'solid' };
+          cornerRadiusMm = 4;
+          paddingMm = 5;
+          html =
+            '<p><span style="font-family: Arial, sans-serif; font-size: 16pt; color: #5B21B6;"><strong>Título de tarjeta</strong></span></p><p><span style="font-family: Arial, sans-serif; font-size: 12pt; color: #1E293B;">Escribe aquí los detalles clave, horarios o instrucciones destacadas para imprimir.</span></p>';
+          break;
+        case 'pill-badge':
+          boxW = 72;
+          boxH = 18;
+          name = 'Insignia / Píldora';
+          backgroundColor = '#EDE9FE';
+          border = { enabled: true, color: '#6D28D9', widthMm: 0.6, style: 'solid' };
+          cornerRadiusMm = 9;
+          paddingMm = 2.5;
+          verticalAlign = 'middle';
+          html =
+            '<p style="text-align: center;"><span style="font-family: Arial, sans-serif; font-size: 13pt; color: #5B21B6;"><strong>ETIQUETA DESTACADA</strong></span></p>';
+          break;
+        case 'callout-quote':
+          boxW = 130;
+          boxH = 36;
+          name = 'Cita destacada';
+          backgroundColor = '#F5F3FF';
+          border = { enabled: true, color: '#6D28D9', widthMm: 0.8, style: 'solid' };
+          cornerRadiusMm = 3;
+          paddingMm = 5;
+          verticalAlign = 'middle';
+          html =
+            '<p><span style="font-family: Arial, sans-serif; font-size: 14pt; color: #1E1B4B;"><em>“Una idea bien impresa comunica con claridad desde el primer vistazo.”</em></span></p><p style="text-align: right;"><span style="font-family: Arial, sans-serif; font-size: 11pt; color: #6D28D9;"><strong>— Autor / Referencia</strong></span></p>';
+          break;
+        case 'address':
+          boxW = 120;
+          boxH = 32;
+          name = 'Dirección y contacto';
+          html =
+            '<p><span style="font-family: Arial, sans-serif; font-size: 13pt; color: #000000;"><strong>Dirección y Contacto</strong></span></p><p><span style="font-family: Arial, sans-serif; font-size: 11pt; color: #334155;">Av. Reforma 250, Col. Centro · C.P. 06600</span></p><p><span style="font-family: Arial, sans-serif; font-size: 11pt; color: #334155;">Tel. (55) 1234-5678 · contacto@empresa.com</span></p>';
+          break;
+        case 'name-role':
+          boxW = 110;
+          boxH = 26;
+          name = 'Nombre y cargo';
+          html =
+            '<p><span style="font-family: Arial, sans-serif; font-size: 20pt; color: #000000;"><strong>María Fernanda López</strong></span></p><p><span style="font-family: Arial, sans-serif; font-size: 13pt; color: #475569;">Directora Creativa · Departamento de Diseño</span></p>';
+          break;
+        case 'signature':
+          boxW = 95;
+          boxH = 28;
+          name = 'Bloque de firma';
+          verticalAlign = 'bottom';
+          html =
+            '<p style="text-align: center;"><span style="font-family: Arial, sans-serif; font-size: 12pt; color: #000000;">_______________________________</span></p><p style="text-align: center;"><span style="font-family: Arial, sans-serif; font-size: 12pt; color: #000000;"><strong>Nombre y Firma de Autorización</strong></span></p><p style="text-align: center;"><span style="font-family: Arial, sans-serif; font-size: 10pt; color: #64748B;">Cargo / Fecha</span></p>';
+          break;
+        case 'letter-header':
+          boxW = Math.min(165, Math.max(100, activePage.widthMm - 30));
+          boxH = 36;
+          name = 'Encabezado de carta';
+          html =
+            '<p style="text-align: right;"><span style="font-family: Arial, sans-serif; font-size: 11pt; color: #475569;">Ciudad de México, a 15 de diciembre de 2026</span></p><p><span style="font-family: Arial, sans-serif; font-size: 13pt; color: #000000;"><strong>Asunto:</strong> Carta / Comunicado Oficial</span></p><p><span style="font-family: Arial, sans-serif; font-size: 12pt; color: #1E293B;"><strong>A quien corresponda:</strong></span></p>';
+          break;
+        case 'checklist':
+          boxW = 115;
+          boxH = 40;
+          name = 'Lista de verificación';
+          backgroundColor = '#FFFFFF';
+          border = { enabled: true, color: '#CBD5E1', widthMm: 0.4, style: 'solid' };
+          cornerRadiusMm = 3;
+          paddingMm = 4;
+          html =
+            '<p><span style="font-family: Arial, sans-serif; font-size: 14pt; color: #000000;"><strong>Lista de verificación</strong></span></p><p><span style="font-family: Arial, sans-serif; font-size: 12pt; color: #1E293B;">☐ Revisar ortografía y jerarquía visual</span></p><p><span style="font-family: Arial, sans-serif; font-size: 12pt; color: #1E293B;">☐ Confirmar márgenes de impresión</span></p><p><span style="font-family: Arial, sans-serif; font-size: 12pt; color: #1E293B;">☐ Exportar o imprimir documento</span></p>';
+          break;
+        case 'footer-folio':
+          boxW = Math.min(165, Math.max(100, activePage.widthMm - 30));
+          boxH = 16;
+          name = 'Pie y folio';
+          verticalAlign = 'middle';
+          html =
+            '<p style="text-align: center;"><span style="font-family: Arial, sans-serif; font-size: 10pt; color: #64748B;">Documento oficial · Folio #001 · Uso interno</span></p>';
+          break;
+      }
+
+      const el: PageTextElement = {
+        kind: 'text',
+        id: crypto.randomUUID(),
+        name,
+        centerXMm: cx,
+        centerYMm: cy,
+        widthMm: Number(boxW.toFixed(2)),
+        heightMm: boxH,
+        angle: 0,
+        opacity: 1,
+        visible: true,
+        html,
+        backgroundColor,
+        border,
+        cornerRadiusMm,
+        paddingMm,
+        verticalAlign,
+      };
+      updateActivePageElements([...activePage.elements, el]);
+      setSelectedElementIds([el.id]);
+      setDrawingTool('select');
+      setTextEditingTarget(el.id);
+      setTimeout(() => richTextApiRef.current?.focus(), 40);
+      showToast(`${name} insertado en la hoja.`);
+    },
+    [activePage, settings.accentColor, showToast, updateActivePageElements]
   );
 
   const handleChangeDocumentHtml = useCallback(
@@ -2578,11 +2845,14 @@ export default function App() {
         stops: activeFill.stops?.map((s) => ({ ...s })),
       };
       let applied = false;
+      let modifiedTarget: PageShapeElement | PageDrawingElement | null = null;
       const nextElements = activePage.elements.map((el) => {
         if (el.id !== elementId) return el;
         if (isShapeElement(el)) {
           applied = true;
-          return { ...el, fill: fillCopy };
+          const updated = { ...el, fill: fillCopy };
+          modifiedTarget = updated;
+          return updated;
         }
         if (isIconElement(el)) {
           applied = true;
@@ -2594,10 +2864,11 @@ export default function App() {
         }
         if (isDrawingElement(el)) {
           applied = true;
-          if (el.closed) {
-            return { ...el, fill: fillCopy };
-          }
-          return { ...el, strokeColor: fillCopy.color };
+          const updated = el.closed
+            ? { ...el, fill: fillCopy }
+            : { ...el, strokeColor: fillCopy.color };
+          modifiedTarget = updated;
+          return updated;
         }
         if (isTextElement(el)) {
           applied = true;
@@ -2611,6 +2882,9 @@ export default function App() {
       });
       if (!applied) return;
       updateActivePageElements(nextElements);
+      if (modifiedTarget) {
+        void persistCustomShapeOrDrawing(modifiedTarget);
+      }
       if (fillCopy.type !== 'none') {
         void handleRecordRecentColor(fillCopy.color);
       }
@@ -2620,6 +2894,7 @@ export default function App() {
       activeFill,
       activePage,
       handleRecordRecentColor,
+      persistCustomShapeOrDrawing,
       showToast,
       updateActivePageElements,
     ]
@@ -2709,6 +2984,7 @@ export default function App() {
         brushStyle: 'pen',
       };
       updateActivePageElements([...activePage.elements, el]);
+      void persistCustomShapeOrDrawing(el);
       setSelectedElementIds([el.id]);
       setEditingVectorElementId(el.id);
       setDrawingTool('select');
@@ -2718,6 +2994,7 @@ export default function App() {
       activePage,
       drawingColor,
       drawingWidthMm,
+      persistCustomShapeOrDrawing,
       updateActivePageElements,
     ]
   );
@@ -2735,11 +3012,12 @@ export default function App() {
       }
     ) => {
       if (!activePage) return;
+      let updatedTarget: PageShapeElement | PageDrawingElement | null = null;
       updateActivePageElements(
         activePage.elements.map((el) => {
           if (el.id !== elementId) return el;
           if (isDrawingElement(el)) {
-            return {
+            const nextEl: PageDrawingElement = {
               ...el,
               vectorNodes: nextNodes,
               closed: nextClosed,
@@ -2752,9 +3030,11 @@ export default function App() {
               widthMm: Math.max(4, bounds.widthMm),
               heightMm: Math.max(4, bounds.heightMm),
             };
+            updatedTarget = nextEl;
+            return nextEl;
           }
           if (isShapeElement(el)) {
-            return {
+            const nextEl: PageShapeElement = {
               ...el,
               shapeType: 'custom-path' as const,
               customNodes: nextNodes,
@@ -2764,12 +3044,22 @@ export default function App() {
               widthMm: Math.max(4, bounds.widthMm),
               heightMm: Math.max(4, bounds.heightMm),
             };
+            updatedTarget = nextEl;
+            return nextEl;
           }
           return el;
         })
       );
+      if (updatedTarget) {
+        void persistCustomShapeOrDrawing(updatedTarget);
+      }
     },
-    [activeFill, activePage, updateActivePageElements]
+    [
+      activeFill,
+      activePage,
+      persistCustomShapeOrDrawing,
+      updateActivePageElements,
+    ]
   );
 
   const handleConvertDrawingToShape = useCallback(
@@ -2812,11 +3102,331 @@ export default function App() {
       updateActivePageElements(
         activePage.elements.map((el) => (el.id === elementId ? converted : el))
       );
+      void persistCustomShapeOrDrawing(converted);
       setSelectedElementIds([converted.id]);
       setEditingVectorElementId(converted.id);
       showToast('Trazo convertido en forma vectorial editable.');
     },
-    [activeFill, activePage, showToast, updateActivePageElements]
+    [
+      activeFill,
+      activePage,
+      persistCustomShapeOrDrawing,
+      showToast,
+      updateActivePageElements,
+    ]
+  );
+
+  const isElementIntersectingPolygonMm = useCallback(
+    (el: PageElement, poly: Array<{ xMm: number; yMm: number }>): boolean => {
+      if (poly.length < 3) return false;
+      const pointInPoly = (pt: { xMm: number; yMm: number }) => {
+        let inside = false;
+        for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+          const xi = poly[i].xMm;
+          const yi = poly[i].yMm;
+          const xj = poly[j].xMm;
+          const yj = poly[j].yMm;
+          const intersect =
+            yi > pt.yMm !== yj > pt.yMm &&
+            pt.xMm < ((xj - xi) * (pt.yMm - yi)) / (yj - yi || 1e-9) + xi;
+          if (intersect) inside = !inside;
+        }
+        return inside;
+      };
+      const hw = el.widthMm / 2;
+      const hh = el.heightMm / 2;
+      const testPts = [
+        { xMm: el.centerXMm, yMm: el.centerYMm },
+        { xMm: el.centerXMm - hw, yMm: el.centerYMm - hh },
+        { xMm: el.centerXMm + hw, yMm: el.centerYMm - hh },
+        { xMm: el.centerXMm + hw, yMm: el.centerYMm + hh },
+        { xMm: el.centerXMm - hw, yMm: el.centerYMm + hh },
+      ];
+      if (testPts.some(pointInPoly)) return true;
+      return poly.some(
+        (p) =>
+          p.xMm >= el.centerXMm - hw &&
+          p.xMm <= el.centerXMm + hw &&
+          p.yMm >= el.centerYMm - hh &&
+          p.yMm <= el.centerYMm + hh
+      );
+    },
+    []
+  );
+
+  const createCustomPathShapeFromPolygon = useCallback(
+    (
+      pointsMm: Array<{ xMm: number; yMm: number }>,
+      closed: boolean,
+      filled: boolean,
+      label: string
+    ) => {
+      if (!activePage || pointsMm.length < 2) return;
+      let minX = Infinity;
+      let maxX = -Infinity;
+      let minY = Infinity;
+      let maxY = -Infinity;
+      for (const p of pointsMm) {
+        if (p.xMm < minX) minX = p.xMm;
+        if (p.xMm > maxX) maxX = p.xMm;
+        if (p.yMm < minY) minY = p.yMm;
+        if (p.yMm > maxY) maxY = p.yMm;
+      }
+      const widthMm = Math.max(4, Number((maxX - minX).toFixed(2)));
+      const heightMm = Math.max(4, Number((maxY - minY).toFixed(2)));
+      const centerXMm = Number(((minX + maxX) / 2).toFixed(2));
+      const centerYMm = Number(((minY + maxY) / 2).toFixed(2));
+      const customNodes: VectorPathNode[] = pointsMm.map((p) => ({
+        xMm: Number((p.xMm - centerXMm).toFixed(2)),
+        yMm: Number((p.yMm - centerYMm).toFixed(2)),
+      }));
+      const el: PageShapeElement = {
+        kind: 'shape',
+        id: crypto.randomUUID(),
+        name: label,
+        shapeType: 'custom-path',
+        customNodes,
+        closed,
+        centerXMm,
+        centerYMm,
+        widthMm,
+        heightMm,
+        angle: 0,
+        opacity: drawingOpacity,
+        visible: true,
+        fill: filled
+          ? {
+              ...activeFill,
+              stops: activeFill.stops?.map((s) => ({ ...s })),
+              opacity: drawingOpacity,
+            }
+          : { type: 'none', color: drawingColor, opacity: 1 },
+        stroke: {
+          enabled: true,
+          color: drawingColor,
+          widthMm: Math.max(0.5, drawingWidthMm),
+          style: drawingStrokeStyle,
+          lineCap: 'round',
+        },
+      };
+      updateActivePageElements([...activePage.elements, el]);
+      void persistCustomShapeOrDrawing(el);
+      setSelectedElementIds([el.id]);
+      setDrawingTool('select');
+    },
+    [
+      activeFill,
+      activePage,
+      drawingColor,
+      drawingOpacity,
+      drawingStrokeStyle,
+      drawingWidthMm,
+      persistCustomShapeOrDrawing,
+      updateActivePageElements,
+    ]
+  );
+
+  const handleCompleteConnector = useCallback(
+    (
+      pointsMm: Array<{ xMm: number; yMm: number }>,
+      closed: boolean,
+      mode: ConnectorMode
+    ) => {
+      if (!activePage || pointsMm.length < 2) return;
+      if (mode === 'selection') {
+        if (pointsMm.length < 3) return;
+        setActiveSelectionPolygonMm(pointsMm);
+        const matchedIds = activePage.elements
+          .filter(
+            (el) =>
+              el.visible !== false &&
+              !isTextElement(el) &&
+              isElementIntersectingPolygonMm(el, pointsMm)
+          )
+          .map((el) => el.id);
+        setSelectedElementIds(matchedIds);
+        showToast(
+          matchedIds.length > 0
+            ? `${matchedIds.length} objeto(s) seleccionados (texto excluido).`
+            : 'Área marcada. Elige Mover, Cortar imagen o Rellenar.'
+        );
+        return;
+      }
+      createCustomPathShapeFromPolygon(
+        pointsMm,
+        mode === 'fill' ? true : closed,
+        mode === 'fill',
+        mode === 'fill' ? 'Conector relleno' : 'Conector contorno'
+      );
+      showToast(
+        mode === 'fill'
+          ? 'Forma de conector rellena creada.'
+          : 'Conector de contorno vacío creado.'
+      );
+    },
+    [
+      activePage,
+      createCustomPathShapeFromPolygon,
+      isElementIntersectingPolygonMm,
+      showToast,
+    ]
+  );
+
+  const handleCompleteSelectionBrush = useCallback(
+    (pointsMm: Array<{ xMm: number; yMm: number }>) => {
+      if (!activePage || pointsMm.length < 3) return;
+      setActiveSelectionPolygonMm(pointsMm);
+      const matchedIds = activePage.elements
+        .filter(
+          (el) =>
+            el.visible !== false &&
+            !isTextElement(el) &&
+            isElementIntersectingPolygonMm(el, pointsMm)
+        )
+        .map((el) => el.id);
+      setSelectedElementIds(matchedIds);
+      showToast(
+        matchedIds.length > 0
+          ? `${matchedIds.length} objeto(s) seleccionados con lazo.`
+          : 'Selección libre lista para recortar o rellenar.'
+      );
+    },
+    [activePage, isElementIntersectingPolygonMm, showToast]
+  );
+
+  const handleSelectionPolygonAction = useCallback(
+    async (action: 'move-select' | 'cut-image' | 'fill') => {
+      if (!activePage || !activeSelectionPolygonMm) return;
+      if (action === 'move-select') {
+        const matchedIds = activePage.elements
+          .filter(
+            (el) =>
+              el.visible !== false &&
+              !isTextElement(el) &&
+              isElementIntersectingPolygonMm(el, activeSelectionPolygonMm)
+          )
+          .map((el) => el.id);
+        setSelectedElementIds(matchedIds);
+        setActiveSelectionPolygonMm(null);
+        setDrawingTool('select');
+        showToast(
+          matchedIds.length > 0
+            ? `${matchedIds.length} objeto(s) listos para mover.`
+            : 'No se encontraron objetos editables (sin texto) dentro de la zona.'
+        );
+        return;
+      }
+
+      if (action === 'fill') {
+        createCustomPathShapeFromPolygon(
+          activeSelectionPolygonMm,
+          true,
+          true,
+          'Área rellena'
+        );
+        setActiveSelectionPolygonMm(null);
+        showToast('Área rellenada y guardada en Assets.');
+        return;
+      }
+
+      // action === 'cut-image'
+      const targetImg = [...activePage.elements]
+        .reverse()
+        .find(
+          (el): el is PageImageElement =>
+            isImageElement(el) &&
+            el.visible !== false &&
+            isElementIntersectingPolygonMm(el, activeSelectionPolygonMm)
+        );
+      if (!targetImg) {
+        showToast('No hay ninguna imagen debajo de la selección para recortar.');
+        return;
+      }
+      try {
+        const result = await extractPolygonRegionFromImageAsset(
+          targetImg,
+          activeSelectionPolygonMm
+        );
+        if (!result) {
+          showToast('La selección está fuera de los límites de la imagen.');
+          return;
+        }
+        const refreshed = await listImageAssets();
+        setAssets(refreshed);
+        const cutEl: PageImageElement = {
+          kind: 'image',
+          id: crypto.randomUUID(),
+          assetId: result.asset.id,
+          name: `${targetImg.name} (Recorte)`,
+          naturalWidthPx: result.asset.widthPx,
+          naturalHeightPx: result.asset.heightPx,
+          centerXMm: result.boundsMm.centerXMm,
+          centerYMm: result.boundsMm.centerYMm,
+          widthMm: result.boundsMm.widthMm,
+          heightMm: result.boundsMm.heightMm,
+          angle: targetImg.angle,
+          opacity: targetImg.opacity,
+          visible: true,
+          lockAspectRatio: true,
+          wrapMode: 'in-front',
+          anchorMode: 'fixed-page',
+        };
+        updateActivePageElements([...activePage.elements, cutEl]);
+        setSelectedElementIds([cutEl.id]);
+        setActiveSelectionPolygonMm(null);
+        setDrawingTool('select');
+        showToast('Región recortada como imagen PNG transparente.');
+      } catch (err) {
+        setErrorBanner(
+          err instanceof Error
+            ? err.message
+            : 'No se pudo recortar la región seleccionada.'
+        );
+      }
+    },
+    [
+      activePage,
+      activeSelectionPolygonMm,
+      createCustomPathShapeFromPolygon,
+      isElementIntersectingPolygonMm,
+      showToast,
+      updateActivePageElements,
+    ]
+  );
+
+  const handleDeleteGlobalImageAsset = useCallback(
+    async (id: string) => {
+      await deleteImageAsset(id);
+      setAssets((prev) => prev.filter((a) => a.id !== id));
+      showToast('Foto eliminada de Assets.');
+    },
+    [showToast]
+  );
+
+  const handleInsertCustomAsset = useCallback(
+    (cAsset: SavedCustomAsset) => {
+      if (!activePage) return;
+      const cloned: PageShapeElement | PageDrawingElement = {
+        ...JSON.parse(JSON.stringify(cAsset.element)),
+        id: crypto.randomUUID(),
+        centerXMm: Number((activePage.widthMm / 2).toFixed(2)),
+        centerYMm: Number((activePage.heightMm / 2).toFixed(2)),
+      };
+      updateActivePageElements([...activePage.elements, cloned]);
+      setSelectedElementIds([cloned.id]);
+      setDrawingTool('select');
+      showToast(`"${cAsset.name}" insertado en la hoja.`);
+    },
+    [activePage, showToast, updateActivePageElements]
+  );
+
+  const handleDeleteCustomAsset = useCallback(
+    async (id: string) => {
+      await deleteCustomAsset(id);
+      setCustomAssets((prev) => prev.filter((a) => a.id !== id));
+      showToast('Forma eliminada de Assets.');
+    },
+    [showToast]
   );
 
   const handleFlipSelected = useCallback(
@@ -3209,6 +3819,1025 @@ export default function App() {
         break;
     }
   };
+
+  // Helper AI Selection Tracking, Typewriter Engine & Multi-Modal Handlers
+  useEffect(() => {
+    if (view !== 'editor' || textEditingTarget === 'none') {
+      setLiveSelectionSnapshot({ text: '', html: '' });
+      return;
+    }
+    const syncSelection = () => {
+      const snap = richTextApiRef.current?.getSelectedTextAndHtml();
+      if (snap) {
+        setLiveSelectionSnapshot((prev) =>
+          prev.text === snap.text && prev.html === snap.html ? prev : snap
+        );
+      }
+    };
+    document.addEventListener('selectionchange', syncSelection);
+    return () => document.removeEventListener('selectionchange', syncSelection);
+  }, [view, textEditingTarget]);
+
+  const htmlToPlainText = useCallback((rawHtml: string): string => {
+    const tmp = document.createElement('div');
+    tmp.innerHTML = rawHtml || '';
+    return (tmp.textContent ?? '').replace(/\s+/g, ' ').trim();
+  }, []);
+
+  const helperSelectionContext = useMemo<HelperSelectionContext>(() => {
+    if (!activePage) return { mode: 'none' };
+
+    if (textEditingTarget !== 'none') {
+      const box =
+        textEditingTarget === 'document'
+          ? null
+          : activePage.elements.find(
+              (el) => el.id === textEditingTarget && isTextElement(el)
+            );
+      const fullHtml =
+        textEditingTarget === 'document'
+          ? activePage.documentContent?.html ?? ''
+          : box && isTextElement(box)
+            ? box.html
+            : '';
+
+      if (liveSelectionSnapshot.text.trim().length > 0) {
+        return {
+          mode: 'text-selection',
+          elementId:
+            textEditingTarget === 'document' ? undefined : textEditingTarget,
+          elementName:
+            textEditingTarget === 'document'
+              ? 'Cuerpo del documento'
+              : box?.name ?? 'Cuadro de texto',
+          selectedText: liveSelectionSnapshot.text,
+          selectedHtml: liveSelectionSnapshot.html,
+          fullTargetHtml: fullHtml,
+        };
+      }
+
+      if (textEditingTarget === 'document') {
+        return {
+          mode: 'document',
+          elementName: 'Cuerpo del documento',
+          fullTargetHtml: fullHtml,
+        };
+      }
+
+      if (box && isTextElement(box)) {
+        return {
+          mode: 'textbox',
+          elementId: box.id,
+          elementName: box.name,
+          fullTargetHtml: box.html,
+        };
+      }
+    }
+
+    if (selectedElements.length > 0) {
+      const first = selectedElements[0];
+      if (isTextElement(first)) {
+        return {
+          mode: 'textbox',
+          elementId: first.id,
+          elementName: first.name,
+          fullTargetHtml: first.html,
+        };
+      }
+      return {
+        mode: 'shape',
+        elementId: first.id,
+        elementName: first.name,
+      };
+    }
+
+    if (
+      activePage.documentContent?.enabled &&
+      htmlToPlainText(activePage.documentContent.html).length > 0
+    ) {
+      return {
+        mode: 'document',
+        elementName: 'Cuerpo del documento',
+        fullTargetHtml: activePage.documentContent.html,
+      };
+    }
+
+    return { mode: 'none' };
+  }, [activePage, htmlToPlainText, liveSelectionSnapshot, selectedElements, textEditingTarget]);
+
+  const applyHelperHtmlToPage = useCallback(
+    (
+      pageId: string,
+      targetKind: 'selection' | 'textbox' | 'document' | 'layers',
+      targetElementId: string | undefined,
+      htmlToApply: string,
+      stylePatch?: HelperStylePatch
+    ) => {
+      commitProjectChange(
+        (prev) => ({
+          ...prev,
+          pages: prev.pages.map((p) => {
+            if (p.id !== pageId) return p;
+            if (targetElementId && targetKind === 'textbox') {
+              return {
+                ...p,
+                elements: p.elements.map((el) => {
+                  if (el.id !== targetElementId || !isTextElement(el)) return el;
+                  const nextEl: PageTextElement = { ...el, html: htmlToApply };
+                  if (stylePatch) {
+                    if (stylePatch.backgroundColor) {
+                      nextEl.backgroundColor = stylePatch.backgroundColor;
+                    }
+                    if (
+                      stylePatch.borderColor ||
+                      typeof stylePatch.borderWidthMm === 'number'
+                    ) {
+                      nextEl.border = {
+                        enabled: true,
+                        color:
+                          stylePatch.borderColor ||
+                          el.border?.color ||
+                          '#6D28D9',
+                        widthMm:
+                          typeof stylePatch.borderWidthMm === 'number'
+                            ? stylePatch.borderWidthMm
+                            : el.border?.widthMm || 0.5,
+                        style: el.border?.style || 'solid',
+                      };
+                    }
+                    if (typeof stylePatch.cornerRadiusMm === 'number') {
+                      nextEl.cornerRadiusMm = stylePatch.cornerRadiusMm;
+                    }
+                  }
+                  return nextEl;
+                }),
+              };
+            }
+            return {
+              ...p,
+              documentContent: {
+                enabled: true,
+                html: htmlToApply || '<p><br></p>',
+              },
+            };
+          }),
+        }),
+        false
+      );
+    },
+    [commitProjectChange]
+  );
+
+  const composeHelperFinalHtml = useCallback(
+    (pending: HelperPendingEdit, partialFragmentHtml: string): string => {
+      if (pending.targetKind !== 'selection') {
+        return partialFragmentHtml;
+      }
+      const baseFull =
+        pending.selectionContainer &&
+        pending.selectionContainer !== 'document'
+          ? pending.originalTextBoxHtml ?? ''
+          : pending.originalDocumentHtml ?? '';
+      const selHtml = pending.originalSelectedHtml || '';
+      if (selHtml && baseFull.includes(selHtml)) {
+        return baseFull.replace(selHtml, partialFragmentHtml);
+      }
+      const selPlain = htmlToPlainText(selHtml);
+      if (selPlain && baseFull.includes(selPlain)) {
+        return baseFull.replace(selPlain, partialFragmentHtml);
+      }
+      return partialFragmentHtml;
+    },
+    [htmlToPlainText]
+  );
+
+  // Progressive typewriter & layer-by-layer animation loop for Helper edits
+  useEffect(() => {
+    if (!helperPendingEdit || !helperPendingEdit.isAnimating) return;
+
+    if (helperPendingEdit.targetKind === 'layers') {
+      const totalLayers = helperPendingEdit.addedLayers?.length ?? 0;
+      const timer = window.setInterval(() => {
+        setHelperPendingEdit((prev) => {
+          if (!prev || !prev.isAnimating || prev.targetKind !== 'layers') {
+            return prev;
+          }
+          const nextCount = Math.min(
+            totalLayers,
+            (prev.revealedLayersCount ?? 0) + 1
+          );
+          const nextLayers = (prev.addedLayers ?? []).slice(0, nextCount);
+          const baseSnapshot = prev.originalElementsSnapshot ?? [];
+          commitProjectChange(
+            (proj) => ({
+              ...proj,
+              pages: proj.pages.map((pg) =>
+                pg.id === prev.pageId
+                  ? { ...pg, elements: [...baseSnapshot, ...nextLayers] }
+                  : pg
+              ),
+            }),
+            false
+          );
+          const done = nextCount >= totalLayers;
+          return {
+            ...prev,
+            revealedLayersCount: nextCount,
+            isAnimating: !done,
+          };
+        });
+      }, 220);
+      return () => window.clearInterval(timer);
+    }
+
+    const timer = window.setInterval(() => {
+      setHelperPendingEdit((prev) => {
+        if (!prev || !prev.isAnimating || prev.targetKind === 'layers') {
+          return prev;
+        }
+        const fullTarget = prev.targetHtml || '';
+        const step = Math.max(2, Math.ceil(prev.totalChars / 72));
+        const nextChars = Math.min(prev.totalChars, prev.revealedChars + step);
+        const partial = sliceHtmlByVisibleChars(fullTarget, nextChars);
+        const composed = composeHelperFinalHtml(prev, partial);
+        const isDone = nextChars >= prev.totalChars;
+        const applyKind =
+          prev.targetKind === 'selection'
+            ? prev.selectionContainer && prev.selectionContainer !== 'document'
+              ? 'textbox'
+              : 'document'
+            : prev.targetKind;
+        const applyElId =
+          prev.targetKind === 'selection' &&
+          prev.selectionContainer &&
+          prev.selectionContainer !== 'document'
+            ? prev.selectionContainer
+            : prev.targetElementId;
+
+        applyHelperHtmlToPage(
+          prev.pageId,
+          applyKind,
+          applyElId,
+          composed,
+          isDone ? prev.targetStylePatch : undefined
+        );
+
+        return {
+          ...prev,
+          revealedChars: nextChars,
+          isAnimating: !isDone,
+        };
+      });
+    }, 28);
+
+    return () => window.clearInterval(timer);
+  }, [
+    helperPendingEdit?.id,
+    helperPendingEdit?.isAnimating,
+    applyHelperHtmlToPage,
+    commitProjectChange,
+    composeHelperFinalHtml,
+  ]);
+
+  const handleHelperAccelerate = useCallback(() => {
+    setHelperPendingEdit((prev) => {
+      if (!prev) return prev;
+      if (prev.targetKind === 'layers') {
+        const allLayers = prev.addedLayers ?? [];
+        const baseSnapshot = prev.originalElementsSnapshot ?? [];
+        commitProjectChange(
+          (proj) => ({
+            ...proj,
+            pages: proj.pages.map((pg) =>
+              pg.id === prev.pageId
+                ? { ...pg, elements: [...baseSnapshot, ...allLayers] }
+                : pg
+            ),
+          }),
+          false
+        );
+        return {
+          ...prev,
+          revealedLayersCount: allLayers.length,
+          isAnimating: false,
+        };
+      }
+
+      const composed = composeHelperFinalHtml(prev, prev.targetHtml || '');
+      const applyKind =
+        prev.targetKind === 'selection'
+          ? prev.selectionContainer && prev.selectionContainer !== 'document'
+            ? 'textbox'
+            : 'document'
+          : prev.targetKind;
+      const applyElId =
+        prev.targetKind === 'selection' &&
+        prev.selectionContainer &&
+        prev.selectionContainer !== 'document'
+          ? prev.selectionContainer
+          : prev.targetElementId;
+
+      applyHelperHtmlToPage(
+        prev.pageId,
+        applyKind,
+        applyElId,
+        composed,
+        prev.targetStylePatch
+      );
+      return {
+        ...prev,
+        revealedChars: prev.totalChars,
+        isAnimating: false,
+      };
+    });
+  }, [applyHelperHtmlToPage, commitProjectChange, composeHelperFinalHtml]);
+
+  const handleHelperFinalize = useCallback(() => {
+    if (!helperPendingEdit || !currentProject) {
+      setHelperPendingEdit(null);
+      return;
+    }
+    const pending = helperPendingEdit;
+
+    // Build pre-AI project snapshot for single-step Undo
+    const preAiSnapshot: PrintProject = {
+      ...currentProject,
+      pages: currentProject.pages.map((pg) => {
+        if (pg.id !== pending.pageId) return pg;
+        if (pending.targetKind === 'layers') {
+          return {
+            ...pg,
+            elements: pending.originalElementsSnapshot ?? pg.elements,
+          };
+        }
+        if (
+          pending.targetElementId &&
+          (pending.targetKind === 'textbox' ||
+            (pending.targetKind === 'selection' &&
+              pending.selectionContainer &&
+              pending.selectionContainer !== 'document'))
+        ) {
+          const elId =
+            pending.targetKind === 'textbox'
+              ? pending.targetElementId
+              : pending.selectionContainer;
+          return {
+            ...pg,
+            elements: pg.elements.map((el) =>
+              el.id === elId && isTextElement(el)
+                ? pending.originalElementSnapshot ?? {
+                    ...el,
+                    html: pending.originalTextBoxHtml ?? el.html,
+                  }
+                : el
+            ),
+          };
+        }
+        return {
+          ...pg,
+          documentContent: {
+            enabled: pg.documentContent?.enabled ?? true,
+            html: pending.originalDocumentHtml ?? '<p><br></p>',
+          },
+        };
+      }),
+    };
+    setHistoryPast((past) => [...past.slice(-34), preAiSnapshot]);
+    setHistoryFuture([]);
+
+    // Ensure final completed state is applied
+    if (pending.isAnimating) {
+      if (pending.targetKind === 'layers') {
+        const allLayers = pending.addedLayers ?? [];
+        const baseSnapshot = pending.originalElementsSnapshot ?? [];
+        commitProjectChange(
+          (proj) => ({
+            ...proj,
+            pages: proj.pages.map((pg) =>
+              pg.id === pending.pageId
+                ? { ...pg, elements: [...baseSnapshot, ...allLayers] }
+                : pg
+            ),
+          }),
+          false
+        );
+      } else {
+        const composed = composeHelperFinalHtml(
+          pending,
+          pending.targetHtml || ''
+        );
+        const applyKind =
+          pending.targetKind === 'selection'
+            ? pending.selectionContainer &&
+              pending.selectionContainer !== 'document'
+              ? 'textbox'
+              : 'document'
+            : pending.targetKind;
+        const applyElId =
+          pending.targetKind === 'selection' &&
+          pending.selectionContainer &&
+          pending.selectionContainer !== 'document'
+            ? pending.selectionContainer
+            : pending.targetElementId;
+        applyHelperHtmlToPage(
+          pending.pageId,
+          applyKind,
+          applyElId,
+          composed,
+          pending.targetStylePatch
+        );
+      }
+    }
+
+    setHelperPendingEdit(null);
+    showToast('Cambio de Helper finalizado.');
+  }, [
+    applyHelperHtmlToPage,
+    commitProjectChange,
+    composeHelperFinalHtml,
+    currentProject,
+    helperPendingEdit,
+    showToast,
+  ]);
+
+  const handleHelperDiscard = useCallback(() => {
+    if (!helperPendingEdit) return;
+    const pending = helperPendingEdit;
+    commitProjectChange(
+      (proj) => ({
+        ...proj,
+        pages: proj.pages.map((pg) => {
+          if (pg.id !== pending.pageId) return pg;
+          if (pending.targetKind === 'layers') {
+            return {
+              ...pg,
+              elements: pending.originalElementsSnapshot ?? pg.elements,
+            };
+          }
+          if (
+            pending.targetKind === 'textbox' ||
+            (pending.targetKind === 'selection' &&
+              pending.selectionContainer &&
+              pending.selectionContainer !== 'document')
+          ) {
+            const elId =
+              pending.targetKind === 'textbox'
+                ? pending.targetElementId
+                : pending.selectionContainer;
+            return {
+              ...pg,
+              elements: pg.elements.map((el) =>
+                el.id === elId && isTextElement(el)
+                  ? pending.originalElementSnapshot ?? {
+                      ...el,
+                      html: pending.originalTextBoxHtml ?? el.html,
+                    }
+                  : el
+              ),
+            };
+          }
+          return {
+            ...pg,
+            documentContent: {
+              enabled: true,
+              html: pending.originalDocumentHtml ?? '<p><br></p>',
+            },
+          };
+        }),
+      }),
+      false
+    );
+    setHelperPendingEdit(null);
+    showToast('Edición de Helper descartada.');
+  }, [commitProjectChange, helperPendingEdit, showToast]);
+
+  const computeHighlightBoundsMm = useCallback(
+    (
+      page: PageDocument,
+      targetKind: 'selection' | 'textbox' | 'document' | 'layers',
+      targetElId?: string,
+      addedLayers?: PageElement[]
+    ) => {
+      if (targetKind === 'layers' && addedLayers && addedLayers.length > 0) {
+        let minX = page.widthMm;
+        let minY = page.heightMm;
+        let maxX = 0;
+        let maxY = 0;
+        for (const el of addedLayers) {
+          minX = Math.min(minX, el.centerXMm - el.widthMm / 2);
+          minY = Math.min(minY, el.centerYMm - el.heightMm / 2);
+          maxX = Math.max(maxX, el.centerXMm + el.widthMm / 2);
+          maxY = Math.max(maxY, el.centerYMm + el.heightMm / 2);
+        }
+        return {
+          leftMm: Math.max(2, minX),
+          topMm: Math.max(2, minY),
+          widthMm: Math.max(30, Math.min(page.widthMm - 4, maxX - minX)),
+          heightMm: Math.max(20, Math.min(page.heightMm - 4, maxY - minY)),
+        };
+      }
+      if (targetElId) {
+        const el = page.elements.find((x) => x.id === targetElId);
+        if (el) {
+          return {
+            leftMm: Math.max(2, el.centerXMm - el.widthMm / 2),
+            topMm: Math.max(2, el.centerYMm - el.heightMm / 2),
+            widthMm: Math.max(20, el.widthMm),
+            heightMm: Math.max(14, el.heightMm),
+          };
+        }
+      }
+      return {
+        leftMm: page.marginsMm.left,
+        topMm: page.marginsMm.top,
+        widthMm: Math.max(
+          30,
+          page.widthMm - page.marginsMm.left - page.marginsMm.right
+        ),
+        heightMm: Math.max(
+          30,
+          page.heightMm - page.marginsMm.top - page.marginsMm.bottom
+        ),
+      };
+    },
+    []
+  );
+
+  const handleSendHelperPrompt = useCallback(
+    async (
+      prompt: string,
+      refinement?: { pending: HelperPendingEdit; note: string },
+      modeOverride?: HelperChatMode
+    ) => {
+      if (!activePage || helperBusy) return;
+      const trimmed = (refinement ? refinement.note : prompt).trim();
+      if (!trimmed) return;
+      const effectiveChatMode = modeOverride ?? helperChatMode;
+
+      // Auto-commit any prior unfinalized edit if user starts an unrelated prompt
+      if (!refinement && helperPendingEdit) {
+        handleHelperFinalize();
+      }
+
+      const userMsg: HelperChatMessage = {
+        id: crypto.randomUUID(),
+        role: 'user',
+        text: refinement ? `Ajuste pedido: ${trimmed}` : trimmed,
+        createdAt: Date.now(),
+        chatMode: effectiveChatMode,
+      };
+      setHelperMessages((prev) => [...prev, userMsg]);
+      setHelperBusy(true);
+
+      try {
+        const activeCtx: HelperSelectionContext = refinement
+          ? {
+              mode:
+                refinement.pending.targetKind === 'selection'
+                  ? 'text-selection'
+                  : refinement.pending.targetKind === 'textbox'
+                    ? 'textbox'
+                    : 'document',
+              elementId: refinement.pending.targetElementId,
+              selectedHtml: refinement.pending.originalSelectedHtml,
+              selectedText: refinement.pending.originalSelectedHtml
+                ? htmlToPlainText(refinement.pending.originalSelectedHtml)
+                : undefined,
+              fullTargetHtml:
+                refinement.pending.targetElementId &&
+                refinement.pending.targetKind !== 'document'
+                  ? refinement.pending.originalTextBoxHtml
+                  : refinement.pending.originalDocumentHtml,
+            }
+          : helperSelectionContext;
+
+        const resp = await fetch('/api/helper/chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            message: trimmed,
+            chatMode: effectiveChatMode,
+            changelogSummary: CHANGELOG_KNOWLEDGE_SUMMARY,
+            selectionContext: activeCtx,
+            documentContext: {
+              pageTitle: activePage.title,
+              paperSummary: `${activePage.paperPreset} ${activePage.orientation} (${activePage.widthMm}x${activePage.heightMm}mm)`,
+              documentPlainText: htmlToPlainText(
+                activePage.documentContent?.html ?? ''
+              ).slice(0, 2500),
+              elementCount: activePage.elements.length,
+            },
+            history: helperMessages.slice(-6).map((m) => ({
+              role: m.role,
+              text: m.text,
+            })),
+            previousPlan: refinement?.pending.previousPlan,
+            refinementNote: refinement?.note,
+          }),
+        });
+
+        const data = (await resp.json()) as {
+          error?: string;
+          reply?: string;
+          planSummary?: string;
+          hasEdit?: boolean;
+          editTarget?: string;
+          updatedHtml?: string;
+          elementStylePatch?: HelperStylePatch;
+        };
+
+        if (!resp.ok) {
+          throw new Error(data.error || 'Helper no pudo procesar tu solicitud.');
+        }
+
+        const assistantMsg: HelperChatMessage = {
+          id: crypto.randomUUID(),
+          role: 'assistant',
+          text:
+            data.reply ||
+            (data.hasEdit
+              ? 'Listo, estoy aplicando la mejora en tu hoja.'
+              : 'He revisado tu documento.'),
+          createdAt: Date.now(),
+          planSummary: data.planSummary,
+          chatMode: effectiveChatMode,
+        };
+        setHelperMessages((prev) => [...prev, assistantMsg]);
+
+        if (data.hasEdit && data.updatedHtml && data.updatedHtml.trim()) {
+          const updatedHtml = data.updatedHtml.trim();
+
+          if (refinement) {
+            const totalChars = Math.max(1, countVisibleHtmlChars(updatedHtml));
+            setHelperPendingEdit({
+              ...refinement.pending,
+              id: crypto.randomUUID(),
+              targetHtml: updatedHtml,
+              targetStylePatch:
+                data.elementStylePatch ?? refinement.pending.targetStylePatch,
+              totalChars,
+              revealedChars: 0,
+              isAnimating: true,
+              previousPlan:
+                data.planSummary || refinement.pending.previousPlan,
+              userPrompt: trimmed,
+            });
+            return;
+          }
+
+          let targetKind: 'selection' | 'textbox' | 'document' = 'document';
+          let targetElementId: string | undefined;
+          let selectionContainer: 'document' | string | undefined;
+          let originalSelectedHtml: string | undefined;
+
+          if (
+            activeCtx.mode === 'text-selection' &&
+            activeCtx.selectedHtml &&
+            data.editTarget === 'selection'
+          ) {
+            targetKind = 'selection';
+            selectionContainer = activeCtx.elementId || 'document';
+            targetElementId = activeCtx.elementId;
+            originalSelectedHtml = activeCtx.selectedHtml;
+          } else if (
+            (activeCtx.mode === 'textbox' ||
+              (activeCtx.mode === 'text-selection' && activeCtx.elementId)) &&
+            activeCtx.elementId
+          ) {
+            targetKind = 'textbox';
+            targetElementId = activeCtx.elementId;
+          } else {
+            targetKind = 'document';
+          }
+
+          const targetBox = targetElementId
+            ? activePage.elements.find(
+                (el) => el.id === targetElementId && isTextElement(el)
+              )
+            : undefined;
+          const totalChars = Math.max(1, countVisibleHtmlChars(updatedHtml));
+
+          setHelperPendingEdit({
+            id: crypto.randomUUID(),
+            pageId: activePage.id,
+            targetKind,
+            selectionContainer,
+            targetElementId,
+            originalDocumentHtml: activePage.documentContent?.html ?? '<p><br></p>',
+            originalSelectedHtml,
+            originalTextBoxHtml:
+              targetBox && isTextElement(targetBox) ? targetBox.html : undefined,
+            originalElementSnapshot: targetBox ? { ...targetBox } : undefined,
+            targetHtml: updatedHtml,
+            targetStylePatch: data.elementStylePatch,
+            totalChars,
+            revealedChars: 0,
+            isAnimating: true,
+            previousPlan: data.planSummary || assistantMsg.text,
+            userPrompt: trimmed,
+            highlightBoundsMm: computeHighlightBoundsMm(
+              activePage,
+              targetKind,
+              targetElementId
+            ),
+          });
+        }
+      } catch (err) {
+        const msg =
+          err instanceof Error
+            ? err.message
+            : 'No se pudo conectar con Helper.';
+        setHelperMessages((prev) => [
+          ...prev,
+          {
+            id: crypto.randomUUID(),
+            role: 'assistant',
+            text: `Aviso: ${msg}`,
+            createdAt: Date.now(),
+            chatMode: effectiveChatMode,
+          },
+        ]);
+      } finally {
+        setHelperBusy(false);
+      }
+    },
+    [
+      activePage,
+      computeHighlightBoundsMm,
+      handleHelperFinalize,
+      helperBusy,
+      helperChatMode,
+      helperMessages,
+      helperPendingEdit,
+      helperSelectionContext,
+      htmlToPlainText,
+    ]
+  );
+
+  const handleHelperRequestChanges = useCallback(
+    async (refinementNote: string) => {
+      if (!helperPendingEdit) return;
+      setHelperOpen(true);
+      setHelperSection('chat');
+      await handleSendHelperPrompt(refinementNote, {
+        pending: helperPendingEdit,
+        note: refinementNote,
+      });
+    },
+    [handleSendHelperPrompt, helperPendingEdit]
+  );
+
+  const handleHelperInsertTranscription = useCallback(
+    (transcriptText: string) => {
+      if (!activePage || !transcriptText.trim()) return;
+      if (helperPendingEdit) {
+        handleHelperFinalize();
+      }
+      const paragraphs = transcriptText
+        .split(/\n{2,}|\r?\n/)
+        .map((line) => line.trim())
+        .filter(Boolean)
+        .map(
+          (line) =>
+            `<p><span style="font-family: Arial, sans-serif; font-size: 20pt; color: #000000;">${line
+              .replace(/&/g, '&amp;')
+              .replace(/</g, '&lt;')
+              .replace(/>/g, '&gt;')}</span></p>`
+        )
+        .join('');
+
+      const existingHtml = activePage.documentContent?.html ?? '';
+      const hasExisting = htmlToPlainText(existingHtml).length > 0;
+      const targetHtml = hasExisting
+        ? `${existingHtml}${paragraphs}`
+        : paragraphs;
+
+      setHelperPendingEdit({
+        id: crypto.randomUUID(),
+        pageId: activePage.id,
+        targetKind: 'document',
+        originalDocumentHtml: existingHtml || '<p><br></p>',
+        targetHtml,
+        totalChars: Math.max(1, countVisibleHtmlChars(targetHtml)),
+        revealedChars: 0,
+        isAnimating: true,
+        previousPlan: 'Insertar transcripción de audio formateada en Arial 20pt.',
+        userPrompt: 'Transcripción de audio',
+        highlightBoundsMm: computeHighlightBoundsMm(activePage, 'document'),
+      });
+      setHelperSection('chat');
+      showToast('Insertando transcripción en la hoja...');
+    },
+    [
+      activePage,
+      computeHighlightBoundsMm,
+      handleHelperFinalize,
+      helperPendingEdit,
+      htmlToPlainText,
+      showToast,
+    ]
+  );
+
+  const handleHelperApplyVisionLayers = useCallback(
+    (layers: HelperVisionLayerDto[], summary: string) => {
+      if (!activePage || layers.length === 0) return;
+      if (helperPendingEdit) {
+        handleHelperFinalize();
+      }
+
+      const validShapeSet = new Set<ShapeKind>([
+        'rect',
+        'rounded-rect',
+        'circle',
+        'ellipse',
+        'line',
+        'banner',
+      ]);
+
+      const builtLayers: PageElement[] = layers.map((layer, idx) => {
+        const wMm = Math.max(
+          4,
+          Math.min(activePage.widthMm, (layer.wPct / 100) * activePage.widthMm)
+        );
+        const hMm = Math.max(
+          3,
+          Math.min(activePage.heightMm, (layer.hPct / 100) * activePage.heightMm)
+        );
+        const leftMm = Math.max(
+          0,
+          Math.min(
+            activePage.widthMm - wMm,
+            (layer.xPct / 100) * activePage.widthMm
+          )
+        );
+        const topMm = Math.max(
+          0,
+          Math.min(
+            activePage.heightMm - hMm,
+            (layer.yPct / 100) * activePage.heightMm
+          )
+        );
+        const centerXMm = Number((leftMm + wMm / 2).toFixed(2));
+        const centerYMm = Number((topMm + hMm / 2).toFixed(2));
+
+        if (layer.kind === 'shape') {
+          const shapeType: ShapeKind =
+            layer.shapeType && validShapeSet.has(layer.shapeType as ShapeKind)
+              ? (layer.shapeType as ShapeKind)
+              : 'rect';
+          const shapeEl: PageShapeElement = {
+            kind: 'shape',
+            id: crypto.randomUUID(),
+            name: layer.name || `Forma IA ${idx + 1}`,
+            shapeType,
+            centerXMm,
+            centerYMm,
+            widthMm: Number(wMm.toFixed(2)),
+            heightMm: Number(hMm.toFixed(2)),
+            angle: 0,
+            opacity: typeof layer.opacity === 'number' ? layer.opacity : 1,
+            visible: true,
+            fill: {
+              type: layer.fillColor === 'transparent' ? 'none' : 'solid',
+              color: layer.fillColor && layer.fillColor !== 'transparent'
+                ? layer.fillColor
+                : '#EDE9FE',
+              opacity: 1,
+            },
+            stroke: {
+              enabled: Boolean(layer.strokeColor),
+              color: layer.strokeColor || '#6D28D9',
+              widthMm:
+                typeof layer.strokeWidthMm === 'number'
+                  ? layer.strokeWidthMm
+                  : 0.4,
+              style: 'solid',
+            },
+            cornerRadiusMm:
+              typeof layer.cornerRadiusMm === 'number'
+                ? layer.cornerRadiusMm
+                : shapeType === 'rounded-rect'
+                  ? 3
+                  : 0,
+          };
+          return shapeEl;
+        }
+
+        const fontFamily = layer.fontFamily || 'Arial, sans-serif';
+        const fontSizePt = Math.max(7, Math.min(96, layer.fontSizePt || 14));
+        const color = layer.color || '#000000';
+        const align = layer.align || 'left';
+        const safeText = (layer.text || layer.name || 'Texto')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/\r?\n/g, '<br>');
+        const innerText = `${layer.bold ? '<strong>' : ''}${layer.italic ? '<em>' : ''}${safeText}${layer.italic ? '</em>' : ''}${layer.bold ? '</strong>' : ''}`;
+        const html = `<p style="text-align: ${align};"><span style="font-family: ${fontFamily}; font-size: ${fontSizePt}pt; color: ${color};">${innerText}</span></p>`;
+
+        const textEl: PageTextElement = {
+          kind: 'text',
+          id: crypto.randomUUID(),
+          name: layer.name || `Texto IA ${idx + 1}`,
+          centerXMm,
+          centerYMm,
+          widthMm: Number(wMm.toFixed(2)),
+          heightMm: Number(hMm.toFixed(2)),
+          angle: 0,
+          opacity: typeof layer.opacity === 'number' ? layer.opacity : 1,
+          visible: true,
+          html,
+          backgroundColor: layer.backgroundColor || 'transparent',
+          border: {
+            enabled: false,
+            color: '#94A3B8',
+            widthMm: 0.3,
+            style: 'solid',
+          },
+          cornerRadiusMm: 0,
+          paddingMm: 1.5,
+          verticalAlign: 'top',
+        };
+        return textEl;
+      });
+
+      setHelperPendingEdit({
+        id: crypto.randomUUID(),
+        pageId: activePage.id,
+        targetKind: 'layers',
+        originalElementsSnapshot: [...activePage.elements],
+        addedLayers: builtLayers,
+        revealedLayersCount: 0,
+        totalChars: builtLayers.length,
+        revealedChars: 0,
+        isAnimating: true,
+        previousPlan: summary,
+        userPrompt: 'Imagen a documento editable por capas',
+        highlightBoundsMm: computeHighlightBoundsMm(
+          activePage,
+          'layers',
+          undefined,
+          builtLayers
+        ),
+      });
+      setHelperMessages((prev) => [
+        ...prev,
+        {
+          id: crypto.randomUUID(),
+          role: 'assistant',
+          text: `Reconstrucción iniciada (${builtLayers.length} capas editables): ${summary}`,
+          createdAt: Date.now(),
+          planSummary: summary,
+        },
+      ]);
+      showToast(`Construyendo ${builtLayers.length} capas editables...`);
+    },
+    [
+      activePage,
+      computeHighlightBoundsMm,
+      handleHelperFinalize,
+      helperPendingEdit,
+      showToast,
+    ]
+  );
+
+  const handleHelperApplyFontRecommendation = useCallback(
+    (opts: { fontFamily?: string; fontSizePt?: number; color?: string }) => {
+      if (!activePage) return;
+      const applyToCurrentEditor = () => {
+        const api = richTextApiRef.current;
+        if (!api) return;
+        const snap = api.getSelectedTextAndHtml();
+        if (!snap.text.trim()) {
+          api.selectAll();
+        }
+        if (opts.fontFamily) api.setFontFamily(opts.fontFamily);
+        if (opts.fontSizePt) api.setFontSizePt(opts.fontSizePt);
+        if (opts.color) api.setTextColor(opts.color);
+        showToast('Recomendación tipográfica aplicada.');
+      };
+
+      if (textEditingTarget !== 'none' && richTextApiRef.current) {
+        applyToCurrentEditor();
+        return;
+      }
+
+      const firstSelectedText = selectedElements.find(isTextElement);
+      if (firstSelectedText) {
+        setTextEditingTarget(firstSelectedText.id);
+        setTimeout(applyToCurrentEditor, 60);
+        return;
+      }
+
+      if (activePage.documentContent?.enabled) {
+        setTextEditingTarget('document');
+        setTimeout(applyToCurrentEditor, 60);
+      } else {
+        showToast('Abre o selecciona un cuadro de texto o el documento para aplicar el estilo.');
+      }
+    },
+    [activePage, selectedElements, showToast, textEditingTarget]
+  );
 
   // Native Paste Listener for system clipboard image blobs when pasting with Ctrl+V
   useEffect(() => {
@@ -3727,6 +5356,7 @@ export default function App() {
           onOpenQueue={() => setView('queue')}
           onOpenSettings={() => setView('settings')}
           onOpenHelp={() => setHelpOpen(true)}
+          onOpenChangelog={() => setChangelogOpen(true)}
         />
       )}
 
@@ -3734,7 +5364,12 @@ export default function App() {
         <div className="flex-1 flex flex-col min-h-0">
           <RibbonToolbar
             activeTab={ribbonTab}
-            onSelectTab={setRibbonTab}
+            onSelectTab={(tab) => {
+              setRibbonTab(tab);
+              if (tab === 'helper') {
+                setHelperOpen(true);
+              }
+            }}
             page={activePage}
             hasSelection={selectedElementIds.length > 0}
             selectedCount={selectedElementIds.length}
@@ -3789,7 +5424,14 @@ export default function App() {
               setLeftDrawerOpen(true);
             }}
             onToggleLeftDrawer={() => setLeftDrawerOpen((v) => !v)}
-            onToggleRightPanel={() => setRightCollapsed((c) => !c)}
+            onToggleRightPanel={() => {
+              if (helperOpen) {
+                setHelperOpen(false);
+                setRightCollapsed(false);
+              } else {
+                setRightCollapsed((c) => !c);
+              }
+            }}
             onSaveVersionSnapshot={() => handleSaveVersionSnapshot()}
             onImportImages={() => fileInputRef.current?.click()}
             onImportDocument={() => documentInputRef.current?.click()}
@@ -3839,6 +5481,35 @@ export default function App() {
             onOpenQueue={() => setView('queue')}
             onOpenSettings={() => setView('settings')}
             onOpenHelp={() => setHelpOpen(true)}
+            helperOpen={helperOpen}
+            onToggleHelper={() => {
+              setHelperOpen((v) => {
+                const next = !v;
+                if (next && helperSection === 'chat') {
+                  setHelperChatMode((m) => m || 'general');
+                }
+                return next;
+              });
+            }}
+            onOpenHelperSection={(sec) => {
+              setHelperSection(sec);
+              setHelperChatMode(
+                sec === 'fonts'
+                  ? 'fonts'
+                  : sec === 'audio'
+                    ? 'audio'
+                    : sec === 'vision'
+                      ? 'vision'
+                      : 'general'
+              );
+              setHelperOpen(true);
+            }}
+            onTriggerHelperPrompt={(prompt) => {
+              setHelperSection('chat');
+              setHelperChatMode('edit');
+              setHelperOpen(true);
+              void handleSendHelperPrompt(prompt, undefined, 'edit');
+            }}
           />
 
           <div className="flex-1 flex min-h-0">
@@ -3850,12 +5521,6 @@ export default function App() {
                   handleSelectDrawingTool('select');
                   setTextEditingTarget('none');
                   setLeftDrawerOpen(false);
-                  return;
-                }
-                if (cat === 'text') {
-                  handleSelectDrawingTool('text');
-                  setLeftDrawerOpen(false);
-                  handleInsertTextBoxAt();
                   return;
                 }
                 if (leftDrawerOpen && leftTab === cat) {
@@ -3870,10 +5535,13 @@ export default function App() {
               pagesCount={currentProject.pages.length}
               selectedElementIds={selectedElementIds}
               assets={assets}
+              customAssets={customAssets}
               savedTemplates={savedTemplates}
               recentJobs={jobs}
               drawingTool={drawingTool}
               onSetDrawingTool={handleSelectDrawingTool}
+              connectorMode={connectorMode}
+              onChangeConnectorMode={setConnectorMode}
               pendingShapeToDraw={pendingShapeToDraw}
               onArmDrawShape={handleArmDrawShape}
               drawingWidthMm={drawingWidthMm}
@@ -3886,6 +5554,7 @@ export default function App() {
               onChangeEraserSizeMm={setEraserSizeMm}
               onToggleDocumentBodyMode={handleToggleDocumentBodyMode}
               onInsertTextBoxAt={() => handleInsertTextBoxAt()}
+              onInsertTextPreset={handleInsertTextPreset}
               activeFill={activeFill}
               onChangeActiveFill={(nextFill) => {
                 setActiveFill(nextFill);
@@ -3909,6 +5578,9 @@ export default function App() {
               onImportFromUrl={handleImportFromUrl}
               onPasteSystemClipboard={handlePasteSystemClipboard}
               onInsertExistingAsset={(asset) => insertAssetsIntoProject([asset])}
+              onDeleteGlobalImageAsset={(id) => void handleDeleteGlobalImageAsset(id)}
+              onInsertCustomAsset={handleInsertCustomAsset}
+              onDeleteCustomAsset={(id) => void handleDeleteCustomAsset(id)}
               onApplyTemplate={handleApplySmartTemplate}
               onSaveCustomTemplate={async (name, config) => {
                 const tpl: SavedTemplate = {
@@ -3998,6 +5670,11 @@ export default function App() {
                   targetElement: el,
                 });
               }}
+              onOpenHelperWithMode={(section, mode) => {
+                setHelperSection(section);
+                setHelperChatMode(mode);
+                setHelperOpen(true);
+              }}
             />
 
             <EditorCanvas
@@ -4012,6 +5689,7 @@ export default function App() {
                 setSelectedElementIds([]);
                 setTextEditingTarget('none');
                 setEditingVectorElementId(null);
+                setActiveSelectionPolygonMm(null);
               }}
               onAddPage={handleAddPage}
               pageNumber={activePageIndex + 1}
@@ -4026,6 +5704,12 @@ export default function App() {
               showMarginGuides={settings.showMarginGuides}
               snapToGuides={settings.snapToGuides}
               drawingTool={drawingTool}
+              connectorMode={connectorMode}
+              activeSelectionPolygonMm={activeSelectionPolygonMm}
+              onCompleteConnector={handleCompleteConnector}
+              onCompleteSelectionBrush={handleCompleteSelectionBrush}
+              onClearSelectionPolygon={() => setActiveSelectionPolygonMm(null)}
+              onSelectionPolygonAction={(act) => void handleSelectionPolygonAction(act)}
               drawingColor={drawingColor}
               drawingWidthMm={drawingWidthMm}
               drawingOpacity={drawingOpacity}
@@ -4062,7 +5746,13 @@ export default function App() {
                 setFormatPainterArmed(null);
                 showToast('Formato aplicado.');
               }}
-              onSelectionFormatChange={setActiveTextFormat}
+              onSelectionFormatChange={(fmt) => {
+                setActiveTextFormat(fmt);
+                const snap = richTextApiRef.current?.getSelectedTextAndHtml();
+                if (snap) {
+                  setLiveSelectionSnapshot(snap);
+                }
+              }}
               onPickEyedropperColor={handlePickEyedropperColor}
               onBucketFillElement={handleBucketFillElement}
               onBucketFloodFillImage={handleBucketFloodFillImage}
@@ -4071,65 +5761,110 @@ export default function App() {
               onConvertDrawingToShape={handleConvertDrawingToShape}
               onExitVectorEditing={() => setEditingVectorElementId(null)}
               zoomCommandRef={zoomCommandRef}
+              accentColor={settings.accentColor}
+              helperPendingEdit={helperPendingEdit}
+              helperBusy={helperBusy}
+              onHelperAccelerate={handleHelperAccelerate}
+              onHelperFinalize={handleHelperFinalize}
+              onHelperDiscard={handleHelperDiscard}
+              onHelperRequestChanges={handleHelperRequestChanges}
             />
 
-            <PropertiesPanel
-              collapsed={rightCollapsed}
-              onToggleCollapse={() => setRightCollapsed((c) => !c)}
-              page={activePage}
-              unit={currentProject.unit}
-              settings={settings}
-              selectedElements={selectedElements}
-              textEditingTarget={textEditingTarget}
-              activeTextFormat={activeTextFormat}
-              onRichTextCommand={(fn) => {
-                if (richTextApiRef.current) {
-                  fn(richTextApiRef.current);
+            {helperOpen ? (
+              <HelperPanel
+                open={helperOpen}
+                section={helperSection}
+                onChangeSection={(sec) => {
+                  setHelperSection(sec);
+                  setHelperChatMode(
+                    sec === 'fonts'
+                      ? 'fonts'
+                      : sec === 'audio'
+                        ? 'audio'
+                        : sec === 'vision'
+                          ? 'vision'
+                          : helperChatMode === 'edit'
+                            ? 'edit'
+                            : 'general'
+                  );
+                }}
+                chatMode={helperChatMode}
+                onChangeChatMode={setHelperChatMode}
+                onClose={() => setHelperOpen(false)}
+                accentColor={settings.accentColor}
+                project={currentProject}
+                page={activePage}
+                selectionContext={helperSelectionContext}
+                messages={helperMessages}
+                busy={helperBusy}
+                pendingEdit={helperPendingEdit}
+                onSendChatPrompt={(p) => handleSendHelperPrompt(p)}
+                onAcceleratePendingEdit={handleHelperAccelerate}
+                onFinalizePendingEdit={handleHelperFinalize}
+                onDiscardPendingEdit={handleHelperDiscard}
+                onApplyFontRecommendation={handleHelperApplyFontRecommendation}
+                onInsertTranscription={handleHelperInsertTranscription}
+                onApplyVisionLayers={handleHelperApplyVisionLayers}
+              />
+            ) : (
+              <PropertiesPanel
+                collapsed={rightCollapsed}
+                onToggleCollapse={() => setRightCollapsed((c) => !c)}
+                page={activePage}
+                unit={currentProject.unit}
+                settings={settings}
+                selectedElements={selectedElements}
+                textEditingTarget={textEditingTarget}
+                activeTextFormat={activeTextFormat}
+                onRichTextCommand={(fn) => {
+                  if (richTextApiRef.current) {
+                    fn(richTextApiRef.current);
+                  }
+                }}
+                onToggleDocumentBodyMode={handleToggleDocumentBodyMode}
+                onChangeUnit={(unit: UnitType) =>
+                  commitProjectChange((prev) => ({ ...prev, unit }), false)
                 }
-              }}
-              onToggleDocumentBodyMode={handleToggleDocumentBodyMode}
-              onChangeUnit={(unit: UnitType) =>
-                commitProjectChange((prev) => ({ ...prev, unit }), false)
-              }
-              onUpdateSelectedElement={handleUpdateSingleElement}
-              onOpenCropModal={() => {
-                if (selectedImageElements[0]) {
-                  setCropTargetId(selectedImageElements[0].id);
+                onUpdateSelectedElement={handleUpdateSingleElement}
+                onOpenCropModal={() => {
+                  if (selectedImageElements[0]) {
+                    setCropTargetId(selectedImageElements[0].id);
+                  }
+                }}
+                onSmartFitSelected={handleSmartFitSelected}
+                onApplyImageStyleToTemplate={handleApplyImageStyleToTemplate}
+                onUpdatePageSettings={handleUpdatePageSettings}
+                onEditTextBox={(id) => {
+                  setTextEditingTarget(id);
+                  setTimeout(() => richTextApiRef.current?.focus(), 40);
+                }}
+                onEditVectorNodes={(id) => {
+                  setSelectedElementIds([id]);
+                  setEditingVectorElementId(id);
+                }}
+                onFlipSelected={(axis) => handleFlipSelected(axis)}
+                onSaveElementAsImage={(el) => void handleSaveElementAsImage(el)}
+                onMoveElementLayer={(id, dir) =>
+                  handleLayerAction(
+                    dir === 'up' ? 'forward' : dir === 'down' ? 'backward' : dir,
+                    id
+                  )
                 }
-              }}
-              onSmartFitSelected={handleSmartFitSelected}
-              onApplyImageStyleToTemplate={handleApplyImageStyleToTemplate}
-              onUpdatePageSettings={handleUpdatePageSettings}
-              onEditTextBox={(id) => {
-                setTextEditingTarget(id);
-                setTimeout(() => richTextApiRef.current?.focus(), 40);
-              }}
-              onEditVectorNodes={(id) => {
-                setSelectedElementIds([id]);
-                setEditingVectorElementId(id);
-              }}
-              onFlipSelected={(axis) => handleFlipSelected(axis)}
-              onSaveElementAsImage={(el) => void handleSaveElementAsImage(el)}
-              onMoveElementLayer={(id, dir) =>
-                handleLayerAction(
-                  dir === 'up' ? 'forward' : dir === 'down' ? 'backward' : dir,
-                  id
-                )
-              }
-              onAlignSelected={handleAlignSelected}
-              onDistributeSelected={handleDistributeSelected}
-              onGroupSelected={handleGroupSelected}
-              onUngroupSelected={handleUngroupSelected}
-              onDuplicateSelected={handleDuplicateSelected}
-              onDeleteSelected={handleDeleteSelected}
-              onRecordRecentColor={handleRecordRecentColor}
-              onAddFavoriteColor={handleAddFavoriteColor}
-              onSaveCustomPalettes={handleSaveCustomPalettes}
-              onActivateEyedropper={() => handleSelectDrawingTool('eyedropper')}
-              onChangeImageWrapMode={(elementId, mode) =>
-                void handleChangeImageWrapMode(elementId, mode)
-              }
-            />
+                onAlignSelected={handleAlignSelected}
+                onDistributeSelected={handleDistributeSelected}
+                onGroupSelected={handleGroupSelected}
+                onUngroupSelected={handleUngroupSelected}
+                onDuplicateSelected={handleDuplicateSelected}
+                onDeleteSelected={handleDeleteSelected}
+                onRecordRecentColor={handleRecordRecentColor}
+                onAddFavoriteColor={handleAddFavoriteColor}
+                onSaveCustomPalettes={handleSaveCustomPalettes}
+                onActivateEyedropper={() => handleSelectDrawingTool('eyedropper')}
+                onChangeImageWrapMode={(elementId, mode) =>
+                  void handleChangeImageWrapMode(elementId, mode)
+                }
+              />
+            )}
           </div>
         </div>
       )}
@@ -4433,7 +6168,17 @@ export default function App() {
       )}
 
       {/* Help & Shortcuts Modal */}
-      {helpOpen && <HelpModal onClose={() => setHelpOpen(false)} />}
+      {helpOpen && (
+        <HelpModal
+          onClose={() => setHelpOpen(false)}
+          onOpenChangelog={() => setChangelogOpen(true)}
+        />
+      )}
+
+      {/* Changelog Modal */}
+      {changelogOpen && (
+        <ChangelogModal onClose={() => setChangelogOpen(false)} />
+      )}
     </div>
   );
 }

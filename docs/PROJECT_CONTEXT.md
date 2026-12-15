@@ -1,23 +1,24 @@
 # Print App — Project Context
 
-Last reviewed: 2026-12-14 (repository inspection; update this date after a new review).
+Last reviewed: 2026-12-15 (Print App v5.5.0 update).
 
 ## Product purpose
 
-Print App is a document editing, graphic layout, page composition, and print-preparation workspace by layCO Software. It aims to combine direct document editing, graphic objects, PDF/DOCX import, templates, and print workflow in one application.
+Print App is a document editing, graphic layout, page composition, and print-preparation workspace by layCO Software. It aims to combine direct document editing, graphic objects, PDF/DOCX import, pre-filled & smart templates, server-side AI assistance (Helper), and print workflow in one application.
 
 ## Product experience and identity
 
 - Product name: Print App.
 - Publisher/brand in project documentation: layCO Software.
-- UI identity: purple/lavender and white, with orange accents; modern, clear, professional desktop-oriented interface.
+- UI identity: purple/lavender and white, with orange and user-configurable accents; modern, clear, professional desktop-oriented interface.
 - Keep the existing editor recognizable and preserve current features when adding desktop packaging or distribution.
 - The web application should remain available. A Windows desktop app is an additional delivery format, not a replacement.
 
 ## Current codebase (observed)
 
 - React 19 + TypeScript.
-- Vite 8 build system.
+- Vite 8 build system + Express 4 server (`server.ts`) mounting Vite middleware in dev and serving `dist/` in production.
+- `@google/genai` server-side SDK for Helper AI routes (`/api/helper/*`) using `process.env.GEMINI_API_KEY`.
 - Tailwind CSS 4.
 - Fabric 7 is among dependencies.
 - IndexedDB via `idb` is used for local persistence.
@@ -25,13 +26,21 @@ Print App is a document editing, graphic layout, page composition, and print-pre
 - DOCX parsing uses JSZip and project code in `src/lib/docxParser.ts`.
 - OCR dependency: Tesseract.js.
 - Existing lockfile in repository tree: `bun.lock`.
-- Existing package scripts observed: `dev`, `build`, `preview`, `clean`, `lint`.
+- Existing package scripts observed: `dev` (`tsx server.ts`), `build`, `start` (`node server.ts`), `preview`, `clean`, `lint`.
 - `vite.config.ts` contains a custom build plugin that copies `src/assets` into `dist/src/assets`; do not remove without proving it is unnecessary.
 
 ## Important code locations
 
-- `src/App.tsx`: main application composition.
-- `src/components/EditorCanvas.tsx`: editor canvas and interactions.
+- `server.ts`: Express server hosting Vite/dist and Gemini API endpoints (`/api/helper/chat` mode-aware, `/api/helper/analyze-fonts`, `/api/helper/transcribe`, `/api/helper/image-to-editable`).
+- `src/App.tsx`: main application composition, Helper/Properties exclusive right panel, Connector/Selection Brush polygon actions, Custom Assets persistence, and Helper typewriter/layer orchestration.
+- `src/components/LeftStudioPanel.tsx`: left tool rail (`Seleccionar`, `Texto` presets drawer, `Assets` with persistent Photos & Shapes, `Elementos`, `Dibujar`, `Capas` with miniature visual previews + pages/version history, `Complementos`, and `Helper IA` suite).
+- `src/components/EditorCanvas.tsx`: editor canvas, Fabric interactions, Connector straight-line & Selection Brush lasso overlays, floating Eyedropper swatch loupe, pulsing AI accent overlay, and floating refinement controls.
+- `src/components/VectorPenOverlay.tsx`: vector pen & edit-node overlay rendering dual Bézier handles (`in` and `out`) on any selected node.
+- `src/components/HelperPanel.tsx`: docked AI studio panel replacing Properties when active, with chat mode switching (`Doc & App`, `Edición IA`, `Tipografía`, `Audio`, `Capas`).
+- `src/components/ChangelogModal.tsx` & `src/lib/changelogWikiData.ts`: full Changelog Wiki with analytics, filters, module matrix, and `CHANGELOG_KNOWLEDGE_SUMMARY` grounding for Helper.
+- `src/lib/projectTemplates.ts`: pre-filled starter templates (`Currículum Vitae`, `Carta Formal`, `Carta de Recomendación`, `Cotización`, `Flyer`, `Portada`).
+- `src/lib/fontAnalyzer.ts` & `src/lib/htmlTypewriter.ts`: image-excluding font extractor and HTML-tag-safe streaming reveal helpers.
+- `src/lib/imageUtils.ts`: fast scanline `Int32Array` bucket flood-fill and polygon transparent-PNG image extraction (`extractPolygonRegionFromImageAsset`).
 - `src/components/RichTextSurface.tsx`: rich text surface.
 - `src/components/PageSheetRenderer.tsx`: page rendering.
 - `src/components/PropertiesPanel.tsx`: contextual object properties.
@@ -39,22 +48,18 @@ Print App is a document editing, graphic layout, page composition, and print-pre
 - `src/lib/docxParser.ts`: DOCX/OOXML parsing.
 - `src/lib/pdfEngine.ts`: PDF processing.
 - `src/lib/richTextRenderer.ts`: rich-text rendering.
-- `src/lib/db.ts`: local database and persistence.
+- `src/lib/db.ts`: IndexedDB (`DB_VERSION = 4`) storing `projects`, `images` (persistent), `customAssets` (edited shapes/drawings), `jobs`, `templates`, `versions`, and `settings`.
 - `src/lib/platformAdapter.ts`: platform-related adapter; inspect before implementing desktop-specific behavior.
 - `vite.config.ts`: Vite configuration and asset-copy behavior.
-- `package.json`: dependencies and scripts.
+- `package.json`: dependencies and scripts (`5.5.0`).
 
 Always re-open these files before modifying them; the repository may have changed.
 
 ## Current distribution status at last inspection
 
-- Browser/web build is configured through Vite.
-- No Electron integration was found in the inspected project tree.
-- No electron-builder/electron-updater dependencies were present in package.json.
-- No release workflow was found under `.github/workflows/` at inspection time.
-- Package version was `0.0.0` and package name was `react-example` at inspection time.
-- Repository visibility was private at inspection time.
-- Therefore, do not claim that a Windows installer, GitHub Releases pipeline, or automatic desktop updates are already operational.
+- Full-stack web app builds with Vite (`npm run build`) and runs via Express (`server.ts`, `npm run dev` / `npm start`).
+- Electron packaging scaffolding (`electron/main.cjs`, `electron/preload.cjs`, `electron-builder.yml`, `.github/workflows/release-windows.yml`) is present, though local container has no `.git` remote or Windows runner.
+- Package version is `5.5.0`. Do not claim a GitHub Release installer is published until pushed and built in GitHub Actions.
 
 ## Intended distribution architecture
 

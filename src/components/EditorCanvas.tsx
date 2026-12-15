@@ -12,13 +12,23 @@ import {
   util,
 } from 'fabric';
 import {
+  Check,
   ChevronLeft,
   ChevronRight,
+  FastForward,
   Maximize2,
+  MessageSquarePlus,
+  Move,
+  PaintBucket,
   Plus,
+  Scissors,
+  Send,
+  Sparkles,
+  X,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
+import type { HelperPendingEdit } from '../lib/helperTypes';
 import {
   CURSOR_URI,
   getCanvasToolCursor,
@@ -55,6 +65,7 @@ import {
   isImageElement,
   isShapeElement,
   isTextElement,
+  type ConnectorMode,
   type DrawingTool,
   type FillStyle,
   type PageDocument,
@@ -169,6 +180,41 @@ interface EditorCanvasProps {
   viewLayout?: 'single' | 'double' | 'continuous';
   onSelectPage?: (pageId: string) => void;
   onAddPage?: () => void;
+  accentColor?: string;
+  helperPendingEdit?: HelperPendingEdit | null;
+  helperBusy?: boolean;
+  onHelperAccelerate?: () => void;
+  onHelperFinalize?: () => void;
+  onHelperDiscard?: () => void;
+  onHelperRequestChanges?: (refinementNote: string) => Promise<void> | void;
+  connectorMode?: ConnectorMode;
+  activeSelectionPolygonMm?: Array<{ xMm: number; yMm: number }> | null;
+  onCompleteConnector?: (
+    pointsMm: Array<{ xMm: number; yMm: number }>,
+    closed: boolean,
+    mode: ConnectorMode
+  ) => void;
+  onCompleteSelectionBrush?: (pointsMm: Array<{ xMm: number; yMm: number }>) => void;
+  onClearSelectionPolygon?: () => void;
+  onSelectionPolygonAction?: (action: 'move-select' | 'cut-image' | 'fill') => void;
+}
+
+function isPointInPolygonMm(
+  pt: { xMm: number; yMm: number },
+  poly: Array<{ xMm: number; yMm: number }>
+): boolean {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const xi = poly[i].xMm;
+    const yi = poly[i].yMm;
+    const xj = poly[j].xMm;
+    const yj = poly[j].yMm;
+    const intersect =
+      yi > pt.yMm !== yj > pt.yMm &&
+      pt.xMm < ((xj - xi) * (pt.yMm - yi)) / (yj - yi || 1e-9) + xi;
+    if (intersect) inside = !inside;
+  }
+  return inside;
 }
 
 type TaggedFabricObject = FabricImage & {
@@ -488,6 +534,19 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
   viewLayout,
   onSelectPage,
   onAddPage,
+  accentColor = '#6D28D9',
+  helperPendingEdit = null,
+  helperBusy = false,
+  onHelperAccelerate,
+  onHelperFinalize,
+  onHelperDiscard,
+  onHelperRequestChanges,
+  connectorMode = 'selection',
+  activeSelectionPolygonMm = null,
+  onCompleteConnector,
+  onCompleteSelectionBrush,
+  onClearSelectionPolygon,
+  onSelectionPolygonAction,
 }) => {
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const sheetWrapperRef = useRef<HTMLDivElement | null>(null);
@@ -511,6 +570,7 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
     textEditingTarget,
     unit,
     zoom,
+    activeSelectionPolygonMm,
   });
   flagsRef.current = {
     snapToGuides,
@@ -524,6 +584,7 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
     textEditingTarget,
     unit,
     zoom,
+    activeSelectionPolygonMm,
   };
 
   const callbacksRef = useRef({
@@ -539,6 +600,7 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
     onPickEyedropperColor,
     onBucketFillElement,
     onBucketFloodFillImage,
+    onSelectionPolygonAction,
   });
   callbacksRef.current = {
     onSelectElements,
@@ -553,6 +615,7 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
     onPickEyedropperColor,
     onBucketFillElement,
     onBucketFloodFillImage,
+    onSelectionPolygonAction,
   };
 
   const [isDragOver, setIsDragOver] = useState(false);
@@ -608,6 +671,62 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
   }>({ active: false, startX: 0, startY: 0, scrollLeft: 0, scrollTop: 0 });
   const measureDragRef = useRef(false);
   const [sheetOffset, setSheetOffset] = useState({ left: 32, top: 32 });
+  const [helperBubbleOpen, setHelperBubbleOpen] = useState(false);
+  const [helperBubbleInput, setHelperBubbleInput] = useState('');
+
+  // Connector & Selection Brush interactive states
+  const [connectorDraftPts, setConnectorDraftPts] = useState<Array<{ xMm: number; yMm: number }>>([]);
+  const [connectorCursorMm, setConnectorCursorMm] = useState<{ xMm: number; yMm: number } | null>(null);
+  const [connectorHoverStart, setConnectorHoverStart] = useState(false);
+  const [brushDraftPts, setBrushDraftPts] = useState<Array<{ xMm: number; yMm: number }>>([]);
+  const brushDraggingRef = useRef(false);
+
+  useEffect(() => {
+    setHelperBubbleOpen(false);
+    setHelperBubbleInput('');
+  }, [helperPendingEdit?.id]);
+
+  useEffect(() => {
+    if (drawingTool !== 'connector') {
+      setConnectorDraftPts([]);
+      setConnectorCursorMm(null);
+      setConnectorHoverStart(false);
+    }
+    if (drawingTool !== 'selection-brush') {
+      setBrushDraftPts([]);
+      brushDraggingRef.current = false;
+    }
+  }, [drawingTool, page.id]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (drawingTool === 'connector') {
+        if (e.key === 'Enter' && connectorDraftPts.length >= 2) {
+          e.preventDefault();
+          const pts = connectorDraftPts;
+          setConnectorDraftPts([]);
+          setConnectorCursorMm(null);
+          setConnectorHoverStart(false);
+          onCompleteConnector?.(pts, connectorMode === 'selection', connectorMode);
+        } else if (e.key === 'Escape') {
+          setConnectorDraftPts([]);
+          setConnectorCursorMm(null);
+          setConnectorHoverStart(false);
+        }
+      } else if (e.key === 'Escape' && activeSelectionPolygonMm) {
+        onClearSelectionPolygon?.();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [
+    drawingTool,
+    connectorDraftPts,
+    connectorMode,
+    activeSelectionPolygonMm,
+    onCompleteConnector,
+    onClearSelectionPolygon,
+  ]);
 
   // Track Shift, Alt & Space keys for group override, zoom-out & canvas panning
   useEffect(() => {
@@ -1318,6 +1437,16 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
 
       if (tool === 'bucket' && opt.e) {
         const pt = canvas.getScenePoint(opt.e as MouseEvent);
+        const clickMm = { xMm: scenePxToMm(pt.x), yMm: scenePxToMm(pt.y) };
+        const activePoly = flagsRef.current.activeSelectionPolygonMm;
+        if (
+          activePoly &&
+          activePoly.length >= 3 &&
+          isPointInPolygonMm(clickMm, activePoly)
+        ) {
+          callbacksRef.current.onSelectionPolygonAction?.('fill');
+          return;
+        }
         let tagged = opt.target as TaggedFabricObject | undefined;
         if (!tagged || !tagged.dataElementId) {
           const objs = (canvas.getObjects() as TaggedFabricObject[])
@@ -1549,7 +1678,9 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
         drawingTool === 'zoom' ||
         drawingTool === 'measure' ||
         drawingTool === 'text' ||
-        drawingTool === 'pen';
+        drawingTool === 'pen' ||
+        drawingTool === 'connector' ||
+        drawingTool === 'selection-brush';
       canvas.hoverCursor =
         drawingTool === 'select' && !spacePressed && !pendingShapeToDraw
           ? CURSOR_URI.move
@@ -2506,6 +2637,521 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
                               onConvertToShape={onConvertDrawingToShape}
                               onExit={onExitVectorEditing}
                             />
+
+                            {/* Straight Connectors Tool Overlay (Selection / Fill / Empty) */}
+                            {drawingTool === 'connector' && (
+                              <div
+                                style={{ position: 'absolute', inset: 0, zIndex: 29 }}
+                                className="pointer-events-auto"
+                              >
+                                <div
+                                  onPointerDown={(ev) => ev.stopPropagation()}
+                                  className="absolute top-2.5 left-1/2 -translate-x-1/2 z-30 flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/95 dark:bg-slate-900/95 border border-[#DDD6FE] dark:border-slate-700 shadow-lg text-xs text-slate-700 dark:text-slate-200 whitespace-nowrap"
+                                >
+                                  <span className="font-semibold text-[#6D28D9] dark:text-[#C4B5FD]">
+                                    Conector ·{' '}
+                                    {connectorMode === 'selection'
+                                      ? 'Selección'
+                                      : connectorMode === 'fill'
+                                        ? 'Relleno'
+                                        : 'Vacío'}
+                                  </span>
+                                  <span className="text-[11px] text-slate-400">
+                                    {connectorDraftPts.length === 0
+                                      ? 'Clic para unir puntos rectos (Shift 45°)'
+                                      : `${connectorDraftPts.length} puntos`}
+                                  </span>
+                                  {connectorDraftPts.length >= 3 && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        const pts = connectorDraftPts;
+                                        setConnectorDraftPts([]);
+                                        setConnectorCursorMm(null);
+                                        setConnectorHoverStart(false);
+                                        onCompleteConnector?.(pts, true, connectorMode);
+                                      }}
+                                      className="h-6 px-2 rounded-lg bg-[#6D28D9] text-white text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer"
+                                    >
+                                      <Check className="w-3 h-3" />
+                                      <span>Cerrar</span>
+                                    </button>
+                                  )}
+                                  {connectorDraftPts.length >= 2 && connectorMode !== 'selection' && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        const pts = connectorDraftPts;
+                                        setConnectorDraftPts([]);
+                                        setConnectorCursorMm(null);
+                                        setConnectorHoverStart(false);
+                                        onCompleteConnector?.(pts, false, connectorMode);
+                                      }}
+                                      className="h-6 px-2 rounded-lg bg-[#EDE9FE] text-[#6D28D9] text-[11px] font-medium cursor-pointer"
+                                    >
+                                      Finalizar
+                                    </button>
+                                  )}
+                                  {connectorDraftPts.length > 0 && (
+                                    <button
+                                      type="button"
+                                      onClick={() => setConnectorDraftPts((prev) => prev.slice(0, -1))}
+                                      className="h-6 px-2 rounded-lg border border-slate-200 dark:border-slate-700 text-[11px] hover:bg-slate-50 cursor-pointer"
+                                    >
+                                      Deshacer
+                                    </button>
+                                  )}
+                                </div>
+                                <svg
+                                  width={pWidthPx}
+                                  height={pHeightPx}
+                                  className="block w-full h-full"
+                                  style={{ cursor: CURSOR_URI.crosshair }}
+                                  onPointerDown={(ev) => {
+                                    if (ev.button !== 0) return;
+                                    ev.stopPropagation();
+                                    const scale = SCENE_PX_PER_MM * zoom;
+                                    const rect = ev.currentTarget.getBoundingClientRect();
+                                    let xMm = Math.max(0, Math.min(page.widthMm, (ev.clientX - rect.left) / scale));
+                                    let yMm = Math.max(0, Math.min(page.heightMm, (ev.clientY - rect.top) / scale));
+                                    if (connectorDraftPts.length >= 3) {
+                                      const f = connectorDraftPts[0];
+                                      if (Math.hypot((xMm - f.xMm) * scale, (yMm - f.yMm) * scale) <= 12) {
+                                        const pts = connectorDraftPts;
+                                        setConnectorDraftPts([]);
+                                        setConnectorCursorMm(null);
+                                        setConnectorHoverStart(false);
+                                        onCompleteConnector?.(pts, true, connectorMode);
+                                        return;
+                                      }
+                                    }
+                                    if (ev.shiftKey && connectorDraftPts.length > 0) {
+                                      const last = connectorDraftPts[connectorDraftPts.length - 1];
+                                      const dx = xMm - last.xMm;
+                                      const dy = yMm - last.yMm;
+                                      const angle = Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) * (Math.PI / 4);
+                                      const len = Math.hypot(dx, dy);
+                                      xMm = last.xMm + Math.cos(angle) * len;
+                                      yMm = last.yMm + Math.sin(angle) * len;
+                                    }
+                                    setConnectorDraftPts((prev) => [
+                                      ...prev,
+                                      { xMm: Number(xMm.toFixed(2)), yMm: Number(yMm.toFixed(2)) },
+                                    ]);
+                                  }}
+                                  onPointerMove={(ev) => {
+                                    const scale = SCENE_PX_PER_MM * zoom;
+                                    const rect = ev.currentTarget.getBoundingClientRect();
+                                    let xMm = Math.max(0, Math.min(page.widthMm, (ev.clientX - rect.left) / scale));
+                                    let yMm = Math.max(0, Math.min(page.heightMm, (ev.clientY - rect.top) / scale));
+                                    if (connectorDraftPts.length >= 3) {
+                                      const f = connectorDraftPts[0];
+                                      setConnectorHoverStart(
+                                        Math.hypot((xMm - f.xMm) * scale, (yMm - f.yMm) * scale) <= 12
+                                      );
+                                    } else {
+                                      setConnectorHoverStart(false);
+                                    }
+                                    if (ev.shiftKey && connectorDraftPts.length > 0) {
+                                      const last = connectorDraftPts[connectorDraftPts.length - 1];
+                                      const dx = xMm - last.xMm;
+                                      const dy = yMm - last.yMm;
+                                      const angle = Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) * (Math.PI / 4);
+                                      const len = Math.hypot(dx, dy);
+                                      xMm = last.xMm + Math.cos(angle) * len;
+                                      yMm = last.yMm + Math.sin(angle) * len;
+                                    }
+                                    setConnectorCursorMm({ xMm, yMm });
+                                  }}
+                                  onDoubleClick={(ev) => {
+                                    ev.stopPropagation();
+                                    if (connectorDraftPts.length >= 2) {
+                                      const pts = connectorDraftPts;
+                                      setConnectorDraftPts([]);
+                                      setConnectorCursorMm(null);
+                                      setConnectorHoverStart(false);
+                                      onCompleteConnector?.(pts, connectorMode === 'selection', connectorMode);
+                                    }
+                                  }}
+                                >
+                                  {connectorDraftPts.length >= 1 && (() => {
+                                    const scale = SCENE_PX_PER_MM * zoom;
+                                    const previewPts = connectorCursorMm
+                                      ? [...connectorDraftPts, connectorHoverStart ? connectorDraftPts[0] : connectorCursorMm]
+                                      : connectorDraftPts;
+                                    const ptsAttr = previewPts
+                                      .map((pt) => `${(pt.xMm * scale).toFixed(1)},${(pt.yMm * scale).toFixed(1)}`)
+                                      .join(' ');
+                                    return (
+                                      <>
+                                        {connectorMode === 'fill' && connectorDraftPts.length >= 3 && (
+                                          <polygon
+                                            points={connectorDraftPts
+                                              .map((pt) => `${(pt.xMm * scale).toFixed(1)},${(pt.yMm * scale).toFixed(1)}`)
+                                              .join(' ')}
+                                            fill={activeFill.type === 'none' ? 'rgba(109, 40, 217, 0.22)' : activeFill.color}
+                                            fillOpacity={0.35}
+                                          />
+                                        )}
+                                        <polyline
+                                          points={ptsAttr}
+                                          fill="none"
+                                          stroke={connectorMode === 'selection' ? '#0F172A' : drawingColor}
+                                          strokeWidth={connectorMode === 'selection' ? 2 : Math.max(1.5, drawingWidthMm * scale)}
+                                          strokeDasharray={connectorMode === 'selection' ? '5 4' : undefined}
+                                          strokeLinejoin="round"
+                                        />
+                                        {connectorDraftPts.map((pt, idx) => (
+                                          <circle
+                                            key={idx}
+                                            cx={pt.xMm * scale}
+                                            cy={pt.yMm * scale}
+                                            r={idx === 0 && connectorHoverStart ? 6 : 4}
+                                            fill={idx === 0 && connectorHoverStart ? '#6D28D9' : '#FFFFFF'}
+                                            stroke="#6D28D9"
+                                            strokeWidth={2}
+                                          />
+                                        ))}
+                                      </>
+                                    );
+                                  })()}
+                                </svg>
+                              </div>
+                            )}
+
+                            {/* Freehand Selection Brush Overlay */}
+                            {drawingTool === 'selection-brush' && (
+                              <div
+                                style={{ position: 'absolute', inset: 0, zIndex: 29 }}
+                                className="pointer-events-auto"
+                              >
+                                <div
+                                  onPointerDown={(ev) => ev.stopPropagation()}
+                                  className="absolute top-2.5 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2 px-3 py-1 rounded-xl bg-white/95 dark:bg-slate-900/95 border border-[#DDD6FE] dark:border-slate-700 shadow-lg text-[11px] text-slate-700 dark:text-slate-200 whitespace-nowrap"
+                                >
+                                  <span className="font-semibold text-[#6D28D9] dark:text-[#C4B5FD]">
+                                    Brocha de selección
+                                  </span>
+                                  <span className="text-slate-400">
+                                    Traza libremente alrededor de formas o imágenes
+                                  </span>
+                                </div>
+                                <svg
+                                  width={pWidthPx}
+                                  height={pHeightPx}
+                                  className="block w-full h-full"
+                                  style={{ cursor: CURSOR_URI.lasso }}
+                                  onPointerDown={(ev) => {
+                                    if (ev.button !== 0) return;
+                                    ev.stopPropagation();
+                                    ev.currentTarget.setPointerCapture(ev.pointerId);
+                                    const scale = SCENE_PX_PER_MM * zoom;
+                                    const rect = ev.currentTarget.getBoundingClientRect();
+                                    const xMm = Math.max(0, Math.min(page.widthMm, (ev.clientX - rect.left) / scale));
+                                    const yMm = Math.max(0, Math.min(page.heightMm, (ev.clientY - rect.top) / scale));
+                                    brushDraggingRef.current = true;
+                                    setBrushDraftPts([{ xMm, yMm }]);
+                                  }}
+                                  onPointerMove={(ev) => {
+                                    if (!brushDraggingRef.current) return;
+                                    const scale = SCENE_PX_PER_MM * zoom;
+                                    const rect = ev.currentTarget.getBoundingClientRect();
+                                    const xMm = Math.max(0, Math.min(page.widthMm, (ev.clientX - rect.left) / scale));
+                                    const yMm = Math.max(0, Math.min(page.heightMm, (ev.clientY - rect.top) / scale));
+                                    setBrushDraftPts((prev) => {
+                                      const last = prev[prev.length - 1];
+                                      if (last && Math.hypot(xMm - last.xMm, yMm - last.yMm) < 1.4) {
+                                        return prev;
+                                      }
+                                      return [...prev, { xMm, yMm }];
+                                    });
+                                  }}
+                                  onPointerUp={() => {
+                                    if (!brushDraggingRef.current) return;
+                                    brushDraggingRef.current = false;
+                                    const pts = brushDraftPts;
+                                    setBrushDraftPts([]);
+                                    if (pts.length >= 3) {
+                                      onCompleteSelectionBrush?.(pts);
+                                    }
+                                  }}
+                                >
+                                  {brushDraftPts.length >= 2 && (
+                                    <polygon
+                                      points={brushDraftPts
+                                        .map((pt) => {
+                                          const s = SCENE_PX_PER_MM * zoom;
+                                          return `${(pt.xMm * s).toFixed(1)},${(pt.yMm * s).toFixed(1)}`;
+                                        })
+                                        .join(' ')}
+                                      fill="rgba(109, 40, 217, 0.14)"
+                                      stroke="#6D28D9"
+                                      strokeWidth={2}
+                                      strokeDasharray="5 3"
+                                      strokeLinejoin="round"
+                                    />
+                                  )}
+                                </svg>
+                              </div>
+                            )}
+
+                            {/* Active Selection Polygon Overlay & Quick Actions */}
+                            {activeSelectionPolygonMm && activeSelectionPolygonMm.length >= 3 && (() => {
+                              const scale = SCENE_PX_PER_MM * zoom;
+                              let minX = Infinity;
+                              let maxX = -Infinity;
+                              let minY = Infinity;
+                              let maxY = -Infinity;
+                              for (const pt of activeSelectionPolygonMm) {
+                                if (pt.xMm < minX) minX = pt.xMm;
+                                if (pt.xMm > maxX) maxX = pt.xMm;
+                                if (pt.yMm < minY) minY = pt.yMm;
+                                if (pt.yMm > maxY) maxY = pt.yMm;
+                              }
+                              const polyStr = activeSelectionPolygonMm
+                                .map((pt) => `${(pt.xMm * scale).toFixed(1)},${(pt.yMm * scale).toFixed(1)}`)
+                                .join(' ');
+                              const barLeft = Math.max(8, Math.min(pWidthPx - 290, minX * scale));
+                              const barTop = Math.min(
+                                Math.max(8, pHeightPx - 42),
+                                maxY * scale + 8
+                              );
+
+                              return (
+                                <div className="pointer-events-none absolute inset-0 z-35">
+                                  <svg width={pWidthPx} height={pHeightPx} className="block">
+                                    <polygon
+                                      points={polyStr}
+                                      fill="rgba(109, 40, 217, 0.10)"
+                                      stroke="#FFFFFF"
+                                      strokeWidth={3}
+                                    />
+                                    <polygon
+                                      points={polyStr}
+                                      fill="none"
+                                      stroke="#6D28D9"
+                                      strokeWidth={1.8}
+                                      strokeDasharray="6 4"
+                                    />
+                                  </svg>
+                                  <div
+                                    onPointerDown={(ev) => ev.stopPropagation()}
+                                    onClick={(ev) => ev.stopPropagation()}
+                                    style={{ left: barLeft, top: barTop }}
+                                    className="pointer-events-auto absolute flex items-center gap-1 px-2 py-1.5 rounded-xl bg-white/95 dark:bg-slate-900/95 border border-[#DDD6FE] dark:border-slate-700 shadow-xl text-[11px] whitespace-nowrap"
+                                  >
+                                    <button
+                                      type="button"
+                                      onClick={() => onSelectionPolygonAction?.('move-select')}
+                                      className="h-6 px-2 rounded-lg bg-[#EDE9FE] dark:bg-violet-950/60 text-[#6D28D9] dark:text-violet-200 font-semibold inline-flex items-center gap-1 cursor-pointer hover:bg-[#DDD6FE]"
+                                      title="Seleccionar y mover los objetos dentro del trazo"
+                                    >
+                                      <Move className="w-3 h-3" />
+                                      <span>Mover</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => onSelectionPolygonAction?.('cut-image')}
+                                      className="h-6 px-2 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 font-medium inline-flex items-center gap-1 cursor-pointer"
+                                      title="Recortar la zona seleccionada de la imagen en PNG transparente"
+                                    >
+                                      <Scissors className="w-3 h-3" />
+                                      <span>Cortar imagen</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => onSelectionPolygonAction?.('fill')}
+                                      className="h-6 px-2 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 font-medium inline-flex items-center gap-1 cursor-pointer"
+                                      title="Rellenar esta selección poligonal con el color activo"
+                                    >
+                                      <PaintBucket className="w-3 h-3" />
+                                      <span>Rellenar</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => onClearSelectionPolygon?.()}
+                                      className="h-6 w-6 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 flex items-center justify-center cursor-pointer"
+                                      title="Limpiar selección"
+                                    >
+                                      <X className="w-3.5 h-3.5" />
+                                    </button>
+                                  </div>
+                                </div>
+                              );
+                            })()}
+
+                            {/* Helper AI Pulsing Accent Outline & Floating Action Controls */}
+                            {helperPendingEdit &&
+                              helperPendingEdit.pageId === p.id && (() => {
+                                const b = helperPendingEdit.highlightBoundsMm;
+                                const boxLeftPx = Math.max(2, mmToScenePx(b.leftMm) * zoom);
+                                const boxTopPx = Math.max(2, mmToScenePx(b.topMm) * zoom);
+                                const boxWidthPx = Math.max(
+                                  48,
+                                  Math.min(pWidthPx - boxLeftPx - 2, mmToScenePx(b.widthMm) * zoom)
+                                );
+                                const boxHeightPx = Math.max(
+                                  28,
+                                  Math.min(pHeightPx - boxTopPx - 2, mmToScenePx(b.heightMm) * zoom)
+                                );
+                                const controlsTopPx = Math.min(
+                                  Math.max(8, pHeightPx - 44),
+                                  boxTopPx + boxHeightPx + 8
+                                );
+                                const controlsLeftPx = Math.max(
+                                  6,
+                                  Math.min(pWidthPx - 320, boxLeftPx)
+                                );
+
+                                return (
+                                  <div
+                                    className="pointer-events-none absolute inset-0 z-40"
+                                    style={
+                                      {
+                                        '--helper-accent': accentColor || '#6D28D9',
+                                      } as React.CSSProperties
+                                    }
+                                  >
+                                    {/* Subtle Pulsing Region Contour */}
+                                    <div
+                                      className="helper-accent-pulse absolute rounded-lg border-2"
+                                      style={{
+                                        left: boxLeftPx,
+                                        top: boxTopPx,
+                                        width: boxWidthPx,
+                                        height: boxHeightPx,
+                                        borderColor: accentColor || '#6D28D9',
+                                      }}
+                                    >
+                                      <span
+                                        className="absolute -top-5 left-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-t-md text-[10px] font-semibold text-white shadow-xs whitespace-nowrap"
+                                        style={{ backgroundColor: accentColor || '#6D28D9' }}
+                                      >
+                                        <Sparkles className="w-2.5 h-2.5" />
+                                        <span>
+                                          {helperPendingEdit.isAnimating
+                                            ? 'Helper aplicando...'
+                                            : 'Helper · Revisar cambio'}
+                                        </span>
+                                      </span>
+                                    </div>
+
+                                    {/* Floating Controls Directly Below Modified Area */}
+                                    <div
+                                      onMouseDown={(ev) => ev.stopPropagation()}
+                                      onClick={(ev) => ev.stopPropagation()}
+                                      style={{
+                                        left: controlsLeftPx,
+                                        top: controlsTopPx,
+                                      }}
+                                      className="pointer-events-auto absolute z-50 flex flex-col items-start gap-2"
+                                    >
+                                      <div className="flex flex-wrap items-center gap-1.5 px-2 py-1.5 rounded-xl bg-white/95 dark:bg-slate-900/95 border border-slate-200 dark:border-slate-700 shadow-xl backdrop-blur-xs">
+                                        {helperPendingEdit.isAnimating && (
+                                          <button
+                                            type="button"
+                                            disabled={helperBusy}
+                                            onClick={() => onHelperAccelerate?.()}
+                                            className="h-7 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-100 text-[11px] font-semibold flex items-center gap-1 cursor-pointer whitespace-nowrap disabled:opacity-50"
+                                          >
+                                            <FastForward className="w-3 h-3" />
+                                            <span>Acelerar</span>
+                                          </button>
+                                        )}
+
+                                        <button
+                                          type="button"
+                                          disabled={helperBusy}
+                                          onClick={() => onHelperFinalize?.()}
+                                          className="h-7 px-2.5 rounded-lg text-white text-[11px] font-semibold flex items-center gap-1 cursor-pointer whitespace-nowrap shadow-xs disabled:opacity-50"
+                                          style={{ backgroundColor: accentColor || '#6D28D9' }}
+                                        >
+                                          <Check className="w-3 h-3" />
+                                          <span>Finalizar tarea</span>
+                                        </button>
+
+                                        <button
+                                          type="button"
+                                          disabled={helperBusy}
+                                          onClick={() => setHelperBubbleOpen((prev) => !prev)}
+                                          className={`h-7 px-2.5 rounded-lg border text-[11px] font-semibold flex items-center gap-1 cursor-pointer whitespace-nowrap disabled:opacity-50 ${
+                                            helperBubbleOpen
+                                              ? 'border-[#6D28D9] bg-[#F5F3FF] dark:bg-violet-950/50 text-[#6D28D9] dark:text-violet-300'
+                                              : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700'
+                                          }`}
+                                        >
+                                          <MessageSquarePlus className="w-3 h-3" />
+                                          <span>Pedir cambios</span>
+                                        </button>
+
+                                        <button
+                                          type="button"
+                                          disabled={helperBusy}
+                                          onClick={() => onHelperDiscard?.()}
+                                          title="Descartar edición de Helper"
+                                          className="h-7 w-7 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-500 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40 flex items-center justify-center cursor-pointer disabled:opacity-50"
+                                        >
+                                          <X className="w-3.5 h-3.5" />
+                                        </button>
+                                      </div>
+
+                                      {helperBubbleOpen && (
+                                        <form
+                                          onSubmit={(ev) => {
+                                            ev.preventDefault();
+                                            const note = helperBubbleInput.trim();
+                                            if (!note || helperBusy) return;
+                                            setHelperBubbleOpen(false);
+                                            setHelperBubbleInput('');
+                                            void onHelperRequestChanges?.(note);
+                                          }}
+                                          className="w-72 sm:w-80 p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-[#DDD6FE] dark:border-slate-700 shadow-2xl space-y-2"
+                                        >
+                                          <div className="flex items-center justify-between text-[10px] font-semibold text-slate-500 dark:text-slate-400">
+                                            <span>Ajustar desde versión inicial y plan actual</span>
+                                            <button
+                                              type="button"
+                                              onClick={() => setHelperBubbleOpen(false)}
+                                              className="hover:text-slate-800 dark:hover:text-slate-200 cursor-pointer"
+                                            >
+                                              <X className="w-3 h-3" />
+                                            </button>
+                                          </div>
+                                          <div className="flex items-end gap-1.5">
+                                            <textarea
+                                              rows={2}
+                                              autoFocus
+                                              value={helperBubbleInput}
+                                              onChange={(ev) => setHelperBubbleInput(ev.target.value)}
+                                              onKeyDown={(ev) => {
+                                                if (ev.key === 'Enter' && !ev.shiftKey) {
+                                                  ev.preventDefault();
+                                                  const note = helperBubbleInput.trim();
+                                                  if (!note || helperBusy) return;
+                                                  setHelperBubbleOpen(false);
+                                                  setHelperBubbleInput('');
+                                                  void onHelperRequestChanges?.(note);
+                                                }
+                                              }}
+                                              placeholder="Ej. Hazlo más breve y resalta los precios en azul..."
+                                              className="flex-1 resize-none rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 py-1.5 text-[11px] text-slate-900 dark:text-white focus:outline-none focus:border-[#6D28D9]"
+                                            />
+                                            <button
+                                              type="submit"
+                                              disabled={helperBusy || !helperBubbleInput.trim()}
+                                              className="h-8 w-8 rounded-lg text-white flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-40"
+                                              style={{ backgroundColor: accentColor || '#6D28D9' }}
+                                              title="Enviar ajuste"
+                                            >
+                                              <Send className="w-3.5 h-3.5" />
+                                            </button>
+                                          </div>
+                                        </form>
+                                      )}
+                                    </div>
+                                  </div>
+                                );
+                              })()}
                           </>
                         ) : (
                           <PageSheetRenderer
@@ -2633,21 +3279,28 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
               </div>
             )}
 
-            {/* Eyedropper Floating Color Loupe */}
+            {/* Eyedropper Floating Color Loupe with Rounded Swatch */}
             {drawingTool === 'eyedropper' && eyedropperSample && (
               <div
                 style={{
                   position: 'fixed',
                   left: eyedropperSample.xPx + 18,
-                  top: eyedropperSample.yPx - 36,
+                  top: eyedropperSample.yPx - 44,
                 }}
-                className="pointer-events-none z-[130] flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-slate-900/95 text-white text-[11px] font-mono tabular-nums shadow-xl border border-white/15"
+                className="pointer-events-none z-[130] flex items-center gap-2.5 p-2 pr-3 rounded-2xl bg-slate-900/95 text-white shadow-2xl border border-white/20 backdrop-blur-xs"
               >
-                <span
-                  className="w-4 h-4 rounded-md border border-white/40 shrink-0"
+                <div
+                  className="w-8 h-8 rounded-xl border-2 border-white shadow-inner shrink-0"
                   style={{ backgroundColor: eyedropperSample.hex }}
                 />
-                <span>{eyedropperSample.hex}</span>
+                <div className="flex flex-col leading-tight">
+                  <span className="text-[9px] uppercase tracking-wider text-slate-400 font-sans">
+                    Muestra
+                  </span>
+                  <span className="text-xs font-bold font-mono tabular-nums">
+                    {eyedropperSample.hex}
+                  </span>
+                </div>
               </div>
             )}
 

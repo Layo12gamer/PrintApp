@@ -118,6 +118,58 @@ function computeNodesBoundingBox(nodes: SheetNode[]) {
   };
 }
 
+function computeDualHandlesForNode(
+  nodes: SheetNode[],
+  idx: number,
+  closed: boolean
+): { inX: number; inY: number; outX: number; outY: number } {
+  const n = nodes[idx];
+  const prev =
+    idx > 0 ? nodes[idx - 1] : closed && nodes.length > 2 ? nodes[nodes.length - 1] : null;
+  const next =
+    idx + 1 < nodes.length ? nodes[idx + 1] : closed && nodes.length > 2 ? nodes[0] : null;
+
+  let dx = 1;
+  let dy = 0;
+  let len = 8;
+
+  if (prev && next) {
+    dx = next.x - prev.x;
+    dy = next.y - prev.y;
+    const dist = Math.hypot(dx, dy);
+    if (dist > 0.01) {
+      dx /= dist;
+      dy /= dist;
+      len = Math.max(6, Math.min(18, dist * 0.2));
+    }
+  } else if (next) {
+    dx = next.x - n.x;
+    dy = next.y - n.y;
+    const dist = Math.hypot(dx, dy);
+    if (dist > 0.01) {
+      dx /= dist;
+      dy /= dist;
+      len = Math.max(6, Math.min(16, dist * 0.28));
+    }
+  } else if (prev) {
+    dx = n.x - prev.x;
+    dy = n.y - prev.y;
+    const dist = Math.hypot(dx, dy);
+    if (dist > 0.01) {
+      dx /= dist;
+      dy /= dist;
+      len = Math.max(6, Math.min(16, dist * 0.28));
+    }
+  }
+
+  return {
+    inX: n.inX ?? n.x - dx * len,
+    inY: n.inY ?? n.y - dy * len,
+    outX: n.outX ?? n.x + dx * len,
+    outY: n.outY ?? n.y + dy * len,
+  };
+}
+
 function buildSvgPathD(
   nodes: SheetNode[],
   closed: boolean,
@@ -723,63 +775,86 @@ export const VectorPenOverlay: React.FC<VectorPenOverlayProps> = ({
           const ay = n.y * scalePx;
           const isFirst = idx === 0;
           const isSelected = mode === 'edit' && selectedNodeIdx === idx;
+          const dual = isSelected
+            ? computeDualHandlesForNode(editNodes, idx, editClosed)
+            : null;
+          const showIn =
+            (n.inX !== undefined && n.inY !== undefined) || Boolean(dual);
+          const showOut =
+            (n.outX !== undefined && n.outY !== undefined) || Boolean(dual);
+          const inX = n.inX ?? dual?.inX ?? n.x;
+          const inY = n.inY ?? dual?.inY ?? n.y;
+          const outX = n.outX ?? dual?.outX ?? n.x;
+          const outY = n.outY ?? dual?.outY ?? n.y;
+
+          const materializeHandlesAndStartDrag = (
+            e: React.PointerEvent<SVGCircleElement>,
+            handleType: 'in' | 'out'
+          ) => {
+            if (mode !== 'edit') return;
+            e.stopPropagation();
+            svgRef.current?.setPointerCapture(e.pointerId);
+            setSelectedNodeIdx(idx);
+            setEditNodes((prev) =>
+              prev.map((node, i) => {
+                if (i !== idx) return node;
+                const h = computeDualHandlesForNode(prev, idx, editClosed);
+                return {
+                  ...node,
+                  inX: node.inX ?? h.inX,
+                  inY: node.inY ?? h.inY,
+                  outX: node.outX ?? h.outX,
+                  outY: node.outY ?? h.outY,
+                };
+              })
+            );
+            dragRef.current = { type: handleType, index: idx };
+          };
 
           return (
             <g key={idx}>
-              {n.inX !== undefined && n.inY !== undefined && (
+              {showIn && (
                 <>
                   <line
                     x1={ax}
                     y1={ay}
-                    x2={n.inX * scalePx}
-                    y2={n.inY * scalePx}
+                    x2={inX * scalePx}
+                    y2={inY * scalePx}
                     stroke="#A78BFA"
-                    strokeWidth={1}
+                    strokeWidth={1.25}
                   />
                   <circle
-                    cx={n.inX * scalePx}
-                    cy={n.inY * scalePx}
-                    r={4}
+                    cx={inX * scalePx}
+                    cy={inY * scalePx}
+                    r={4.5}
                     fill="#DDD6FE"
                     stroke="#6D28D9"
-                    strokeWidth={1.5}
+                    strokeWidth={1.6}
                     className={mode === 'edit' ? 'cursor-grab' : ''}
-                    onPointerDown={(e) => {
-                      if (mode !== 'edit') return;
-                      e.stopPropagation();
-                      svgRef.current?.setPointerCapture(e.pointerId);
-                      setSelectedNodeIdx(idx);
-                      dragRef.current = { type: 'in', index: idx };
-                    }}
+                    onPointerDown={(e) => materializeHandlesAndStartDrag(e, 'in')}
                   />
                 </>
               )}
 
-              {n.outX !== undefined && n.outY !== undefined && (
+              {showOut && (
                 <>
                   <line
                     x1={ax}
                     y1={ay}
-                    x2={n.outX * scalePx}
-                    y2={n.outY * scalePx}
+                    x2={outX * scalePx}
+                    y2={outY * scalePx}
                     stroke="#A78BFA"
-                    strokeWidth={1}
+                    strokeWidth={1.25}
                   />
                   <circle
-                    cx={n.outX * scalePx}
-                    cy={n.outY * scalePx}
-                    r={4}
+                    cx={outX * scalePx}
+                    cy={outY * scalePx}
+                    r={4.5}
                     fill="#DDD6FE"
                     stroke="#6D28D9"
-                    strokeWidth={1.5}
+                    strokeWidth={1.6}
                     className={mode === 'edit' ? 'cursor-grab' : ''}
-                    onPointerDown={(e) => {
-                      if (mode !== 'edit') return;
-                      e.stopPropagation();
-                      svgRef.current?.setPointerCapture(e.pointerId);
-                      setSelectedNodeIdx(idx);
-                      dragRef.current = { type: 'out', index: idx };
-                    }}
+                    onPointerDown={(e) => materializeHandlesAndStartDrag(e, 'out')}
                   />
                 </>
               )}

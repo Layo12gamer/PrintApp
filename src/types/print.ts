@@ -175,7 +175,17 @@ export type ShapeKind =
   | 'thought-bubble'
   | 'banner'
   | 'tag-label'
+  | 'shield'
+  | 'seal'
+  | 'ribbon'
+  | 'card-frame'
+  | 'callout-pill'
+  | 'cylinder'
+  | 'cross-plus'
+  | 'heart-shape'
   | 'custom-path';
+
+export type ConnectorMode = 'selection' | 'fill' | 'empty';
 
 export interface PageShapeElement extends BasePageElement {
   kind: 'shape';
@@ -229,6 +239,17 @@ export type PageElement =
   | PageIconElement
   | PageDrawingElement
   | PageTextElement;
+
+export interface SavedCustomAsset {
+  id: string;
+  name: string;
+  category: 'shape' | 'drawing';
+  element: PageShapeElement | PageDrawingElement;
+  previewSvgPath?: string;
+  previewViewBox?: string;
+  createdAt: number;
+  updatedAt: number;
+}
 
 export type SmartTemplatePresetId =
   | '1'
@@ -443,7 +464,8 @@ export type RibbonCategory =
   | 'diseno'
   | 'revisar'
   | 'vista'
-  | 'complementos';
+  | 'complementos'
+  | 'helper';
 
 export type LeftPanelTab =
   | 'select'
@@ -453,7 +475,7 @@ export type LeftPanelTab =
   | 'draw'
   | 'layers'
   | 'addons'
-  | 'resources';
+  | 'ai';
 
 export type PrintScopeMode = 'all' | 'current' | 'range' | 'selection';
 export type PrintMarginPreset = 'original' | 'normal' | 'narrow' | 'wide';
@@ -479,6 +501,8 @@ export type DrawingTool =
   | 'select'
   | 'text'
   | 'pen'
+  | 'connector'
+  | 'selection-brush'
   | 'pencil'
   | 'brush'
   | 'eraser'

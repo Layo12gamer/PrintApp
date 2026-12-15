@@ -1,12 +1,13 @@
 import React from 'react';
-import { HelpCircle, Keyboard, Layers, MousePointer2, Palette, Printer, X } from 'lucide-react';
+import { FileClock, HelpCircle, Keyboard, Layers, MousePointer2, Palette, Printer, X } from 'lucide-react';
 import { LaycoCrownBadge, PrintAppBrandLogo } from './icons/PrintAppIcons';
 
 interface HelpModalProps {
   onClose: () => void;
+  onOpenChangelog?: () => void;
 }
 
-export const HelpModal: React.FC<HelpModalProps> = ({ onClose }) => {
+export const HelpModal: React.FC<HelpModalProps> = ({ onClose, onOpenChangelog }) => {
   const shortcuts = [
     ['Ctrl + Z / Ctrl + Y', 'Deshacer y rehacer cambios'],
     ['Ctrl + C / Ctrl + X / Ctrl + V', 'Copiar, cortar y pegar elementos o imágenes'],
@@ -126,7 +127,22 @@ export const HelpModal: React.FC<HelpModalProps> = ({ onClose }) => {
           </div>
         </div>
 
-        <div className="px-5 py-3 border-t border-slate-100 dark:border-slate-800 flex justify-end">
+        <div className="px-5 py-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-3">
+          {onOpenChangelog ? (
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onOpenChangelog();
+              }}
+              className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-xl border border-[#DDD6FE] dark:border-slate-700 text-xs font-medium text-[#6D28D9] dark:text-violet-300 hover:bg-[#F5F3FF] dark:hover:bg-slate-800 cursor-pointer"
+            >
+              <FileClock className="w-3.5 h-3.5" />
+              <span>Ver Wiki Changelog (v5.5.0)</span>
+            </button>
+          ) : (
+            <span />
+          )}
           <button
             type="button"
             onClick={onClose}
