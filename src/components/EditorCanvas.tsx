@@ -2396,6 +2396,7 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
                             onSelectElements([hitObj.dataElementId]);
                           }
                         }}
+                        onContextMenu={handleContextMenu}
                         className={`relative bg-white transition-shadow duration-150 ${
                           isActive
                             ? isDragOver

@@ -162,11 +162,11 @@ export const BUILT_IN_TEXT_STYLES: TextStyleDefinition[] = [
 ];
 
 export function createDefaultDocumentHtml(): string {
-  return '<p data-style-tag="normal" style="font-family:&quot;Segoe UI&quot;,system-ui,sans-serif;font-size:11pt;line-height:1.35;margin-top:0pt;margin-bottom:6pt;color:#1E293B;"><br></p>';
+  return '<p data-style-tag="normal" style="font-family:Arial,Helvetica,sans-serif;font-size:20pt;line-height:1.35;margin-top:0pt;margin-bottom:6pt;color:#000000;"><br></p>';
 }
 
 export function createDefaultTextBoxHtml(initialText = 'Escribe texto aquí'): string {
-  return `<p data-style-tag="normal" style="font-family:&quot;Segoe UI&quot;,system-ui,sans-serif;font-size:12pt;line-height:1.3;margin-top:0pt;margin-bottom:2pt;color:#0F172A;">${initialText}</p>`;
+  return `<p data-style-tag="normal" style="font-family:Arial,Helvetica,sans-serif;font-size:20pt;line-height:1.3;margin-top:0pt;margin-bottom:2pt;color:#000000;">${initialText}</p>`;
 }
 
 export function stripHtmlToText(html: string): string {

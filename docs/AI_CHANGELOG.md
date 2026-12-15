@@ -18,6 +18,15 @@ This is a shared, append-only handoff log for assistants and maintainers. Newest
 
 ---
 
+## 2026-12-15 — Print App v4.5.2 update (headers, footers, default formatting, and image anchoring)
+
+- **Goal:** Upgrade Print App to v4.5.2 with professional document headers/footers, unique per-page header/footer overrides, default Arial 20pt black text styling, free-floating pasted/dropped images with text anchoring ("Anclar al texto"), and explicit color picker confirmation.
+- **Files updated:** `package.json`, `src/types/print.ts`, `src/components/ContextMenu.tsx`, `src/components/PageSheetRenderer.tsx`, `src/components/ColorWheelPicker.tsx`, `src/components/RichTextSurface.tsx`, `src/lib/textStyles.ts`, `src/App.tsx`.
+- **Tests run:** `compile_applet` and `lint_applet` (`tsc --noEmit`), both passed successfully with zero errors.
+- **Remaining work:** None. Version 4.5.2 is fully verified and packaged.
+
+---
+
 ## 2026-12-14 — README simplification and download entry points
 
 - **Goal:** Make the repository landing page concise and make official downloads easy to find.

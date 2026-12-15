@@ -1,5 +1,6 @@
 import JSZip from 'jszip';
 import type {
+  ImageCropRect,
   MarginsMm,
   PageImageElement,
   PaperOrientation,
@@ -351,6 +352,24 @@ export async function parseDocxToStructuredPages(
       const cyEmu = parseInt(extent?.getAttribute('cy') || '', 10);
       let imgWMm = Number.isFinite(cxEmu) && cxEmu > 0 ? emuToMm(cxEmu) : 70;
       let imgHMm = Number.isFinite(cyEmu) && cyEmu > 0 ? emuToMm(cyEmu) : (imgWMm * asset.heightPx) / Math.max(1, asset.widthPx);
+
+      const srcRect = getFirstDescendant(d, 'srcRect');
+      let crop: ImageCropRect | undefined;
+      if (srcRect && asset.widthPx > 0 && asset.heightPx > 0) {
+        const l = parseInt(srcRect.getAttribute('l') || '0', 10) / 100000;
+        const t = parseInt(srcRect.getAttribute('t') || '0', 10) / 100000;
+        const r = parseInt(srcRect.getAttribute('r') || '0', 10) / 100000;
+        const b = parseInt(srcRect.getAttribute('b') || '0', 10) / 100000;
+        if (l > 0 || t > 0 || r > 0 || b > 0) {
+          const xPx = Math.round(l * asset.widthPx);
+          const yPx = Math.round(t * asset.heightPx);
+          const wPx = Math.max(16, Math.round((1 - l - r) * asset.widthPx));
+          const hPx = Math.max(16, Math.round((1 - t - b) * asset.heightPx));
+          crop = { xPx, yPx, widthPx: wPx, heightPx: hPx };
+          imgHMm = Number((imgWMm * (hPx / Math.max(1, wPx))).toFixed(1));
+        }
+      }
+
       if (imgWMm > printableWMm) {
         const ratio = printableWMm / imgWMm;
         imgWMm = printableWMm;
@@ -385,6 +404,7 @@ export async function parseDocxToStructuredPages(
             lockAspectRatio: true,
             wrapMode,
             anchorMode: 'move-with-text',
+            crop,
           },
         });
       } else {

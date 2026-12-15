@@ -1497,6 +1497,38 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                   />
                 )}
 
+                {primaryShape && !isLineLikeShape(primaryShape.shapeType) && (
+                  <div className="space-y-1.5 pb-2">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="text-slate-600 dark:text-slate-400 flex items-center gap-1.5">
+                        <span className="w-2.5 h-2.5 rounded-full bg-amber-400 inline-block shadow-xs" title="Control amarillo de redondeo estilo Word" />
+                        <span>Redondeo de esquinas</span>
+                      </span>
+                      <span className="font-mono tabular-nums text-[#6D28D9]">
+                        {primaryShape.cornerRadiusMm ?? 0} mm
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min="0"
+                      max="30"
+                      step="1"
+                      value={primaryShape.cornerRadiusMm ?? 0}
+                      onChange={(e) =>
+                        onUpdateSelectedElement(primaryShape.id, (el) =>
+                          isShapeElement(el)
+                            ? {
+                                ...el,
+                                cornerRadiusMm: parseFloat(e.target.value) || 0,
+                              }
+                            : el
+                        )
+                      }
+                      className="w-full accent-amber-500 cursor-pointer"
+                    />
+                  </div>
+                )}
+
                 {primaryShape && (
                   <div className="space-y-2 pt-2 border-t border-slate-100 dark:border-slate-800">
                     <label className="inline-flex items-center gap-1.5 text-[11px] cursor-pointer">

@@ -591,20 +591,21 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2 border-t border-slate-100 dark:border-slate-800">
               <label className="block">
-                <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
-                  Tamaño del cursor
+                <span className="text-xs font-medium text-slate-700 dark:text-slate-300 flex items-center justify-between">
+                  <span>Tamaño del cursor</span>
+                  <span className="font-mono text-[11px] text-[#6D28D9]">{cursorCfg.sizePx ?? 32} px</span>
                 </span>
-                <select
-                  value={cursorCfg.size}
+                <input
+                  type="range"
+                  min="20"
+                  max="48"
+                  step="2"
+                  value={cursorCfg.sizePx ?? 32}
                   onChange={(e) =>
-                    updateCursorCfg({ size: e.target.value as CursorSize })
+                    updateCursorCfg({ sizePx: parseInt(e.target.value, 10) })
                   }
-                  className="mt-1 w-full h-9 px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs"
-                >
-                  <option value="compact">Compacto (24 px)</option>
-                  <option value="normal">Normal (28 px)</option>
-                  <option value="large">Grande (32 px)</option>
-                </select>
+                  className="mt-2 w-full accent-[#6D28D9] cursor-pointer"
+                />
               </label>
 
               <label className="block">
@@ -643,6 +644,35 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   <option value="high">Alto contraste</option>
                 </select>
               </label>
+            </div>
+
+            <div className="pt-2">
+              <span className="text-xs font-medium text-slate-700 dark:text-slate-300 block mb-2">
+                Pruebas de cursor (Pasa el cursor sobre cada botón para probarlo)
+              </span>
+              <div className="flex flex-wrap gap-2">
+                {[
+                  ['default', 'Predeterminado'],
+                  ['pointer', 'Apuntador'],
+                  ['pen', 'Pluma'],
+                  ['brush', 'Pincel'],
+                  ['pencil', 'Lápiz'],
+                  ['eyedropper', 'Cuentagotas'],
+                  ['bucket', 'Bote de pintura'],
+                  ['eraser', 'Borrador'],
+                  ['zoom-in', 'Zoom (+ / -)'],
+                  ['grab', 'Mano (Grab)'],
+                  ['move', 'Mover'],
+                ].map(([key, label]) => (
+                  <div
+                    key={key}
+                    style={{ cursor: buildCursorCssValue(key as any, cursorCfg) }}
+                    className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-[#F8F7FC] dark:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 hover:border-[#6D28D9] transition-colors select-none"
+                  >
+                    {label}
+                  </div>
+                ))}
+              </div>
             </div>
 
             <div className="flex items-center justify-between gap-4">

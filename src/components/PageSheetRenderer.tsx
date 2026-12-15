@@ -326,6 +326,32 @@ export const PageSheetRenderer: React.FC<PageSheetRendererProps> = ({
           })}
       </div>
 
+      {/* Header */}
+      <div
+        className="absolute z-[4] flex items-center justify-between text-[9px] text-slate-400 font-sans pointer-events-none select-none border-b border-slate-200/50 pb-1"
+        style={{
+          left: `${(page.marginsMm.left / page.widthMm) * 100}%`,
+          right: `${(page.marginsMm.right / page.widthMm) * 100}%`,
+          top: `${Math.max(2, (page.marginsMm.top / 3 / page.heightMm) * 100)}%`,
+        }}
+      >
+        <span className="truncate">{page.customHeader || page.title || 'Documento'}</span>
+        <span className="text-[8px] font-mono">Impresión</span>
+      </div>
+
+      {/* Footer */}
+      <div
+        className="absolute z-[4] flex items-center justify-between text-[9px] text-slate-400 font-sans pointer-events-none select-none border-t border-slate-200/50 pt-1"
+        style={{
+          left: `${(page.marginsMm.left / page.widthMm) * 100}%`,
+          right: `${(page.marginsMm.right / page.widthMm) * 100}%`,
+          bottom: `${Math.max(2, (page.marginsMm.bottom / 3 / page.heightMm) * 100)}%`,
+        }}
+      >
+        <span>layCO Software</span>
+        <span className="font-mono">{page.customFooter || 'Página'}</span>
+      </div>
+
       {/* Document Rich Text Body with CSS wrap spacer floats */}
       {page.documentContent?.enabled && page.documentContent.html.trim() && (
         <div

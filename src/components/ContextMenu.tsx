@@ -77,6 +77,8 @@ export type ContextMenuAction =
   | 'duplicate'
   | 'paste'
   | 'selectAll'
+  | 'selectAllPage'
+  | 'selectAllProject'
   | 'group'
   | 'ungroup'
   | 'editText'
@@ -144,7 +146,9 @@ export type ContextMenuAction =
   | 'insertImage'
   | 'insertShape'
   | 'insertTextBox'
-  | 'insertTable';
+  | 'insertTable'
+  | 'customizeUniqueHeader'
+  | 'customizeUniqueFooter';
 
 export interface ContextMenuState {
   x: number;
@@ -396,13 +400,23 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
           <button
             type="button"
             className={itemCls}
-            onClick={() => onAction('selectAll')}
+            onClick={() => onAction('selectAllPage')}
           >
             <span className={labelLeftCls}>
               <Layers className="w-3.5 h-3.5 text-slate-500" />
-              <span>Seleccionar todo</span>
+              <span>Seleccionar página actual</span>
             </span>
             <span className={kbdCls}>Ctrl+A</span>
+          </button>
+          <button
+            type="button"
+            className={itemCls}
+            onClick={() => onAction('selectAllProject')}
+          >
+            <span className={labelLeftCls}>
+              <Grid2x2 className="w-3.5 h-3.5 text-[#6D28D9]" />
+              <span>Seleccionar todo el proyecto</span>
+            </span>
           </button>
           {divider}
           <div className="px-3 py-1 grid grid-cols-3 gap-1">
@@ -503,6 +517,26 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
             <span className={labelLeftCls}>
               <FileText className="w-3.5 h-3.5 text-slate-500" />
               <span>Escribir en página</span>
+            </span>
+          </button>
+          <button
+            type="button"
+            className={itemCls}
+            onClick={() => onAction('customizeUniqueHeader')}
+          >
+            <span className={labelLeftCls}>
+              <FileText className="w-3.5 h-3.5 text-[#6D28D9]" />
+              <span>Personalizar encabezado único</span>
+            </span>
+          </button>
+          <button
+            type="button"
+            className={itemCls}
+            onClick={() => onAction('customizeUniqueFooter')}
+          >
+            <span className={labelLeftCls}>
+              <FileText className="w-3.5 h-3.5 text-[#6D28D9]" />
+              <span>Personalizar pie único</span>
             </span>
           </button>
           {divider}
@@ -794,6 +828,16 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
 
             {isImageElement(activeSubject) && (
               <>
+                <button
+                  type="button"
+                  className={itemCls}
+                  onClick={() => onAction('wrapInline')}
+                >
+                  <span className={labelLeftCls}>
+                    <Type className="w-3.5 h-3.5 text-[#6D28D9]" />
+                    <span>Anclar al texto</span>
+                  </span>
+                </button>
                 <button
                   type="button"
                   className={itemCls}
@@ -1138,13 +1182,23 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
           <button
             type="button"
             className={itemCls}
-            onClick={() => onAction('selectAll')}
+            onClick={() => onAction('selectAllPage')}
           >
             <span className={labelLeftCls}>
               <Layers className="w-3.5 h-3.5 text-slate-500" />
-              <span>Seleccionar todo</span>
+              <span>Seleccionar página actual</span>
             </span>
             <span className={kbdCls}>Ctrl+A</span>
+          </button>
+          <button
+            type="button"
+            className={itemCls}
+            onClick={() => onAction('selectAllProject')}
+          >
+            <span className={labelLeftCls}>
+              <Grid2x2 className="w-3.5 h-3.5 text-[#6D28D9]" />
+              <span>Seleccionar todo el proyecto</span>
+            </span>
           </button>
           {divider}
           <button

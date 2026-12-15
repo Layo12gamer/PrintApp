@@ -588,23 +588,28 @@ export const VectorPenOverlay: React.FC<VectorPenOverlayProps> = ({
             <button
               type="button"
               onClick={() => {
-                const next = !editClosed;
-                setEditClosed(next);
-                commitEditedNodes(editNodes, next);
+                const smoothed = editNodes.map((n, idx, arr) => {
+                  const prev = arr[idx === 0 ? arr.length - 1 : idx - 1];
+                  const next = arr[idx === arr.length - 1 ? 0 : idx + 1];
+                  const dx = next.x - prev.x;
+                  const dy = next.y - prev.y;
+                  const len = Math.hypot(dx, dy) * 0.25;
+                  const angle = Math.atan2(dy, dx);
+                  return {
+                    ...n,
+                    inX: n.x - Math.cos(angle) * len,
+                    inY: n.y - Math.sin(angle) * len,
+                    outX: n.x + Math.cos(angle) * len,
+                    outY: n.y + Math.sin(angle) * len,
+                  };
+                });
+                setEditNodes(smoothed);
+                commitEditedNodes(smoothed, editClosed);
               }}
-              className="h-6 px-2 rounded-lg border border-[#DDD6FE] bg-[#F5F3FF] text-[#6D28D9] text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer"
+              className="h-6 px-2 rounded-lg border border-[#DDD6FE] bg-[#F5F3FF] text-[#6D28D9] text-[11px] font-medium cursor-pointer"
+              title="Suavizar todos los nodos del trazado"
             >
-              {editClosed ? (
-                <>
-                  <Unlock className="w-3 h-3" />
-                  <span>Abrir trazado</span>
-                </>
-              ) : (
-                <>
-                  <Lock className="w-3 h-3" />
-                  <span>Cerrar trazado</span>
-                </>
-              )}
+              Suavizar nodos
             </button>
             {selectedNodeIdx !== null && editNodes.length > 2 && (
               <button

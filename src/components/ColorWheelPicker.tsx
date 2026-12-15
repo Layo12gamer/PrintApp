@@ -971,6 +971,18 @@ export const ColorWheelPicker: React.FC<ColorWheelPickerProps> = ({
           </div>
         </div>
       )}
+
+      {/* Confirm Button */}
+      <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex justify-end">
+        <button
+          type="button"
+          onClick={() => applyNewColor(activeHex, true)}
+          className="w-full h-8 rounded-xl bg-[#6D28D9] hover:bg-[#5B21B6] text-white font-medium text-xs shadow-sm cursor-pointer transition-colors flex items-center justify-center gap-1.5"
+        >
+          <Check className="w-3.5 h-3.5" />
+          <span>Confirmar color</span>
+        </button>
+      </div>
     </div>
   );
 };

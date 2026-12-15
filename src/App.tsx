@@ -2886,6 +2886,7 @@ export default function App() {
         handlePaste();
         break;
       case 'selectAll':
+      case 'selectAllPage':
         if (textEditingTarget !== 'none' && richTextApiRef.current) {
           richTextApiRef.current.selectAll();
         } else if (activePage) {
@@ -2894,6 +2895,16 @@ export default function App() {
               .filter((el) => el.visible !== false)
               .map((el) => el.id)
           );
+          showToast('Elementos de la página actual seleccionados.');
+        }
+        break;
+      case 'selectAllProject':
+        if (currentProject) {
+          const allIds = currentProject.pages.flatMap((p) =>
+            p.elements.filter((el) => el.visible !== false).map((el) => el.id)
+          );
+          setSelectedElementIds(allIds);
+          showToast(`Proyecto completo seleccionado (${allIds.length} elementos en ${currentProject.pages.length} páginas).`);
         }
         break;
       case 'group':
@@ -3124,6 +3135,38 @@ export default function App() {
         }
         handleToggleDocumentBodyMode();
         break;
+      case 'customizeUniqueHeader': {
+        const targetPg = contextMenu?.targetPage || activePage;
+        if (!targetPg) break;
+        const currentHeader = targetPg.customHeader || `Encabezado de ${targetPg.title}`;
+        const val = prompt('Personalizar encabezado único para esta página:', currentHeader);
+        if (val !== null) {
+          commitProjectChange((prev) => ({
+            ...prev,
+            pages: prev.pages.map((p) =>
+              p.id === targetPg.id ? { ...p, uniqueHeader: true, customHeader: val } : p
+            ),
+          }));
+          showToast('Encabezado único actualizado.');
+        }
+        break;
+      }
+      case 'customizeUniqueFooter': {
+        const targetPg = contextMenu?.targetPage || activePage;
+        if (!targetPg) break;
+        const currentFooter = targetPg.customFooter || `Página`;
+        const val = prompt('Personalizar pie único para esta página:', currentFooter);
+        if (val !== null) {
+          commitProjectChange((prev) => ({
+            ...prev,
+            pages: prev.pages.map((p) =>
+              p.id === targetPg.id ? { ...p, uniqueFooter: true, customFooter: val } : p
+            ),
+          }));
+          showToast('Pie único actualizado.');
+        }
+        break;
+      }
       case 'toggleGrid':
         void updateAndPersistSettings({
           ...settings,

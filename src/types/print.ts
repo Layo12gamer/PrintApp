@@ -322,6 +322,10 @@ export interface PageDocument {
   templateConfig?: SmartTemplateConfig;
   thumbnailDataUrl?: string;
   importNotes?: string[];
+  uniqueHeader?: boolean;
+  customHeader?: string;
+  uniqueFooter?: boolean;
+  customFooter?: string;
 }
 
 export interface ProjectVersionSnapshot {
@@ -386,6 +390,7 @@ export type CursorContrast = 'standard' | 'high';
 
 export interface CursorConfig {
   size: CursorSize;
+  sizePx?: number;
   style: CursorVisualStyle;
   contrast: CursorContrast;
   showInteractionIndicators: boolean;

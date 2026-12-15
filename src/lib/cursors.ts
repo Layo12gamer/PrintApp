@@ -49,10 +49,13 @@ export const DEFAULT_CURSOR_CONFIG: CursorConfig = {
   showInteractionIndicators: true,
 };
 
-function resolveCursorPx(size: CursorConfig['size']): 24 | 28 | 32 {
-  if (size === 'large') return 32;
-  if (size === 'normal') return 28;
-  return 24;
+function resolveCursorPx(config: CursorConfig): number {
+  if (config.sizePx && config.sizePx >= 20 && config.sizePx <= 48) {
+    return config.sizePx;
+  }
+  if (config.size === 'compact') return 24;
+  if (config.size === 'large') return 36;
+  return 32;
 }
 
 function resolvePalette(config: CursorConfig) {
@@ -109,15 +112,19 @@ export function buildCursorCssValue(
   key: CursorKey,
   config: CursorConfig = DEFAULT_CURSOR_CONFIG
 ): string {
-  const px = resolveCursorPx(config.size);
+  const pxNum = resolveCursorPx(config);
+  const px = pxNum;
   const sliced = SLICED_CURSOR_MANIFEST[key];
   if (sliced && config.style !== 'minimal') {
-    const hs = sliced.sizes[px] ?? sliced.sizes[28];
+    const matchedPx = [32, 28, 24].reduce((prev, curr) =>
+      Math.abs(curr - pxNum) < Math.abs(prev - pxNum) ? curr : prev
+    ) as 24 | 28 | 32;
+    const hs = sliced.sizes[matchedPx] ?? sliced.sizes[32] ?? sliced.sizes[28];
     const base =
       (import.meta as unknown as { env?: { BASE_URL?: string } }).env
         ?.BASE_URL ?? '/';
     const prefix = base.endsWith('/') ? base : `${base}/`;
-    return `url("${prefix}cursors/${px}/${sliced.file}.png") ${hs.hx} ${hs.hy}, ${sliced.fallback}`;
+    return `url("${prefix}cursors/${matchedPx}/${sliced.file}.png") ${hs.hx} ${hs.hy}, ${sliced.fallback}`;
   }
 
   const p = resolvePalette(config);
