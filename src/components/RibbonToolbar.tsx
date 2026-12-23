@@ -19,6 +19,7 @@ import {
   Bot,
   Check,
   ChevronDown,
+  ChevronUp,
   Circle,
   ClipboardPaste,
   Columns2,
@@ -53,6 +54,7 @@ import {
   RectangleHorizontal,
   Ruler,
   Save,
+  ScanLine,
   Search,
   Shapes,
   Sparkles,
@@ -135,6 +137,7 @@ interface RibbonToolbarProps {
   onToggleRightPanel: () => void;
   onSaveVersionSnapshot: () => void;
   onImportImages: () => void;
+  onOpenScanner?: () => void;
   onImportDocument: () => void;
   onImportFromUrl: () => void;
   onPasteSystemClipboard: () => void;
@@ -178,6 +181,8 @@ interface RibbonToolbarProps {
   projectHeaderFooter?: HeaderFooterSettings;
   onUpdateProjectHeaderFooter?: (hf: HeaderFooterSettings) => void;
   onUpdatePageDocument?: (patch: Partial<PageDocument>) => void;
+  collapsed?: boolean;
+  onToggleCollapse?: () => void;
 }
 
 const CATEGORIES: Array<{ id: RibbonCategory; label: string }> = [
@@ -288,6 +293,7 @@ export const RibbonToolbar: React.FC<RibbonToolbarProps> = ({
   onToggleRightPanel,
   onSaveVersionSnapshot,
   onImportImages,
+  onOpenScanner,
   onImportDocument,
   onImportFromUrl,
   onPasteSystemClipboard,
@@ -324,6 +330,8 @@ export const RibbonToolbar: React.FC<RibbonToolbarProps> = ({
   projectHeaderFooter,
   onUpdateProjectHeaderFooter,
   onUpdatePageDocument,
+  collapsed = false,
+  onToggleCollapse,
 }) => {
   const [paragraphOpen, setParagraphOpen] = useState(false);
   const [stylesMenuOpen, setStylesMenuOpen] = useState(false);
@@ -378,6 +386,9 @@ export const RibbonToolbar: React.FC<RibbonToolbarProps> = ({
                 type="button"
                 onClick={() => {
                   setHfPopover('none');
+                  if (collapsed && onToggleCollapse) {
+                    onToggleCollapse();
+                  }
                   onSelectTab(cat.id);
                 }}
                 className={`relative px-3.5 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
@@ -398,20 +409,54 @@ export const RibbonToolbar: React.FC<RibbonToolbarProps> = ({
           })}
         </div>
 
-        {/* Subtle active page summary */}
-        <div className="hidden lg:flex items-center gap-3 text-[11px] text-slate-500 dark:text-slate-400 shrink-0">
-          <span>
-            {page.paperPreset} · {page.orientation === 'horizontal' ? 'Horizontal' : 'Vertical'}
-          </span>
-          <span className="text-slate-300 dark:text-[#252531]">|</span>
-          <span className="tabular-nums">
-            {textCounts.pageWords} palabras
-          </span>
+        {/* Page summary + ribbon collapse toggle */}
+        <div className="flex items-center gap-2.5 text-[11px] text-slate-500 dark:text-slate-400 shrink-0">
+          <div className="hidden lg:flex items-center gap-3">
+            <span>
+              {page.paperPreset} · {page.orientation === 'horizontal' ? 'Horizontal' : 'Vertical'}
+            </span>
+            <span className="text-slate-300 dark:text-[#252531]">|</span>
+            <span className="tabular-nums">
+              {textCounts.pageWords} palabras
+            </span>
+          </div>
+          {onToggleCollapse && (
+            <button
+              type="button"
+              onClick={onToggleCollapse}
+              title={collapsed ? 'Mostrar herramientas superiores' : 'Ocultar herramientas superiores'}
+              className={`h-7 px-2.5 rounded-lg text-[11px] font-medium flex items-center gap-1 cursor-pointer transition-all ${
+                collapsed
+                  ? 'layco-neutral-btn shadow-xs'
+                  : 'text-slate-500 dark:text-zinc-400 hover:text-slate-800 dark:hover:text-white hover:bg-[var(--layco-accent-soft)]'
+              }`}
+            >
+              {collapsed ? (
+                <>
+                  <ChevronDown className="w-3.5 h-3.5 layco-accent-text" />
+                  <span>Mostrar cinta</span>
+                </>
+              ) : (
+                <>
+                  <ChevronUp className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Ocultar</span>
+                </>
+              )}
+            </button>
+          )}
         </div>
       </div>
 
-      {/* Ribbon Content Strip */}
-      <div className="flex items-stretch overflow-x-auto no-scrollbar px-2 py-1 bg-white dark:bg-[#0B0B0F] min-h-[64px]">
+      {/* Ribbon Content Strip (slow smooth grid-rows + opacity collapse) */}
+      <div
+        className={`grid transition-[grid-template-rows,opacity] duration-[380ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+          collapsed
+            ? 'grid-rows-[0fr] opacity-0 pointer-events-none'
+            : 'grid-rows-[1fr] opacity-100'
+        }`}
+      >
+        <div className="overflow-hidden min-h-0">
+          <div className="flex items-stretch overflow-x-auto no-scrollbar px-2 py-1 bg-white dark:bg-[#0B0B0F] min-h-[64px]">
         {/* 1. INICIO */}
         {activeTab === 'inicio' && (
           <>
@@ -705,6 +750,14 @@ export const RibbonToolbar: React.FC<RibbonToolbarProps> = ({
                 label="Desde equipo"
                 onClick={onImportImages}
               />
+              {onOpenScanner && (
+                <RibbonTileButton
+                  icon={<ScanLine className="w-4 h-4 layco-accent-text" />}
+                  label="Escáner"
+                  title="Escanear desde impresora o cámara"
+                  onClick={onOpenScanner}
+                />
+              )}
               <RibbonTileButton
                 icon={<Link2 className="w-4 h-4" />}
                 label="Desde URL"
@@ -1264,6 +1317,8 @@ export const RibbonToolbar: React.FC<RibbonToolbarProps> = ({
             </RibbonGroup>
           </>
         )}
+          </div>
+        </div>
       </div>
 
       {/* Unclipped Header/Footer & 36-Style Numbering Popovers anchored outside overflow strip */}

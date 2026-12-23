@@ -6,6 +6,8 @@ import {
   GripHorizontal,
   Minus,
   Plus,
+  RotateCcw,
+  ScanLine,
   Settings,
   X,
 } from 'lucide-react';
@@ -22,6 +24,8 @@ interface PricingFloatingWidgetProps {
   config?: Partial<PricingCalculatorConfig>;
   swayEnabled?: boolean;
   swayStrength?: number;
+  scanCount?: number;
+  onChangeScanCount?: (next: number) => void;
   onOpenSettings?: () => void;
 }
 
@@ -33,6 +37,8 @@ export const PricingFloatingWidget: React.FC<PricingFloatingWidgetProps> = ({
   config,
   swayEnabled = true,
   swayStrength = 1,
+  scanCount: controlledScanCount,
+  onChangeScanCount,
   onOpenSettings,
 }) => {
   const cfg = useMemo(() => normalizePricingConfig(config), [config]);
@@ -51,6 +57,19 @@ export const PricingFloatingWidget: React.FC<PricingFloatingWidgetProps> = ({
   const [duplex, setDuplex] = useState<'single' | 'double'>('single');
   const [copies, setCopies] = useState(1);
   const [editsCount, setEditsCount] = useState(0);
+  const [localScanCount, setLocalScanCount] = useState(0);
+
+  const scanCount = controlledScanCount ?? localScanCount;
+  const setScanCount = (updater: number | ((prev: number) => number)) => {
+    const nextVal =
+      typeof updater === 'function' ? updater(scanCount) : updater;
+    const clamped = Math.max(0, Math.min(200, nextVal));
+    if (onChangeScanCount) {
+      onChangeScanCount(clamped);
+    } else {
+      setLocalScanCount(clamped);
+    }
+  };
 
   const [pos, setPos] = useState<{ x: number; y: number }>(() => {
     try {
@@ -67,7 +86,7 @@ export const PricingFloatingWidget: React.FC<PricingFloatingWidgetProps> = ({
     if (typeof window !== 'undefined') {
       return {
         x: Math.max(16, window.innerWidth - 310),
-        y: Math.max(76, window.innerHeight - 330),
+        y: Math.max(76, window.innerHeight - 360),
       };
     }
     return { x: 24, y: 120 };
@@ -81,8 +100,8 @@ export const PricingFloatingWidget: React.FC<PricingFloatingWidgetProps> = ({
   });
 
   const clampPos = (x: number, y: number) => {
-    const w = widgetRef.current?.offsetWidth ?? (collapsed ? 170 : 256);
-    const h = widgetRef.current?.offsetHeight ?? (collapsed ? 42 : 250);
+    const w = widgetRef.current?.offsetWidth ?? (collapsed ? 170 : 264);
+    const h = widgetRef.current?.offsetHeight ?? (collapsed ? 42 : 290);
     const maxX = Math.max(12, window.innerWidth - w - 12);
     const maxY = Math.max(56, window.innerHeight - h - 12);
     return {
@@ -152,6 +171,10 @@ export const PricingFloatingWidget: React.FC<PricingFloatingWidgetProps> = ({
     [pages, cfg, colorMode, copies, duplex, editsCount]
   );
 
+  const scannerUnitPrice = cfg.scannerPrice ?? 20;
+  const scannerSubtotal = scanCount * scannerUnitPrice;
+  const finalTotal = quote.grandTotal + scannerSubtotal;
+
   const handleDragStart = (e: React.PointerEvent<HTMLDivElement>) => {
     const target = e.target as HTMLElement;
     if (target.closest('button, input, select')) return;
@@ -173,7 +196,7 @@ export const PricingFloatingWidget: React.FC<PricingFloatingWidgetProps> = ({
       >
         <Calculator className="w-3.5 h-3.5" />
         <span className="font-mono tabular-nums">
-          {formatMoney(quote.grandTotal, quote.currencySymbol)}
+          {formatMoney(finalTotal, quote.currencySymbol)}
         </span>
       </button>
     );
@@ -189,7 +212,7 @@ export const PricingFloatingWidget: React.FC<PricingFloatingWidgetProps> = ({
       }}
       className={`fixed z-[85] select-none layco-panel border rounded-2xl shadow-[0_18px_42px_-12px_rgba(0,0,0,0.45)] backdrop-blur-md transition-shadow ${
         dragging ? 'shadow-[0_26px_54px_-10px_rgba(0,0,0,0.58)] ring-2 ring-[var(--layco-accent-ring)]' : ''
-      } ${collapsed ? 'w-auto' : 'w-64'}`}
+      } ${collapsed ? 'w-auto' : 'w-[264px]'}`}
     >
       {/* Draggable pendulum top grip bar */}
       <div
@@ -204,7 +227,7 @@ export const PricingFloatingWidget: React.FC<PricingFloatingWidgetProps> = ({
           <Calculator className="w-3.5 h-3.5 layco-accent-text shrink-0" />
           {collapsed ? (
             <span className="text-xs font-bold font-mono tabular-nums text-slate-900 dark:text-white whitespace-nowrap">
-              {formatMoney(quote.grandTotal, quote.currencySymbol)}
+              {formatMoney(finalTotal, quote.currencySymbol)}
             </span>
           ) : (
             <span className="text-[11px] font-bold text-slate-900 dark:text-white truncate">
@@ -256,7 +279,7 @@ export const PricingFloatingWidget: React.FC<PricingFloatingWidgetProps> = ({
               </div>
             </div>
             <div className="text-xl font-bold font-mono tabular-nums layco-accent-text">
-              {formatMoney(quote.grandTotal, quote.currencySymbol)}
+              {formatMoney(finalTotal, quote.currencySymbol)}
             </div>
           </div>
 
@@ -341,6 +364,59 @@ export const PricingFloatingWidget: React.FC<PricingFloatingWidgetProps> = ({
             </div>
           </div>
 
+          {/* Specific standalone Scanner charge button ($20 default) */}
+          <div className="pt-1.5 border-t border-[var(--layco-border)] space-y-1.5">
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setScanCount((v) => v + 1)}
+                title={`Agregar servicio de escáner (${formatMoney(scannerUnitPrice, quote.currencySymbol)})`}
+                className={`flex-1 h-8 px-2.5 rounded-xl text-[11px] font-bold flex items-center justify-between gap-1.5 cursor-pointer transition-colors ${
+                  scanCount > 0 ? 'layco-accent-btn' : 'layco-neutral-btn'
+                }`}
+              >
+                <span className="inline-flex items-center gap-1.5">
+                  <ScanLine className="w-3.5 h-3.5" />
+                  <span>+ Escáner</span>
+                </span>
+                <span className="font-mono tabular-nums">
+                  {formatMoney(scannerUnitPrice, quote.currencySymbol)}
+                </span>
+              </button>
+
+              {scanCount > 0 && (
+                <div className="flex items-center gap-0.5 px-1 h-8 rounded-xl border border-[var(--layco-border)] bg-black/[0.03] dark:bg-white/[0.05]">
+                  <button
+                    type="button"
+                    onClick={() => setScanCount((v) => Math.max(0, v - 1))}
+                    title="Restar 1 escaneo"
+                    className="w-5 h-6 rounded flex items-center justify-center hover:bg-black/10 dark:hover:bg-white/10 cursor-pointer"
+                  >
+                    <Minus className="w-2.5 h-2.5" />
+                  </button>
+                  <span className="w-5 text-center text-[10.5px] font-mono font-bold tabular-nums text-slate-900 dark:text-white">
+                    {scanCount}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setScanCount(0)}
+                    title="Quitar cobros de escáner"
+                    className="w-5 h-6 rounded flex items-center justify-center text-slate-400 hover:text-red-500 cursor-pointer"
+                  >
+                    <RotateCcw className="w-2.5 h-2.5" />
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {scanCount > 0 && (
+              <div className="flex items-center justify-between text-[10px] text-slate-600 dark:text-zinc-300 font-mono tabular-nums">
+                <span>Impresión: {formatMoney(quote.grandTotal, quote.currencySymbol)}</span>
+                <span>Escáner ({scanCount}): {formatMoney(scannerSubtotal, quote.currencySymbol)}</span>
+              </div>
+            )}
+          </div>
+
           {quote.summaryLines.length > 0 && (
             <div className="pt-2 border-t border-[var(--layco-border)] space-y-1 text-[10px]">
               {quote.summaryLines.slice(0, 4).map((line) => (
@@ -361,3 +437,4 @@ export const PricingFloatingWidget: React.FC<PricingFloatingWidgetProps> = ({
     </div>
   );
 };
+

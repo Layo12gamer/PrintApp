@@ -14,6 +14,9 @@ contextBridge.exposeInMainWorld('printAppDesktop', Object.freeze({
   saveFileToFolder: (folderPath, fileName, bytes) =>
     ipcRenderer.invoke('printapp:save-file-to-folder', folderPath, fileName, bytes),
   openFolder: (folderPath) => ipcRenderer.invoke('printapp:open-folder', folderPath),
+  listScanners: () => ipcRenderer.invoke('printapp:list-scanners'),
+  checkScannerConnection: (deviceId) => ipcRenderer.invoke('printapp:check-scanner', deviceId),
+  scanDocument: (options) => ipcRenderer.invoke('printapp:scan-document', options),
   onUpdateStatus: (callback) => {
     if (typeof callback !== 'function') return () => {};
     const listener = (_event, payload) => callback(payload);

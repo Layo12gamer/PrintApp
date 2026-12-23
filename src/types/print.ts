@@ -724,6 +724,7 @@ export interface PricingCalculatorConfig {
   highColorComplexityPoints: number;
   pointsPerEdit: number;
   duplexDiscountPoints: number;
+  scannerPrice?: number;
 }
 
 export type GridPresetId = '2' | '4' | '6' | '9' | '12' | 'custom';

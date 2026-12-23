@@ -2028,7 +2028,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         </div>
 
                         {/* Base Rates & Point Rule */}
-                        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+                        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
                           <label className="block">
                             <span className="text-[11px] font-semibold text-slate-700 dark:text-[#DCD4F2]">
                               Base Color ({pCfg.currencySymbol})
@@ -2053,6 +2053,20 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                               value={pCfg.baseBwPrice}
                               onChange={(e) => updatePricing({ baseBwPrice: Number(e.target.value) || 0 })}
                               className={numInputCls}
+                            />
+                          </label>
+                          <label className="block">
+                            <span className="text-[11px] font-semibold layco-accent-text">
+                              Escáner ({pCfg.currencySymbol})
+                            </span>
+                            <input
+                              type="number"
+                              min={0}
+                              step={1}
+                              value={pCfg.scannerPrice ?? 20}
+                              onChange={(e) => updatePricing({ scannerPrice: Number(e.target.value) || 0 })}
+                              className={numInputCls}
+                              title="Tarifa independiente por cada documento escaneado (20 pesos por defecto)"
                             />
                           </label>
                           <label className="block">

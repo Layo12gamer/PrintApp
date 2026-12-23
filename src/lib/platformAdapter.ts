@@ -82,6 +82,43 @@ export interface DesktopUpdateStatus {
   releaseDate?: string;
 }
 
+export interface ScannerDeviceInfo {
+  id: string;
+  name: string;
+  manufacturer?: string;
+  description?: string;
+  port?: string;
+  driverType: 'wia' | 'camera' | 'file';
+}
+
+export interface ScannerConnectionCheckResult {
+  ok: boolean;
+  connected: boolean;
+  supported: boolean;
+  deviceName?: string;
+  hasFeeder?: boolean;
+  itemsCount?: number;
+  message: string;
+}
+
+export interface ScannerAcquireOptions {
+  deviceId?: string;
+  dpi?: 150 | 200 | 300 | 600;
+  colorMode?: 'color' | 'grayscale' | 'bw';
+  sourceMode?: 'silent' | 'dialog';
+}
+
+export interface ScannerAcquireResult {
+  ok: boolean;
+  supported: boolean;
+  canceled?: boolean;
+  bytes?: Uint8Array;
+  mimeType?: string;
+  fileName?: string;
+  deviceName?: string;
+  message?: string;
+}
+
 export interface PrintAppDesktopBridge extends LaycoDesktopBridge {
   getVersion: () => Promise<string>;
   checkForUpdates: () => Promise<{ state: string; version?: string; message?: string }>;
@@ -96,6 +133,14 @@ export interface PrintAppDesktopBridge extends LaycoDesktopBridge {
     bytes: Uint8Array
   ) => Promise<{ ok: boolean; filePath?: string; message?: string }>;
   openFolder?: (folderPath: string) => Promise<{ ok: boolean; message?: string }>;
+  listScanners?: () => Promise<{
+    ok: boolean;
+    supported: boolean;
+    devices: ScannerDeviceInfo[];
+    message?: string;
+  }>;
+  checkScannerConnection?: (deviceId: string) => Promise<ScannerConnectionCheckResult>;
+  scanDocument?: (options?: ScannerAcquireOptions) => Promise<ScannerAcquireResult>;
   onUpdateStatus: (
     callback: (payload: DesktopUpdateStatus) => void
   ) => () => void;
@@ -128,6 +173,54 @@ export function getPlatformEnvironmentInfo(): PlatformEnvironmentInfo {
     platformLabel: 'Aplicación web',
     supportsNativePrint: false,
     supportsNativeFileSystem: false,
+  };
+}
+
+export async function listPlatformScanners(): Promise<{
+  ok: boolean;
+  supported: boolean;
+  devices: ScannerDeviceInfo[];
+  message?: string;
+}> {
+  const bridge = window.printAppDesktop;
+  if (bridge?.isElectron && typeof bridge.listScanners === 'function') {
+    return bridge.listScanners();
+  }
+  return {
+    ok: false,
+    supported: false,
+    devices: [],
+    message:
+      'La detección directa de impresora/escáner USB o Wi-Fi por WIA funciona en la app de escritorio Windows. En el navegador puedes usar Cámara en vivo o subir el escaneo.',
+  };
+}
+
+export async function checkPlatformScannerConnection(
+  deviceId: string
+): Promise<ScannerConnectionCheckResult> {
+  const bridge = window.printAppDesktop;
+  if (bridge?.isElectron && typeof bridge.checkScannerConnection === 'function') {
+    return bridge.checkScannerConnection(deviceId);
+  }
+  return {
+    ok: false,
+    connected: false,
+    supported: false,
+    message: 'Verificación WIA disponible en Print App Desktop (Windows).',
+  };
+}
+
+export async function scanPlatformDocument(
+  options: ScannerAcquireOptions
+): Promise<ScannerAcquireResult> {
+  const bridge = window.printAppDesktop;
+  if (bridge?.isElectron && typeof bridge.scanDocument === 'function') {
+    return bridge.scanDocument(options);
+  }
+  return {
+    ok: false,
+    supported: false,
+    message: 'El escaneo directo WIA está disponible en la versión instalada de Windows.',
   };
 }
 

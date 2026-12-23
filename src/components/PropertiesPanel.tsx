@@ -23,6 +23,8 @@ import {
   Group,
   Italic,
   Lock,
+  PanelRightClose,
+  PanelRightOpen,
   PenTool,
   RotateCcw,
   SlidersHorizontal,
@@ -420,21 +422,6 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
     setTemplatePanelTab('template');
   }, [templateTargetText?.id]);
 
-  if (collapsed) {
-    return (
-      <aside className="w-10 bg-white dark:bg-[#0B0B0F] border-l border-[#EDE9FE] dark:border-[#252531] flex flex-col items-center py-2.5 gap-2 shrink-0">
-        <button
-          type="button"
-          onClick={onToggleCollapse}
-          title="Mostrar propiedades"
-          className="p-1.5 rounded-lg layco-accent-text hover:bg-[#F5F3FF] dark:hover:bg-[#191922] dark:hover:bg-[#191922] cursor-pointer"
-        >
-          <SlidersHorizontal className="w-4 h-4" />
-        </button>
-      </aside>
-    );
-  }
-
   const isTextContext =
     textEditingTarget !== 'none' || Boolean(primaryText);
   const isEditingInlineText = textEditingTarget !== 'none';
@@ -560,32 +547,66 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
   };
 
   return (
-    <aside className="w-[276px] bg-gradient-to-b from-white via-[#FEFDFF] to-[#F8F6FE] dark:from-[#0B0B0F] dark:via-[#0B0B0F] dark:to-[#07070A] border-l border-[#EDE9FE]/80 dark:border-[#252531] flex flex-col shrink-0 h-full select-none">
-      {/* Contextual Header */}
-      <div className="h-11 px-3.5 border-b border-[#EDE9FE]/70 dark:border-[#252531] bg-gradient-to-r from-white to-[#FAF8FF] dark:from-[#0B0B0F] dark:to-[#121218] flex items-center justify-between shrink-0">
-        <div className="flex items-center gap-2 min-w-0">
-          <Sparkles className="w-4 h-4 layco-accent-text shrink-0" />
-          <div className="min-w-0">
-            <h2 className="text-xs font-bold text-slate-900 dark:text-white leading-tight">
-              Propiedades
-            </h2>
-            <p className="text-[10px] layco-accent-text truncate leading-tight">
-              {contextSubtitle}
-            </p>
-          </div>
-        </div>
+    <aside
+      style={{ width: collapsed ? 46 : 276 }}
+      className="relative layco-panel border-l border-[var(--layco-border)] h-full shrink-0 select-none overflow-hidden transition-[width] duration-[380ms] ease-[cubic-bezier(0.22,1,0.36,1)]"
+    >
+      {/* Collapsed slim bar with visible vertical Re-open button */}
+      <div
+        className={`absolute inset-y-0 right-0 w-[46px] flex flex-col items-center py-2.5 px-1.5 gap-2.5 z-10 transition-[opacity,transform] duration-[300ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+          collapsed
+            ? 'opacity-100 translate-x-0 pointer-events-auto'
+            : 'opacity-0 translate-x-3 pointer-events-none'
+        }`}
+      >
         <button
           type="button"
           onClick={onToggleCollapse}
-          title="Ocultar propiedades"
-          className="p-1 rounded-md text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-[#F5F3FF] dark:hover:bg-[#191922] cursor-pointer"
+          title="Abrir panel de Propiedades"
+          className="w-full py-2.5 px-1 rounded-xl layco-neutral-btn shadow-sm flex flex-col items-center justify-center gap-2 cursor-pointer"
         >
-          <X className="w-4 h-4" />
+          <PanelRightOpen className="w-4 h-4 layco-accent-text shrink-0" />
+          <span className="[writing-mode:vertical-rl] rotate-180 text-[10px] font-semibold tracking-wide">
+            Propiedades
+          </span>
         </button>
+        <SlidersHorizontal className="w-3.5 h-3.5 text-slate-400 dark:text-zinc-500 mt-auto mb-1" />
       </div>
 
-      {/* Contextual Body */}
-      <div className="flex-1 overflow-y-auto px-3.5 py-3 space-y-3 text-xs">
+      {/* Expanded properties drawer sliding smoothly */}
+      <div
+        className={`w-[276px] h-full flex flex-col transition-[opacity,transform] duration-[340ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+          collapsed
+            ? 'opacity-0 translate-x-6 pointer-events-none'
+            : 'opacity-100 translate-x-0'
+        }`}
+      >
+        {/* Contextual Header */}
+        <div className="h-11 px-3.5 border-b border-[var(--layco-border)] layco-header-grad flex items-center justify-between shrink-0">
+          <div className="flex items-center gap-2 min-w-0">
+            <Sparkles className="w-4 h-4 layco-accent-text shrink-0" />
+            <div className="min-w-0">
+              <h2 className="text-xs font-bold text-slate-900 dark:text-white leading-tight">
+                Propiedades
+              </h2>
+              <p className="text-[10px] layco-accent-text truncate leading-tight">
+                {contextSubtitle}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onToggleCollapse}
+            title="Ocultar propiedades"
+            className="h-7 px-2 rounded-lg text-[11px] font-medium text-slate-500 dark:text-zinc-400 hover:text-slate-800 dark:hover:text-white hover:bg-[var(--layco-accent-soft)] flex items-center gap-1 cursor-pointer transition-colors"
+          >
+            <PanelRightClose className="w-3.5 h-3.5" />
+            <span>Ocultar</span>
+          </button>
+        </div>
+
+        {/* Contextual Body */}
+        <div className="flex-1 overflow-y-auto px-3.5 py-3 space-y-3 text-xs">
         {/* Split Header Tabs when editing a composite text template (e.g. Signature, Letterhead, Stamp) */}
         {templateTargetText?.textTemplateMeta && (
           <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#F5F3FF] dark:bg-[#121218] border border-[#EDE9FE] dark:border-[#252531]">
@@ -3230,6 +3251,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
             </p>
           </>
         )}
+        </div>
       </div>
     </aside>
   );

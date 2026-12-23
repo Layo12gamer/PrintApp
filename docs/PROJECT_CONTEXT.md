@@ -45,7 +45,8 @@ Print App is a document editing, graphic layout, page composition, and print-pre
 - `src/components/HelpModal.tsx`: categorized keyboard shortcuts directory.
 - `src/components/ColorWheelPicker.tsx`: live instant color wheel, gradient presets panel, HEX editor, and eyedropper launcher.
 - `src/components/NewProjectTemplateModal.tsx`: live `<PageSheetRenderer />` template studio with real proportional thumbnails, `Mis plantillas` saved-project support, upgraded CVs, live customization (accent colors, titles, paper, orientation, margin), and 1-click **Hoja en blanco (A4)** launcher.
-- `src/components/LabelEditorModal.tsx`, `src/components/GridUploadWizardModal.tsx`, `src/components/IdCardCreatorModal.tsx`, `src/components/CvQuestionnaireModal.tsx`, `src/components/IdPhotoPrintModal.tsx`: guided wizards for synchronized labels, 3x3/6x1 photo grids, CR80 ID cards, 4-step CV questionnaire, and 3-step front/back ID photo crop & print-sheet composer.
+- `src/components/LabelEditorModal.tsx`, `src/components/GridUploadWizardModal.tsx`, `src/components/IdCardCreatorModal.tsx`, `src/components/CvQuestionnaireModal.tsx`, `src/components/IdPhotoPrintModal.tsx`, `src/components/ScannerModal.tsx`: guided wizards for synchronized labels, 3x3/6x1 photo grids, CR80 ID cards, 4-step CV questionnaire, 3-step front/back ID photo composer, and WIA/camera/file scanner with blank-page safety verification + direct edit/print output.
+- `src/components/PricingFloatingWidget.tsx` & `src/lib/pricingCalculator.ts`: draggable live pricing calculator with per-page calculation and dedicated `$20` (`scannerPrice`) scanner charge button synced with `PrintCenterView` and `ScannerModal`.
 - `src/lib/projectTemplates.ts`: non-overlapping upgraded CV templates (with portraits and photo-free minimalist layout), live `TemplateCustomization` injection, pre-filled starter templates, and CR80/grid/label configurations.
 - `src/lib/headerFooterUtils.ts`: shared header/footer resolution, `skipPageNumbering`, unique per-page overrides, and page-count formatting.
 - `src/lib/fontAnalyzer.ts` & `src/lib/htmlTypewriter.ts`: image-excluding font extractor and HTML-tag-safe streaming reveal helpers.
@@ -58,7 +59,7 @@ Print App is a document editing, graphic layout, page composition, and print-pre
 - `src/lib/pdfEngine.ts`: 1:1 PDF rendering & processing (sharing `renderCompleteShapeOnCtx` for Marcos and Cuadros).
 - `src/lib/richTextRenderer.ts`: rich-text rendering with 11pt print parity.
 - `src/lib/db.ts`: IndexedDB (`DB_VERSION = 4`) storing `projects`, `images`, `customAssets`, `jobs`, `templates`, `versions`, and `settings` without losing existing user data.
-- `src/lib/platformAdapter.ts`: platform-related adapter including fast direct print dispatch (`triggerFastDirectDomPrint`) and Electron bridge helpers.
+- `src/lib/platformAdapter.ts`: platform-related adapter including fast direct print dispatch (`triggerFastDirectDomPrint`), Electron WIA scanner bridge (`listPlatformScanners`, `checkPlatformScannerConnection`, `scanPlatformDocument`), and desktop helpers.
 - `vite.config.ts`: Vite configuration and asset-copy behavior.
 - `package.json`: dependencies and scripts (`7.5.25`).
 

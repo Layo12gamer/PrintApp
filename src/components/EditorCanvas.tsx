@@ -24,6 +24,7 @@ import {
   MousePointer2,
   Move,
   PaintBucket,
+  PanelLeftOpen,
   PenTool,
   Pipette,
   Plus,
@@ -36,6 +37,7 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import type { HelperPendingEdit } from '../lib/helperTypes';
+import type { ActiveStudioDrag } from '../lib/studioDrag';
 import {
   CURSOR_URI,
   getCanvasToolCursor,
@@ -62,6 +64,7 @@ import {
   drawVectorNodesPathOnCtx,
   isCuadroShape,
   isLineLikeShape,
+  isMarcoShape,
   normalizeCornerRadiiMm,
   renderCompleteShapeOnCtx,
   resolveCanvasFill,
@@ -229,6 +232,11 @@ interface EditorCanvasProps {
   onCancelOnSheetCrop?: () => void;
   dragDropWobbleEnabled?: boolean;
   dragDropWobbleStrength?: number;
+  boingDropEnabled?: boolean;
+  activeStudioDrag?: ActiveStudioDrag | null;
+  boingDropTrigger?: { nonce: number; elementIds: string[] } | null;
+  leftRailCollapsed?: boolean;
+  onReopenLeftTools?: () => void;
   onDropStudioPayload?: (
     payload: Record<string, unknown>,
     xMm: number,
@@ -684,6 +692,11 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
   onCancelOnSheetCrop,
   dragDropWobbleEnabled = true,
   dragDropWobbleStrength = 1,
+  boingDropEnabled = true,
+  activeStudioDrag = null,
+  boingDropTrigger = null,
+  leftRailCollapsed = false,
+  onReopenLeftTools,
   onDropStudioPayload,
   leftTab,
   onSelectDrawingTool,
@@ -786,9 +799,13 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
     pageId: string;
     element: PageShapeElement;
   } | null>(null);
-  const [wobbleFlashPageId, setWobbleFlashPageId] = useState<string | null>(null);
   const [onSheetCropState, setOnSheetCropState] = useState<ImageCropRect | null>(null);
   const shapeImageCacheRef = useRef<Map<string, HTMLImageElement>>(new Map());
+  const boingAnimRef = useRef<{
+    rafId: number | null;
+    restore: (() => void) | null;
+  }>({ rafId: null, restore: null });
+  const pendingBoingNonceRef = useRef<number>(0);
   const cropDragRef = useRef<{
     mode: 'move' | 'nw' | 'ne' | 'sw' | 'se' | 'n' | 's' | 'w' | 'e';
     startX: number;
@@ -1229,6 +1246,8 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
       height: Math.round(sceneH * flagsRef.current.zoom),
       backgroundColor: 'rgba(255,255,255,0)',
       preserveObjectStacking: true,
+      controlsAboveOverlay: true,
+      targetFindTolerance: 6,
       selection: true,
       uniformScaling: true,
       snapAngle: 15,
@@ -1236,6 +1255,118 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
       stopContextMenu: false,
       fireRightClick: true,
     });
+
+    // Helper to test whether an element is a hollow unfilled frame (Marco or transparent box)
+    const isHollowFrameElement = (
+      el: PageElement | undefined,
+      scenePt: Point
+    ): boolean => {
+      if (!el || !isShapeElement(el)) return false;
+      if (isLineLikeShape(el.shapeType)) return false;
+      const isTransparentFill = !el.imageFill && el.fill.type === 'none';
+      if (!isTransparentFill && !isMarcoShape(el.shapeType)) return false;
+      if (isCuadroShape(el.shapeType) && el.imageFill) return false;
+      // Check if pointer is inside the hollow interior (> 4.5mm away from border)
+      const xMm = scenePxToMm(scenePt.x);
+      const yMm = scenePxToMm(scenePt.y);
+      const rad = ((-el.angle || 0) * Math.PI) / 180;
+      const dx = xMm - el.centerXMm;
+      const dy = yMm - el.centerYMm;
+      const lx = Math.abs(dx * Math.cos(rad) - dy * Math.sin(rad));
+      const ly = Math.abs(dx * Math.sin(rad) + dy * Math.cos(rad));
+      const borderBandMm = 4.5;
+      return (
+        lx < Math.max(0, el.widthMm / 2 - borderBandMm) &&
+        ly < Math.max(0, el.heightMm / 2 - borderBandMm)
+      );
+    };
+
+    // Prioritize resize/rotate controls and selected images so selection never jumps behind
+    const origFindTarget = canvas.findTarget.bind(canvas);
+    canvas.findTarget = (ev) => {
+      const base = origFindTarget(ev);
+      if (canvas.skipTargetFind) return base;
+
+      const activeObj = canvas.getActiveObject() as TaggedFabricObject | undefined;
+      const pointer = canvas.getScenePoint(ev);
+      const vpPt = canvas.getViewportPoint(ev);
+      const isTouch = 'touches' in ev;
+      const hasShift = 'shiftKey' in ev && Boolean(ev.shiftKey);
+      const hasAlt = 'altKey' in ev && Boolean(ev.altKey);
+
+      if (activeObj && activeObj.findControl(vpPt, isTouch)) {
+        return {
+          ...base,
+          target: activeObj,
+        };
+      }
+
+      if (
+        activeObj &&
+        activeObj.dataElementId &&
+        !hasShift &&
+        !hasAlt &&
+        activeObj.containsPoint(pointer)
+      ) {
+        const curEl = pageRef.current.elements.find(
+          (x) => x.id === activeObj.dataElementId
+        );
+        if (curEl && isImageElement(curEl)) {
+          const hitTag = base.target as TaggedFabricObject | undefined;
+          const hitEl = hitTag?.dataElementId
+            ? pageRef.current.elements.find((x) => x.id === hitTag.dataElementId)
+            : undefined;
+          const allObjs = canvas.getObjects();
+          const activeIdx = allObjs.indexOf(activeObj);
+          const hitIdx = hitTag ? allObjs.indexOf(hitTag) : -1;
+
+          // Keep the selected image if the competing target is behind it, hollow, or we are not a 'behind' backdrop
+          const hitIsBehindOrHollow =
+            !hitTag ||
+            hitIdx <= activeIdx ||
+            isHollowFrameElement(hitEl, pointer);
+          if (curEl.wrapMode !== 'behind' || hitIsBehindOrHollow) {
+            return {
+              ...base,
+              target: activeObj,
+            };
+          }
+        }
+      }
+
+      // If base.target hit the empty interior of a hollow frame/Marco over a solid element beneath it, prefer the underlying solid element (e.g. image)
+      const baseTag = base.target as TaggedFabricObject | undefined;
+      if (baseTag?.dataElementId) {
+        const baseEl = pageRef.current.elements.find(
+          (x) => x.id === baseTag.dataElementId
+        );
+        if (isHollowFrameElement(baseEl, pointer)) {
+          const objs = (canvas.getObjects() as TaggedFabricObject[])
+            .filter(
+              (o) =>
+                !(o as TaggedGuideObject).isPrintAppGuide &&
+                Boolean(o.dataElementId) &&
+                o !== baseTag
+            )
+            .reverse();
+          const underlying = objs.find((o) => {
+            if (!o.containsPoint(pointer)) return false;
+            const uEl = pageRef.current.elements.find(
+              (x) => x.id === o.dataElementId
+            );
+            return Boolean(uEl && !isHollowFrameElement(uEl, pointer));
+          });
+          if (underlying) {
+            return {
+              ...base,
+              target: underlying,
+            };
+          }
+        }
+      }
+
+      return base;
+    };
 
     canvas.setZoom(flagsRef.current.zoom);
     fabricRef.current = canvas;
@@ -2073,7 +2204,8 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
         cornerColor: fullyLocked ? '#F59E0B' : customAccent,
         cornerStrokeColor: '#FFFFFF',
         cornerStyle: 'circle',
-        cornerSize: 10,
+        cornerSize: 11,
+        touchCornerSize: 22,
         transparentCorners: false,
         borderColor: fullyLocked ? '#F59E0B' : customAccent,
         borderDashArray: fullyLocked ? [5, 3] : undefined,
@@ -2566,6 +2698,131 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
       }, 0);
     }
   }, [selectedElementIds]);
+
+  // Object-level elastic Boing drop animation (smooth scale bounce on newly dropped items, not the sheet)
+  useEffect(() => {
+    if (!boingDropTrigger || !boingDropTrigger.nonce) return;
+    if (boingDropTrigger.nonce === pendingBoingNonceRef.current) return;
+    pendingBoingNonceRef.current = boingDropTrigger.nonce;
+    if (!boingDropEnabled || !dragDropWobbleEnabled) return;
+
+    const targetIds = new Set(boingDropTrigger.elementIds);
+    if (targetIds.size === 0) return;
+
+    // Cancel any previous boing animation cleanly
+    if (boingAnimRef.current.rafId !== null) {
+      cancelAnimationFrame(boingAnimRef.current.rafId);
+      boingAnimRef.current.rafId = null;
+    }
+    if (boingAnimRef.current.restore) {
+      boingAnimRef.current.restore();
+      boingAnimRef.current.restore = null;
+    }
+
+    let cancelled = false;
+    let pollCount = 0;
+
+    const runSpring = (targets: TaggedFabricObject[]) => {
+      const canvas = fabricRef.current;
+      if (!canvas || cancelled || targets.length === 0) return;
+
+      const strength = Math.max(0.4, Math.min(1.8, dragDropWobbleStrength ?? 1));
+      const baselines = targets.map((obj) => ({
+        obj,
+        scaleX: obj.scaleX ?? 1,
+        scaleY: obj.scaleY ?? 1,
+        angle: obj.angle ?? 0,
+      }));
+
+      const restoreAll = () => {
+        for (const b of baselines) {
+          b.obj.set({
+            scaleX: b.scaleX,
+            scaleY: b.scaleY,
+            angle: b.angle,
+          });
+          b.obj.setCoords();
+        }
+        fabricRef.current?.requestRenderAll();
+      };
+
+      boingAnimRef.current.restore = restoreAll;
+
+      const startAt = performance.now();
+      const durationMs = 470;
+
+      const tick = (now: number) => {
+        if (cancelled) return;
+        const c = fabricRef.current;
+        if (!c) return;
+        const elapsed = now - startAt;
+        const t = Math.min(1, elapsed / durationMs);
+
+        if (t >= 1) {
+          restoreAll();
+          boingAnimRef.current.rafId = null;
+          boingAnimRef.current.restore = null;
+          return;
+        }
+
+        const env = Math.pow(1 - t, 1.8);
+        const wave = Math.sin(t * Math.PI * 3.15);
+        const sxMult = 1 + 0.14 * strength * wave * env;
+        const syMult = 1 - 0.1 * strength * wave * env;
+        const tilt = 3.0 * strength * Math.sin(t * Math.PI * 2.4) * env;
+
+        for (const b of baselines) {
+          b.obj.set({
+            scaleX: b.scaleX * sxMult,
+            scaleY: b.scaleY * syMult,
+            angle: b.angle + tilt,
+          });
+        }
+        c.requestRenderAll();
+        boingAnimRef.current.rafId = requestAnimationFrame(tick);
+      };
+
+      boingAnimRef.current.rafId = requestAnimationFrame(tick);
+    };
+
+    const tryFindAndRun = () => {
+      if (cancelled) return;
+      const canvas = fabricRef.current;
+      if (!canvas) return;
+      const matched = (canvas.getObjects() as TaggedFabricObject[]).filter(
+        (o) => o.dataElementId && targetIds.has(o.dataElementId)
+      );
+      if (matched.length > 0) {
+        runSpring(matched);
+        return;
+      }
+      if (pollCount < 18) {
+        pollCount += 1;
+        boingAnimRef.current.rafId = requestAnimationFrame(tryFindAndRun);
+      }
+    };
+
+    boingAnimRef.current.rafId = requestAnimationFrame(tryFindAndRun);
+
+    return () => {
+      cancelled = true;
+      if (boingAnimRef.current.rafId !== null) {
+        cancelAnimationFrame(boingAnimRef.current.rafId);
+        boingAnimRef.current.rafId = null;
+      }
+      if (boingAnimRef.current.restore) {
+        boingAnimRef.current.restore();
+        boingAnimRef.current.restore = null;
+      }
+    };
+  }, [
+    boingDropTrigger?.nonce,
+    boingDropTrigger?.elementIds,
+    boingDropEnabled,
+    dragDropWobbleEnabled,
+    dragDropWobbleStrength,
+    page.elements,
+  ]);
 
   // Vertical-only mouse wheel scroll + Ctrl+Wheel / Touchpad Pinch-to-Zoom (non-passive)
   useEffect(() => {
@@ -3106,6 +3363,20 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
 
       {/* Middle Area: Vertical Ruler + Scrollable Canvas */}
       <div className="flex-1 flex min-h-0 relative">
+        {leftRailCollapsed && onReopenLeftTools && (
+          <button
+            type="button"
+            data-no-context-menu="true"
+            onPointerDown={(ev) => ev.stopPropagation()}
+            onClick={onReopenLeftTools}
+            title="Mostrar barra de herramientas lateral"
+            style={{ left: showRulers ? 34 : 12 }}
+            className="absolute top-3 z-[65] h-9 px-3 rounded-xl layco-neutral-btn shadow-lg flex items-center gap-2 text-xs font-semibold cursor-pointer transition-all duration-300 hover:scale-[1.03]"
+          >
+            <PanelLeftOpen className="w-4 h-4 layco-accent-text" />
+            <span>Herramientas</span>
+          </button>
+        )}
         {(leftTab === 'draw' ||
           (drawingTool !== 'select' && drawingTool !== 'pan' && !pendingShapeToDraw)) && (
           <div
@@ -3305,6 +3576,7 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
                       <div
                         ref={isActive ? sheetWrapperRef : undefined}
                         data-page-sheet="true"
+                        data-page-id={p.id}
                         onClick={(e) => {
                           if (!isActive) {
                             onSelectPage?.(p.id);
@@ -3362,10 +3634,6 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
                             try {
                               const payload = JSON.parse(customPayloadStr);
                               callbacksRef.current.onDropStudioPayload?.(payload, xMm, yMm, p.id);
-                              if (dragDropWobbleEnabled) {
-                                setWobbleFlashPageId(p.id);
-                                setTimeout(() => setWobbleFlashPageId((prev) => (prev === p.id ? null : prev)), 650);
-                              }
                               return;
                             } catch {
                               // Fall through to files
@@ -3382,17 +3650,79 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
                           if (drawingTool !== 'select' || pendingShapeToDraw) return;
                           const canvas = fabricRef.current;
                           if (!canvas) return;
+
+                          // 1. NEVER hijack selection when clicking active resize / rotation handles!
+                          const activeObj = canvas.getActiveObject() as TaggedFabricObject | undefined;
+                          const vpPt = canvas.getViewportPoint(e.nativeEvent);
+                          if (activeObj && activeObj.findControl(vpPt, false)) {
+                            return;
+                          }
+
                           const pt = canvas.getScenePoint(e.nativeEvent);
+                          const xMm = scenePxToMm(pt.x);
+                          const yMm = scenePxToMm(pt.y);
+
+                          const isHollowAtPoint = (el: PageElement): boolean => {
+                            if (!isShapeElement(el) || isLineLikeShape(el.shapeType)) return false;
+                            const isEmpty = !el.imageFill && el.fill.type === 'none';
+                            if (!isEmpty && !isMarcoShape(el.shapeType)) return false;
+                            if (isCuadroShape(el.shapeType) && el.imageFill) return false;
+                            const rad = ((-el.angle || 0) * Math.PI) / 180;
+                            const dx = xMm - el.centerXMm;
+                            const dy = yMm - el.centerYMm;
+                            const lx = Math.abs(dx * Math.cos(rad) - dy * Math.sin(rad));
+                            const ly = Math.abs(dx * Math.sin(rad) + dy * Math.cos(rad));
+                            return (
+                              lx < Math.max(0, el.widthMm / 2 - 4.5) &&
+                              ly < Math.max(0, el.heightMm / 2 - 4.5)
+                            );
+                          };
+
+                          // 2. If a selected image is clicked directly inside its bounds without Shift/Alt, keep it prioritized
+                          if (
+                            !e.shiftKey &&
+                            !e.altKey &&
+                            activeObj?.dataElementId &&
+                            activeObj.containsPoint(pt)
+                          ) {
+                            const activeEl = page.elements.find(
+                              (x) => x.id === activeObj.dataElementId
+                            );
+                            if (activeEl && isImageElement(activeEl) && activeEl.wrapMode !== 'behind') {
+                              return;
+                            }
+                          }
+
                           const fgObjs = (canvas.getObjects() as TaggedFabricObject[])
                             .filter((o) => !(o as TaggedGuideObject).isPrintAppGuide && o.dataElementId)
                             .reverse();
-                          const hitObj = fgObjs.find((o) => {
+
+                          // Prefer solid non-'behind' foreground elements first, skipping hollow interiors
+                          let hitObj = fgObjs.find((o) => {
                             if (!o.containsPoint(pt)) return false;
                             const el = page.elements.find((x) => x.id === o.dataElementId);
                             if (!el) return false;
                             if (isImageElement(el) && el.wrapMode === 'behind') return false;
+                            if (isHollowAtPoint(el)) return false;
                             return true;
                           });
+
+                          // Fallback: allow selecting 'behind' images (if already selected or empty space) or hollow frames
+                          if (!hitObj) {
+                            hitObj = fgObjs.find((o) => {
+                              if (!o.containsPoint(pt)) return false;
+                              const el = page.elements.find((x) => x.id === o.dataElementId);
+                              if (!el) return false;
+                              if (isImageElement(el) && el.wrapMode === 'behind') {
+                                return (
+                                  selectedElementIds.includes(el.id) ||
+                                  textEditingTarget !== 'document'
+                                );
+                              }
+                              return !isHollowAtPoint(el);
+                            });
+                          }
+
                           if (hitObj && hitObj.dataElementId) {
                             if (textEditingTarget === 'document') {
                               onSetTextEditingTarget('none');
@@ -3403,16 +3733,14 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
                           }
                         }}
                         onContextMenu={(e) => handleContextMenu(e, p)}
-                        className={`relative transition-shadow duration-150 ${
-                          wobbleFlashPageId === p.id && dragDropWobbleEnabled
-                            ? 'layco-wobble-drop'
-                            : ''
-                        } ${
-                          isActive
-                            ? isDragOver
-                              ? 'ring-2 ring-[#6D28D9] shadow-xl'
-                              : 'shadow-[0_10px_32px_rgba(109,40,217,0.16)] ring-2 ring-[#7C3AED]/85'
-                            : 'shadow-[0_6px_24px_rgba(15,23,42,0.08)] ring-1 ring-slate-200 dark:ring-slate-700 opacity-95 hover:opacity-100 hover:ring-[#A78BFA] cursor-pointer'
+                        className={`relative transition-shadow duration-200 ${
+                          activeStudioDrag?.sheetHit?.pageId === p.id
+                            ? 'ring-2 ring-[var(--layco-accent)] shadow-[0_14px_40px_rgba(109,40,217,0.28)]'
+                            : isActive
+                              ? isDragOver
+                                ? 'ring-2 ring-[#6D28D9] shadow-xl'
+                                : 'shadow-[0_10px_32px_rgba(109,40,217,0.16)] ring-2 ring-[#7C3AED]/85'
+                              : 'shadow-[0_6px_24px_rgba(15,23,42,0.08)] ring-1 ring-slate-200 dark:ring-slate-700 opacity-95 hover:opacity-100 hover:ring-[#A78BFA] cursor-pointer'
                         } ${isActive && (spacePressed || drawingTool === 'pan') ? 'pointer-events-none' : ''}`}
                         style={{
                           width: pWidthPx,
@@ -4542,22 +4870,29 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
                               className="pointer-events-none absolute z-40 px-2 py-0.5 rounded bg-[#0B0B0F]/95 border border-[#252531] text-white text-[10px] font-mono tabular-nums shadow-md whitespace-nowrap"
                             />
 
-                            {/* Cuadro Drop Target Ring */}
-                            {hoveredDropCuadro && hoveredDropCuadro.pageId === p.id && (() => {
-                              const target = hoveredDropCuadro.element;
+                            {/* Cuadro Drop Target Ring (both OS drag & Studio pointer drag) */}
+                            {(() => {
+                              const activeDropCuadro =
+                                activeStudioDrag?.sheetHit?.pageId === p.id &&
+                                activeStudioDrag.sheetHit.matchedCuadro
+                                  ? activeStudioDrag.sheetHit.matchedCuadro
+                                  : hoveredDropCuadro?.pageId === p.id
+                                    ? hoveredDropCuadro.element
+                                    : null;
+                              if (!activeDropCuadro) return null;
                               const scale = SCENE_PX_PER_MM * zoom;
                               return (
                                 <div
                                   style={{
-                                    left: (target.centerXMm - target.widthMm / 2) * scale,
-                                    top: (target.centerYMm - target.heightMm / 2) * scale,
-                                    width: target.widthMm * scale,
-                                    height: target.heightMm * scale,
-                                    transform: `rotate(${target.angle || 0}deg)`,
+                                    left: (activeDropCuadro.centerXMm - activeDropCuadro.widthMm / 2) * scale,
+                                    top: (activeDropCuadro.centerYMm - activeDropCuadro.heightMm / 2) * scale,
+                                    width: activeDropCuadro.widthMm * scale,
+                                    height: activeDropCuadro.heightMm * scale,
+                                    transform: `rotate(${activeDropCuadro.angle || 0}deg)`,
                                     borderColor: accentColor || '#6D28D9',
                                     backgroundColor: `${accentColor || '#6D28D9'}1A`,
                                   }}
-                                  className="pointer-events-none absolute z-40 border-2 border-dashed rounded-md flex items-center justify-center shadow-lg"
+                                  className="pointer-events-none absolute z-40 border-2 border-dashed rounded-md flex items-center justify-center shadow-lg transition-all duration-150"
                                 >
                                   <span
                                     style={{ backgroundColor: accentColor || '#6D28D9' }}
@@ -4569,13 +4904,17 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
                               );
                             })()}
 
-                            {/* Drag & Drop Visual Target Indicator */}
+                            {/* Drag & Drop OS File Indicator (non-blocking perimeter glow) */}
                             {isDragOver && (
-                              <div className="pointer-events-none absolute inset-0 z-40 bg-[#6D28D9]/10 border-2 border-dashed border-[#6D28D9] flex items-center justify-center">
-                                <div className="bg-[#0B0B0F] border border-[#252531] px-4 py-2.5 rounded-xl shadow-lg">
-                                  <p className="text-sm font-semibold text-violet-400">
-                                    Suelta aquí en la hoja
-                                  </p>
+                              <div
+                                style={{ borderColor: accentColor || '#6D28D9' }}
+                                className="pointer-events-none absolute inset-0 z-40 bg-[#6D28D9]/5 border-2 border-dashed flex items-start justify-center pt-3"
+                              >
+                                <div
+                                  style={{ backgroundColor: accentColor || '#6D28D9' }}
+                                  className="px-3.5 py-1.5 rounded-full shadow-lg text-white text-xs font-semibold"
+                                >
+                                  Suelta archivos en la hoja
                                 </div>
                               </div>
                             )}

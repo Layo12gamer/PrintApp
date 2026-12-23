@@ -27,6 +27,7 @@ export const DEFAULT_PRICING_CONFIG: PricingCalculatorConfig = {
   highColorComplexityPoints: 1,
   pointsPerEdit: 1,
   duplexDiscountPoints: 0,
+  scannerPrice: 20,
 };
 
 export function normalizePricingConfig(
@@ -61,6 +62,7 @@ export function normalizePricingConfig(
       raw?.duplexDiscountPoints,
       DEFAULT_PRICING_CONFIG.duplexDiscountPoints
     ),
+    scannerPrice: Math.max(0, num(raw?.scannerPrice, DEFAULT_PRICING_CONFIG.scannerPrice ?? 20)),
   };
 }
 

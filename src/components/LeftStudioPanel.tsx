@@ -9,6 +9,7 @@ import {
   Brush,
   Calendar,
   ChevronLeft,
+  ChevronRight,
   ClipboardPaste,
   CopyPlus,
   Download,
@@ -32,6 +33,7 @@ import {
   MapPin,
   MousePointer2,
   PaintBucket,
+  PanelLeftClose,
   PenTool,
   Pencil,
   Phone,
@@ -43,6 +45,7 @@ import {
   Receipt,
   RotateCcw,
   Save,
+  ScanLine,
   Search,
   Sparkles,
   Stamp,
@@ -95,12 +98,21 @@ import {
 } from '../types/print';
 import { ColorWheelPicker } from './ColorWheelPicker';
 import { type HelperPanelSection } from './HelperPanel';
+import type { StudioDragPayload, StudioDragVisual } from '../lib/studioDrag';
 
 interface LeftStudioPanelProps {
   drawerOpen: boolean;
+  railCollapsed?: boolean;
   activeTab: LeftPanelTab;
   onSelectCategory: (tab: LeftPanelTab) => void;
+  onOpenDrawer?: () => void;
   onCloseDrawer: () => void;
+  onToggleRailCollapse?: () => void;
+  onStartStudioDrag?: (
+    payload: StudioDragPayload,
+    visual: StudioDragVisual,
+    e: React.PointerEvent<HTMLElement>
+  ) => void;
   activePage: PageDocument;
   pagesCount: number;
   selectedElementIds: string[];
@@ -134,6 +146,7 @@ interface LeftStudioPanelProps {
   onAddFavoriteColor: (hex: string) => void;
   onSaveCustomPalettes: (palettes: CustomColorPalette[]) => void;
   onImportImages: () => void;
+  onOpenScanner?: () => void;
   onImportDocument: () => void;
   onImportFromUrl: (url: string) => Promise<void>;
   onPasteSystemClipboard: () => void;
@@ -349,9 +362,13 @@ const LayerVisualPreview: React.FC<{
 
 export const LeftStudioPanel: React.FC<LeftStudioPanelProps> = ({
   drawerOpen,
+  railCollapsed = false,
   activeTab,
   onSelectCategory,
+  onOpenDrawer,
   onCloseDrawer,
+  onToggleRailCollapse,
+  onStartStudioDrag,
   activePage,
   pagesCount,
   selectedElementIds,
@@ -385,6 +402,7 @@ export const LeftStudioPanel: React.FC<LeftStudioPanelProps> = ({
   onAddFavoriteColor,
   onSaveCustomPalettes,
   onImportImages,
+  onOpenScanner,
   onImportDocument,
   onImportFromUrl,
   onPasteSystemClipboard,
@@ -477,50 +495,99 @@ export const LeftStudioPanel: React.FC<LeftStudioPanelProps> = ({
   const wobbleHoverClass =
     settings.dragDropWobbleEnabled !== false ? 'layco-wobble-hover' : '';
 
-  const makeDragProps = (payload: Record<string, unknown>) => ({
-    draggable: true as const,
-    onDragStart: (e: React.DragEvent<HTMLElement>) => {
-      e.dataTransfer.setData('application/x-printapp-drag', JSON.stringify(payload));
-      e.dataTransfer.effectAllowed = 'copy';
+  const makeDragProps = (
+    payload: StudioDragPayload,
+    visual: StudioDragVisual
+  ) => ({
+    draggable: false as const,
+    'data-studio-draggable': 'true',
+    onPointerDown: (e: React.PointerEvent<HTMLElement>) => {
+      if (e.button !== 0) return;
+      onStartStudioDrag?.(payload, visual, e);
     },
   });
 
   const allTemplates = [...BUILT_IN_TEMPLATES, ...savedTemplates];
+  const isDrawerVisible = drawerOpen && !railCollapsed;
 
   return (
     <div className="flex shrink-0 h-full select-none z-10">
-      {/* Slim Vertical Tool Rail (Print App identity) */}
-      <nav className="w-[74px] bg-gradient-to-b from-white via-[#FCFBFD] to-[#F6F3FD] dark:from-[#0B0B0F] dark:via-[#0B0B0F] dark:to-[#07070A] border-r border-[#EDE9FE]/80 dark:border-[#252531] py-2 px-1.5 flex flex-col items-center gap-1 overflow-y-auto shrink-0">
-        {RAIL_CATEGORIES.map((cat) => {
-          const Icon = cat.icon;
-          const isRailActive =
-            (cat.id === 'select' && drawingTool === 'select' && !drawerOpen) ||
-            (cat.hasDrawer && activeTab === cat.id && drawerOpen);
-
-          return (
+      {/* Slim Vertical Tool Rail (slow smooth hide/show) */}
+      <div
+        style={{ width: railCollapsed ? 0 : 74 }}
+        className="h-full overflow-hidden shrink-0 transition-[width] duration-[380ms] ease-[cubic-bezier(0.22,1,0.36,1)]"
+      >
+        <nav
+          className={`w-[74px] h-full layco-panel border-r border-[var(--layco-border)] py-2 px-1.5 flex flex-col items-center gap-1 overflow-y-auto transition-[opacity,transform] duration-[340ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+            railCollapsed
+              ? 'opacity-0 -translate-x-4 pointer-events-none'
+              : 'opacity-100 translate-x-0'
+          }`}
+        >
+          {!drawerOpen && onOpenDrawer && (
             <button
-              key={cat.id}
               type="button"
-              onClick={() => onSelectCategory(cat.id)}
-              className={`w-full py-2 px-1 rounded-xl flex flex-col items-center justify-center gap-1 transition-all cursor-pointer ${
-                isRailActive
-                  ? 'layco-pill-active font-semibold shadow-xs border'
-                  : 'text-slate-600 dark:text-slate-400 hover:bg-[#F5F3FF] dark:hover:bg-[#191922] hover:text-slate-900 dark:hover:text-white'
-              }`}
+              onClick={onOpenDrawer}
+              title="Abrir panel de herramientas"
+              className="w-full py-1.5 px-1 mb-0.5 rounded-xl layco-neutral-btn flex items-center justify-center gap-0.5 text-[10px] font-semibold cursor-pointer"
             >
-              <Icon className="w-4 h-4 shrink-0" />
-              <span className="text-[10px] leading-tight text-center truncate max-w-full">
-                {cat.label}
-              </span>
+              <ChevronRight className="w-3.5 h-3.5 layco-accent-text" />
+              <span>Abrir</span>
             </button>
-          );
-        })}
-      </nav>
+          )}
 
-      {/* Expandable Secondary Tool Drawer */}
-      {drawerOpen && (
-        <aside className="w-[268px] bg-gradient-to-b from-white via-[#FEFDFF] to-[#F9F7FE] dark:from-[#0B0B0F] dark:via-[#0B0B0F] dark:to-[#07070A] border-r border-[#EDE9FE]/80 dark:border-[#252531] flex flex-col h-full shrink-0 shadow-xs">
-          <div className="h-10 px-3 border-b border-[#EDE9FE]/70 dark:border-[#252531] bg-gradient-to-r from-[#FAF9FE] to-white dark:from-[#0B0B0F] dark:to-[#121218] flex items-center justify-between shrink-0">
+          {RAIL_CATEGORIES.map((cat) => {
+            const Icon = cat.icon;
+            const isRailActive =
+              (cat.id === 'select' && drawingTool === 'select' && !drawerOpen) ||
+              (cat.hasDrawer && activeTab === cat.id && drawerOpen);
+
+            return (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() => onSelectCategory(cat.id)}
+                className={`w-full py-2 px-1 rounded-xl flex flex-col items-center justify-center gap-1 transition-all cursor-pointer ${
+                  isRailActive
+                    ? 'layco-pill-active font-semibold shadow-xs border'
+                    : 'text-slate-600 dark:text-slate-400 hover:bg-[var(--layco-accent-soft)] hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                <Icon className="w-4 h-4 shrink-0" />
+                <span className="text-[10px] leading-tight text-center truncate max-w-full">
+                  {cat.label}
+                </span>
+              </button>
+            );
+          })}
+
+          {onToggleRailCollapse && (
+            <button
+              type="button"
+              onClick={onToggleRailCollapse}
+              title="Ocultar barra lateral de herramientas"
+              className="mt-auto w-full py-1.5 px-1 rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-[var(--layco-accent-soft)] flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer"
+            >
+              <PanelLeftClose className="w-3.5 h-3.5" />
+              <span className="text-[9px] font-medium">Ocultar</span>
+            </button>
+          )}
+        </nav>
+      </div>
+
+      {/* Expandable Secondary Tool Drawer (smooth width + slide transition) */}
+      <div
+        style={{ width: isDrawerVisible ? 268 : 0 }}
+        className="h-full overflow-hidden shrink-0 transition-[width] duration-[380ms] ease-[cubic-bezier(0.22,1,0.36,1)]"
+      >
+        <aside
+          className={`w-[268px] layco-panel border-r border-[var(--layco-border)] flex flex-col h-full shrink-0 shadow-xs transition-[opacity,transform] duration-[340ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+            isDrawerVisible
+              ? 'opacity-100 translate-x-0'
+              : 'opacity-0 -translate-x-5 pointer-events-none'
+          }`}
+        >
+          <div className="h-10 px-3 border-b border-[var(--layco-border)] layco-header-grad flex items-center justify-between shrink-0">
             <span className="text-xs font-semibold text-slate-800 dark:text-slate-100">
               {RAIL_CATEGORIES.find((c) => c.id === activeTab)?.label ?? 'Herramientas'}
             </span>
@@ -528,7 +595,7 @@ export const LeftStudioPanel: React.FC<LeftStudioPanelProps> = ({
               type="button"
               onClick={onCloseDrawer}
               title="Ocultar cajón"
-              className="p-1 rounded-md text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-[#F5F3FF] dark:hover:bg-[#191922] cursor-pointer"
+              className="p-1 rounded-md text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-[var(--layco-accent-soft)] cursor-pointer transition-colors"
             >
               <ChevronLeft className="w-4 h-4" />
             </button>
@@ -545,7 +612,10 @@ export const LeftStudioPanel: React.FC<LeftStudioPanelProps> = ({
                   <div className="grid grid-cols-3 gap-1.5">
                     <button
                       type="button"
-                      {...makeDragProps({ kind: 'text-box' })}
+                      {...makeDragProps(
+                        { kind: 'text-box' },
+                        { label: 'Cuadro de texto', subtitle: 'Bloque libre editable' }
+                      )}
                       onClick={onInsertTextBoxAt}
                       className={`p-2 rounded-xl border border-[#DDD6FE] bg-[#FAF9FE] hover:bg-[#F5F3FF] dark:bg-[#121218] dark:border-[#252531] dark:hover:border-[var(--layco-accent)] flex flex-col items-center gap-1.5 cursor-pointer ${wobbleHoverClass}`}
                     >
@@ -558,7 +628,10 @@ export const LeftStudioPanel: React.FC<LeftStudioPanelProps> = ({
                     </button>
                     <button
                       type="button"
-                      {...makeDragProps({ kind: 'tool', tool: 'text' })}
+                      {...makeDragProps(
+                        { kind: 'tool', tool: 'text' },
+                        { label: 'Texto en hoja', subtitle: 'Suelta donde quieras escribir' }
+                      )}
                       onClick={() => onSetDrawingTool('text')}
                       className={`p-2 rounded-xl border flex flex-col items-center gap-1.5 cursor-pointer ${wobbleHoverClass} ${
                         drawingTool === 'text'
@@ -575,7 +648,10 @@ export const LeftStudioPanel: React.FC<LeftStudioPanelProps> = ({
                     </button>
                     <button
                       type="button"
-                      {...makeDragProps({ kind: 'doc-mode' })}
+                      {...makeDragProps(
+                        { kind: 'doc-mode' },
+                        { label: 'Modo documento', subtitle: 'Escritura continua en hoja' }
+                      )}
                       onClick={onToggleDocumentBodyMode}
                       className={`p-2 rounded-xl border border-slate-200 dark:border-[#252531] hover:bg-[#F5F3FF]/60 dark:hover:bg-[#191922] flex flex-col items-center gap-1.5 cursor-pointer ${wobbleHoverClass}`}
                     >
@@ -598,7 +674,10 @@ export const LeftStudioPanel: React.FC<LeftStudioPanelProps> = ({
                   <div className="grid grid-cols-2 gap-2">
                     <button
                       type="button"
-                      {...makeDragProps({ kind: 'text-preset', presetId: 'banner-title' })}
+                      {...makeDragProps(
+                        { kind: 'text-preset', presetId: 'banner-title' },
+                        { label: 'Banner título', subtitle: 'Título principal destacado', presetId: 'banner-title' }
+                      )}
                       onClick={() => onInsertTextPreset?.('banner-title')}
                       className={`p-2 rounded-xl border border-slate-200 dark:border-[#252531] hover:border-[var(--layco-accent)] text-left space-y-1.5 cursor-pointer transition-colors dark:bg-[#121218] ${wobbleHoverClass}`}
                     >
@@ -620,7 +699,10 @@ export const LeftStudioPanel: React.FC<LeftStudioPanelProps> = ({
 
                     <button
                       type="button"
-                      {...makeDragProps({ kind: 'text-preset', presetId: 'info-card' })}
+                      {...makeDragProps(
+                        { kind: 'text-preset', presetId: 'info-card' },
+                        { label: 'Tarjeta info', subtitle: 'Bloque informativo estructurado', presetId: 'info-card' }
+                      )}
                       onClick={() => onInsertTextPreset?.('info-card')}
                       className={`p-2 rounded-xl border border-slate-200 dark:border-[#252531] hover:border-[var(--layco-accent)] text-left space-y-1.5 cursor-pointer transition-colors dark:bg-[#121218] ${wobbleHoverClass}`}
                     >
@@ -638,7 +720,10 @@ export const LeftStudioPanel: React.FC<LeftStudioPanelProps> = ({
 
                     <button
                       type="button"
-                      {...makeDragProps({ kind: 'text-preset', presetId: 'pill-badge' })}
+                      {...makeDragProps(
+                        { kind: 'text-preset', presetId: 'pill-badge' },
+                        { label: 'Insignia / Etiqueta', subtitle: 'Bloque compacto destacado', presetId: 'pill-badge' }
+                      )}
                       onClick={() => onInsertTextPreset?.('pill-badge')}
                       className={`p-2 rounded-xl border border-slate-200 dark:border-[#252531] hover:border-[var(--layco-accent)] text-left space-y-1.5 cursor-pointer transition-colors dark:bg-[#121218] ${wobbleHoverClass}`}
                     >
@@ -655,7 +740,10 @@ export const LeftStudioPanel: React.FC<LeftStudioPanelProps> = ({
 
                     <button
                       type="button"
-                      {...makeDragProps({ kind: 'text-preset', presetId: 'callout-quote' })}
+                      {...makeDragProps(
+                        { kind: 'text-preset', presetId: 'callout-quote' },
+                        { label: 'Cita destacada', subtitle: 'Nota o cita resaltada', presetId: 'callout-quote' }
+                      )}
                       onClick={() => onInsertTextPreset?.('callout-quote')}
                       className={`p-2 rounded-xl border border-slate-200 dark:border-[#252531] hover:border-[var(--layco-accent)] text-left space-y-1.5 cursor-pointer transition-colors dark:bg-[#121218] ${wobbleHoverClass}`}
                     >
@@ -762,7 +850,10 @@ export const LeftStudioPanel: React.FC<LeftStudioPanelProps> = ({
                       <button
                         key={id}
                         type="button"
-                        {...makeDragProps({ kind: 'text-preset', presetId: id })}
+                        {...makeDragProps(
+                          { kind: 'text-preset', presetId: id },
+                          { label: title, subtitle: preview, presetId: id }
+                        )}
                         onClick={() => onInsertTextPreset?.(id)}
                         className={`w-full p-2 rounded-xl border border-slate-200 dark:border-[#252531] hover:border-[var(--layco-accent)] hover:bg-[#FAF9FE] dark:bg-[#121218] dark:hover:bg-[#191922] text-left flex items-start gap-2 cursor-pointer transition-colors ${wobbleHoverClass}`}
                       >
@@ -832,6 +923,16 @@ export const LeftStudioPanel: React.FC<LeftStudioPanelProps> = ({
                         <span>Pegar</span>
                       </button>
                     </div>
+                    {onOpenScanner && (
+                      <button
+                        type="button"
+                        onClick={onOpenScanner}
+                        className="w-full h-8.5 px-2.5 rounded-xl layco-neutral-btn font-semibold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <ScanLine className="w-3.5 h-3.5 layco-accent-text" />
+                        <span>Escanear desde impresora</span>
+                      </button>
+                    )}
 
                     <form
                       onSubmit={async (e) => {
@@ -887,7 +988,13 @@ export const LeftStudioPanel: React.FC<LeftStudioPanelProps> = ({
                           {uniqueAssets.slice(0, 60).map((asset) => (
                             <div
                               key={asset.id}
-                              {...makeDragProps({ kind: 'asset-image', assetId: asset.id })}
+                              {...makeDragProps(
+                                { kind: 'asset-image', assetId: asset.id },
+                                {
+                                  label: asset.name,
+                                  thumbUrl: assetUrls[asset.id],
+                                }
+                              )}
                               title={`Arrastra a un cuadro o hoja · Clic para insertar ${asset.name}`}
                               className="group relative aspect-square rounded-lg border border-slate-200 dark:border-[#252531] overflow-hidden bg-slate-50 dark:bg-[#121218] hover:border-[var(--layco-accent)] transition-colors cursor-grab active:cursor-grabbing"
                             >
@@ -976,7 +1083,22 @@ export const LeftStudioPanel: React.FC<LeftStudioPanelProps> = ({
                           return (
                             <div
                               key={cAsset.id}
-                              className="group relative rounded-xl border border-slate-200 dark:border-slate-700 hover:border-[#6D28D9] bg-[#FAF9FE] dark:bg-slate-800 p-2 flex flex-col items-center gap-1.5"
+                              {...makeDragProps(
+                                { kind: 'custom-asset', customAssetId: cAsset.id },
+                                {
+                                  label: cAsset.name,
+                                  widthMm: el.widthMm,
+                                  heightMm: el.heightMm,
+                                  previewSvgPath:
+                                    customPath ||
+                                    catalogMatch?.previewSvgPaths?.[0] ||
+                                    'M4 6 H28 V26 H4 Z',
+                                  previewViewBox: cAsset.previewViewBox || '0 0 32 32',
+                                  fillColor,
+                                  strokeColor,
+                                }
+                              )}
+                              className="group relative rounded-xl border border-slate-200 dark:border-slate-700 hover:border-[#6D28D9] bg-[#FAF9FE] dark:bg-slate-800 p-2 flex flex-col items-center gap-1.5 cursor-grab active:cursor-grabbing"
                             >
                               <button
                                 type="button"
@@ -1128,7 +1250,10 @@ export const LeftStudioPanel: React.FC<LeftStudioPanelProps> = ({
                                 <button
                                   key={shape.shapeType}
                                   type="button"
-                                  {...makeDragProps({ kind: 'shape', shapeType: shape.shapeType })}
+                                  {...makeDragProps(
+                                    { kind: 'shape', shapeType: shape.shapeType },
+                                    { label: shape.label, shapeType: shape.shapeType }
+                                  )}
                                   title={`${shape.label} — Clic, doble clic o arrastra a la hoja`}
                                   onClick={() =>
                                     onArmDrawShape
@@ -1219,7 +1344,10 @@ export const LeftStudioPanel: React.FC<LeftStudioPanelProps> = ({
                         <button
                           key={ic.key}
                           type="button"
-                          {...makeDragProps({ kind: 'icon', iconKind: 'svg', iconKey: ic.key, label: ic.label })}
+                          {...makeDragProps(
+                            { kind: 'icon', iconKind: 'svg', iconKey: ic.key, label: ic.label },
+                            { label: ic.label, iconKind: 'svg', iconKey: ic.key }
+                          )}
                           title={ic.label}
                           onClick={() => onInsertIcon('svg', ic.key, ic.label)}
                           className={`h-10 rounded-lg border border-slate-200 dark:border-[#252531] hover:border-[var(--layco-accent)] hover:bg-[#F5F3FF]/60 dark:bg-[#121218] dark:hover:bg-[#191922] flex items-center justify-center cursor-pointer ${wobbleHoverClass}`}
@@ -1249,7 +1377,10 @@ export const LeftStudioPanel: React.FC<LeftStudioPanelProps> = ({
                           <button
                             key={sym.key}
                             type="button"
-                            {...makeDragProps({ kind: 'icon', iconKind: 'emoji', iconKey: sym.key, label: sym.label })}
+                            {...makeDragProps(
+                              { kind: 'icon', iconKind: 'emoji', iconKey: sym.key, label: sym.label },
+                              { label: sym.label, iconKind: 'emoji', iconKey: sym.key }
+                            )}
                             title={sym.label}
                             onClick={() =>
                               onInsertIcon('emoji', sym.key, sym.label)
@@ -1440,7 +1571,10 @@ export const LeftStudioPanel: React.FC<LeftStudioPanelProps> = ({
                         <button
                           key={id}
                           type="button"
-                          {...makeDragProps({ kind: 'tool', tool: id })}
+                          {...makeDragProps(
+                            { kind: 'tool', tool: id },
+                            { label, subtitle: 'Herramienta de dibujo' }
+                          )}
                           onClick={() => onSetDrawingTool(id)}
                           title={
                             isActiveTool && id !== 'select'
@@ -2046,7 +2180,7 @@ export const LeftStudioPanel: React.FC<LeftStudioPanelProps> = ({
             )}
           </div>
         </aside>
-      )}
+      </div>
     </div>
   );
 };

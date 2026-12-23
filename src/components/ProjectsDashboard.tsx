@@ -21,6 +21,7 @@ import {
   Plus,
   Printer,
   Save,
+  ScanLine,
   Search,
   Settings,
   Sparkles,
@@ -153,6 +154,7 @@ interface ProjectsDashboardProps {
   initialSection?: HomeSubSection;
   onOpenCvRepoSettings?: () => void;
   onPrintProject?: (projectId: string) => void;
+  onOpenScanner?: () => void;
   onSaveCvToRepo?: (project: PrintProject) => Promise<void> | void;
   onUpdateCvProject?: (
     projectId: string,
@@ -192,6 +194,7 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
   initialSection = 'inicio',
   onOpenCvRepoSettings,
   onPrintProject,
+  onOpenScanner,
   onSaveCvToRepo,
   onUpdateCvProject,
 }) => {
@@ -350,6 +353,17 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
                 <span className="px-1.5 py-0.5 rounded-full bg-black/5 dark:bg-white/10 font-mono text-[10px]">
                   {cvProjects.length}
                 </span>
+              </button>
+            )}
+
+            {onOpenScanner && (
+              <button
+                type="button"
+                onClick={onOpenScanner}
+                className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-medium text-slate-700 dark:text-zinc-300 border border-transparent hover:bg-slate-100/90 dark:hover:bg-white/5 hover:border-[var(--layco-border)] transition-all cursor-pointer"
+              >
+                <ScanLine className="w-4 h-4 shrink-0 layco-accent-text" />
+                <span>Escáner</span>
               </button>
             )}
 
@@ -543,6 +557,16 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
                       <LayoutGrid className="w-4 h-4" />
                       <span>Plantillas</span>
                     </button>
+                    {onOpenScanner && (
+                      <button
+                        type="button"
+                        onClick={onOpenScanner}
+                        className="inline-flex items-center gap-2 h-10 px-4 rounded-xl layco-neutral-btn text-xs font-semibold cursor-pointer"
+                      >
+                        <ScanLine className="w-4 h-4 layco-accent-text" />
+                        <span>Escanear documento</span>
+                      </button>
+                    )}
                     {projects[0] && (
                       <button
                         type="button"

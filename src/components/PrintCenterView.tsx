@@ -19,7 +19,9 @@ import {
   Plus,
   Printer,
   Puzzle,
+  RotateCcw,
   Save,
+  ScanLine,
   Share2,
   Sliders,
   Square,
@@ -40,6 +42,7 @@ import {
 import {
   calculateDocumentPrice,
   formatMoney,
+  normalizePricingConfig,
   type PricingColorComplexity,
 } from '../lib/pricingCalculator';
 import {
@@ -70,6 +73,8 @@ interface PrintCenterViewProps {
   onSavePrintJob: (job: PrintJob) => Promise<void>;
   pricingCalculatorEnabled?: boolean;
   pricingConfig?: PricingCalculatorConfig;
+  scanCount?: number;
+  onChangeScanCount?: (next: number) => void;
 }
 
 const PAPER_FORMAT_META: Record<
@@ -105,8 +110,18 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({
   onSavePrintJob,
   pricingCalculatorEnabled = false,
   pricingConfig,
+  scanCount: controlledScanCount,
+  onChangeScanCount,
 }) => {
   const [priceEditsCount, setPriceEditsCount] = useState(0);
+  const [localScanCount, setLocalScanCount] = useState(0);
+  const scanCount = controlledScanCount ?? localScanCount;
+  const setScanCount = (updater: number | ((prev: number) => number)) => {
+    const next = typeof updater === 'function' ? updater(scanCount) : updater;
+    const clamped = Math.max(0, Math.min(200, next));
+    if (onChangeScanCount) onChangeScanCount(clamped);
+    else setLocalScanCount(clamped);
+  };
   const [priceComplexityOverride, setPriceComplexityOverride] = useState<
     PricingColorComplexity | 'auto'
   >('auto');
@@ -1079,15 +1094,19 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({
           </div>
 
           {pricingCalculatorEnabled && adaptedPages.length > 0 && (() => {
+            const normCfg = normalizePricingConfig(pricingConfig);
             const quote = calculateDocumentPrice({
               pages: adaptedPages,
-              config: pricingConfig,
+              config: normCfg,
               colorMode: config.colorMode,
               copies: config.copies,
               duplex: config.duplex,
               editsCount: priceEditsCount,
               complexityOverride: priceComplexityOverride,
             });
+            const scanUnitPrice = normCfg.scannerPrice ?? 20;
+            const scanSubtotal = scanCount * scanUnitPrice;
+            const finalTotal = quote.grandTotal + scanSubtotal;
             return (
               <div className="mt-3 rounded-2xl border border-[var(--layco-accent-border)] bg-[var(--layco-accent-soft)] p-3.5 space-y-2.5 layco-reveal">
                 <div className="flex items-center justify-between gap-2">
@@ -1096,7 +1115,7 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({
                     Total a cobrar
                   </span>
                   <span className="text-base font-bold font-mono tabular-nums text-slate-900 dark:text-white">
-                    {formatMoney(quote.grandTotal, quote.currencySymbol)}
+                    {formatMoney(finalTotal, quote.currencySymbol)}
                   </span>
                 </div>
                 <div className="flex items-center justify-between text-[10.5px] text-slate-600 dark:text-zinc-300">
@@ -1154,6 +1173,53 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({
                     </div>
                   </div>
                 </div>
+                {/* Dedicated Scanner fee button ($20 default) */}
+                <div className="flex items-center gap-1.5 pt-1 border-t border-[var(--layco-border)]">
+                  <button
+                    type="button"
+                    onClick={() => setScanCount((v) => v + 1)}
+                    className={`flex-1 h-7 px-2.5 rounded-lg text-[10.5px] font-bold flex items-center justify-between gap-1.5 cursor-pointer ${
+                      scanCount > 0 ? 'layco-accent-btn' : 'layco-neutral-btn'
+                    }`}
+                    title={`Cobrar servicio de escáner (${formatMoney(scanUnitPrice, quote.currencySymbol)})`}
+                  >
+                    <span className="inline-flex items-center gap-1">
+                      <ScanLine className="w-3 h-3" />
+                      <span>+ Escáner</span>
+                    </span>
+                    <span className="font-mono tabular-nums">
+                      {formatMoney(scanUnitPrice, quote.currencySymbol)}
+                    </span>
+                  </button>
+                  {scanCount > 0 && (
+                    <div className="flex items-center gap-0.5 px-1.5 h-7 rounded-lg border border-[var(--layco-border)] bg-white/85 dark:bg-[#110C1E] text-[10.5px]">
+                      <button
+                        type="button"
+                        onClick={() => setScanCount((v) => Math.max(0, v - 1))}
+                        className="px-1 cursor-pointer font-bold"
+                      >
+                        −
+                      </button>
+                      <span className="font-mono font-bold tabular-nums w-4 text-center">
+                        {scanCount}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setScanCount(0)}
+                        title="Reiniciar escaneos"
+                        className="px-0.5 text-slate-400 hover:text-red-500 cursor-pointer"
+                      >
+                        <RotateCcw className="w-2.5 h-2.5" />
+                      </button>
+                    </div>
+                  )}
+                </div>
+                {scanCount > 0 && (
+                  <div className="flex items-center justify-between text-[10px] text-slate-600 dark:text-zinc-300 font-mono tabular-nums">
+                    <span>Impresión: {formatMoney(quote.grandTotal, quote.currencySymbol)}</span>
+                    <span>Escáner ({scanCount}): {formatMoney(scanSubtotal, quote.currencySymbol)}</span>
+                  </div>
+                )}
               </div>
             );
           })()}

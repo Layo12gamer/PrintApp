@@ -62,6 +62,7 @@ import { ProjectsDashboard } from './components/ProjectsDashboard';
 import { PricingFloatingWidget } from './components/PricingFloatingWidget';
 import { PropertiesPanel } from './components/PropertiesPanel';
 import { RibbonToolbar } from './components/RibbonToolbar';
+import { ScannerModal, type ScannerCommitOptions } from './components/ScannerModal';
 import { deriveThemeVars } from './lib/themeHarmony';
 import {
   countVisibleHtmlChars,
@@ -128,7 +129,18 @@ import {
   readImagesFromSystemClipboard,
   restoreOriginalAspectAndRemoveCrop,
 } from './lib/imageUtils';
-import { createDefaultPage, getPaperDimensionsForPreset } from './lib/paperFormats';
+import { StudioDragOverlay } from './components/StudioDragOverlay';
+import {
+  type ActiveStudioDrag,
+  type StudioDragPayload,
+  type StudioDragVisual,
+  type StudioSheetHit,
+} from './lib/studioDrag';
+import {
+  createDefaultPage,
+  getPaperDimensionsForPreset,
+  SCENE_PX_PER_MM,
+} from './lib/paperFormats';
 import {
   downloadBlob,
   exportPageElementToPngBlob,
@@ -232,12 +244,20 @@ export default function App() {
 
   // Studio UI layout state
   const [ribbonTab, setRibbonTab] = useState<RibbonCategory>('inicio');
+  const [ribbonCollapsed, setRibbonCollapsed] = useState(false);
   const [leftTab, setLeftTab] = useState<LeftPanelTab>('images');
   const [leftDrawerOpen, setLeftDrawerOpen] = useState(false);
+  const [leftRailCollapsed, setLeftRailCollapsed] = useState(false);
   const [rightCollapsed, setRightCollapsed] = useState(false);
   const [viewLayout, setViewLayout] = useState<
     'single' | 'double' | 'continuous'
   >('continuous');
+  const [activeStudioDrag, setActiveStudioDrag] =
+    useState<ActiveStudioDrag | null>(null);
+  const [boingDropTrigger, setBoingDropTrigger] = useState<{
+    nonce: number;
+    elementIds: string[];
+  } | null>(null);
 
   // Editor transient state
   const [selectedElementIds, setSelectedElementIds] = useState<string[]>([]);
@@ -306,6 +326,8 @@ export default function App() {
   const [findReplaceOpen, setFindReplaceOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [changelogOpen, setChangelogOpen] = useState(false);
+  const [scannerOpen, setScannerOpen] = useState(false);
+  const [scannerChargeCount, setScannerChargeCount] = useState(0);
   const [labelEditorOpen, setLabelEditorOpen] = useState(false);
   const [gridWizardState, setGridWizardState] = useState<{
     open: boolean;
@@ -1228,6 +1250,10 @@ export default function App() {
           const refreshed = await listImageAssets();
           setAssets(refreshed);
           assignAssetToCuadro(targetPage.id, hitCuadro.id, imported[0].id);
+          setBoingDropTrigger({
+            nonce: Date.now() + Math.random(),
+            elementIds: [hitCuadro.id],
+          });
         }
         if (imageFiles.length > 1) {
           await handleImportImageFiles(imageFiles.slice(1));
@@ -1393,6 +1419,115 @@ export default function App() {
     const refreshed = await listImageAssets();
     setAssets(refreshed);
     insertAssetsIntoProject(imported);
+  };
+
+  // Scanner Outputs: Edit as Image, Print Direct, or Save Asset Backup
+  const handleScannerEditAsImage = async (
+    file: File,
+    options: ScannerCommitOptions
+  ) => {
+    const { imported, errors } = await importImageFiles([file]);
+    if (errors.length > 0) setErrorBanner(errors.join(' '));
+    if (imported.length === 0) return;
+    const asset = imported[0];
+    const refreshed = await listImageAssets();
+    setAssets(refreshed);
+
+    if (view === 'editor' && currentProject && activePage) {
+      insertAssetsIntoProject([asset]);
+      showToast('Escaneo insertado como imagen editable.');
+      return;
+    }
+
+    const orientation: PaperOrientation =
+      asset.widthPx > asset.heightPx ? 'horizontal' : 'vertical';
+    const basePage = createDefaultPage(1, {
+      preset: options.paperPreset,
+      orientation,
+      marginMm: settings.defaultMarginMm,
+      spacingMm: settings.defaultSpacingMm,
+    });
+    const el = createInitialElementForPage(asset, basePage, 0);
+    const pageWithScan: PageDocument = {
+      ...basePage,
+      title: 'Documento escaneado',
+      elements: [el],
+    };
+    const now = Date.now();
+    const scanProject: PrintProject = {
+      id: crypto.randomUUID(),
+      name: `Escaneo ${new Date().toLocaleDateString('es-MX')}`,
+      unit: settings.defaultUnit,
+      pages: [pageWithScan],
+      activePageId: pageWithScan.id,
+      createdAt: now,
+      updatedAt: now,
+      lastAutoSavedAt: now,
+    };
+    await saveProject(scanProject);
+    setProjects((prev) => [scanProject, ...prev]);
+    resetProjectHistory(scanProject);
+    setSelectedElementIds([el.id]);
+    setDrawingTool('select');
+    setView('editor');
+    showToast('Escaneo abierto en el editor como imagen editable.');
+  };
+
+  const handleScannerPrintDirect = async (
+    file: File,
+    options: ScannerCommitOptions
+  ) => {
+    const { imported, errors } = await importImageFiles([file]);
+    if (errors.length > 0) setErrorBanner(errors.join(' '));
+    if (imported.length === 0) return;
+    const asset = imported[0];
+    if (options.saveAssetBackup) {
+      const refreshed = await listImageAssets();
+      setAssets(refreshed);
+    }
+
+    const orientation: PaperOrientation =
+      asset.widthPx > asset.heightPx ? 'horizontal' : 'vertical';
+    const scanPage = createDefaultPage(1, {
+      preset: options.paperPreset,
+      orientation,
+      marginMm: 4,
+      spacingMm: 0,
+    });
+    const el = createInitialElementForPage(asset, scanPage, 0);
+    scanPage.elements = [el];
+    const now = Date.now();
+    const tempProj: PrintProject = {
+      id: crypto.randomUUID(),
+      name: `Escaneo directo ${new Date().toLocaleTimeString('es-MX')}`,
+      unit: settings.defaultUnit,
+      pages: [scanPage],
+      activePageId: scanPage.id,
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    showToast('Preparando impresión directa del escaneo...');
+    const res = await triggerFastDirectDomPrint({
+      project: tempProj,
+      pages: [scanPage],
+      colorMode: options.colorMode,
+      orientation: scanPage.orientation,
+      paperFormat: options.paperPreset === 'Personalizado' ? 'Original' : options.paperPreset,
+      quality: 'high',
+    });
+    if (res.usedNativeBridge) {
+      showToast('Escaneo enviado directamente a la impresora.');
+    }
+  };
+
+  const handleScannerSaveAssetOnly = async (file: File) => {
+    const { imported, errors } = await importImageFiles([file]);
+    if (errors.length > 0) setErrorBanner(errors.join(' '));
+    if (imported.length === 0) return;
+    const refreshed = await listImageAssets();
+    setAssets(refreshed);
+    showToast('Copia escaneada guardada en Assets.');
   };
 
   // Replace existing image element source (non-destructive swap)
@@ -2332,8 +2467,11 @@ export default function App() {
 
   // Insert Vector Shape, Decorative Frame (Marco), Image Clip Frame (Cuadro), or Line
   const handleInsertShape = useCallback(
-    (shapeType: ShapeKind, dropCenter?: { xMm: number; yMm: number }) => {
-      if (!activePage) return;
+    (
+      shapeType: ShapeKind,
+      dropCenter?: { xMm: number; yMm: number }
+    ): string[] => {
+      if (!activePage) return [];
       const def = SHAPE_CATALOG.find((s) => s.shapeType === shapeType);
       const isLine = isLineLikeShape(shapeType);
       const isMarco = isMarcoShape(shapeType);
@@ -2425,6 +2563,7 @@ export default function App() {
       setSelectedElementIds([el.id]);
       setPendingShapeToDraw(null);
       setDrawingTool('select');
+      return [el.id];
     },
     [
       activePage,
@@ -2438,32 +2577,37 @@ export default function App() {
   );
 
   // Insert SVG Icon, Symbol or Emoji
-  const handleInsertIcon = (
-    iconKind: 'svg' | 'emoji' | 'symbol',
-    iconKey: string,
-    label: string
-  ) => {
-    if (!activePage) return;
-    const el: PageIconElement = {
-      kind: 'icon',
-      id: crypto.randomUUID(),
-      name: label,
-      iconKind,
-      iconKey,
-      color: settings.accentColor || '#1E40AF',
-      centerXMm: Number((activePage.widthMm / 2).toFixed(2)),
-      centerYMm: Number((activePage.heightMm / 2).toFixed(2)),
-      widthMm: 26,
-      heightMm: 26,
-      angle: 0,
-      opacity: 1,
-      visible: true,
-      lockAspectRatio: true,
-    };
-    updateActivePageElements([...activePage.elements, el]);
-    setSelectedElementIds([el.id]);
-    setDrawingTool('select');
-  };
+  const handleInsertIcon = useCallback(
+    (
+      iconKind: 'svg' | 'emoji' | 'symbol',
+      iconKey: string,
+      label: string,
+      dropCenter?: { xMm: number; yMm: number }
+    ): string[] => {
+      if (!activePage) return [];
+      const el: PageIconElement = {
+        kind: 'icon',
+        id: crypto.randomUUID(),
+        name: label,
+        iconKind,
+        iconKey,
+        color: settings.accentColor || '#1E40AF',
+        centerXMm: Number((dropCenter?.xMm ?? activePage.widthMm / 2).toFixed(2)),
+        centerYMm: Number((dropCenter?.yMm ?? activePage.heightMm / 2).toFixed(2)),
+        widthMm: 26,
+        heightMm: 26,
+        angle: 0,
+        opacity: 1,
+        visible: true,
+        lockAspectRatio: true,
+      };
+      updateActivePageElements([...activePage.elements, el]);
+      setSelectedElementIds([el.id]);
+      setDrawingTool('select');
+      return [el.id];
+    },
+    [activePage, settings.accentColor, updateActivePageElements]
+  );
 
   // Document Body & Rich Text Box Handlers (FASE A)
   const handleToggleDocumentBodyMode = useCallback(() => {
@@ -2502,8 +2646,8 @@ export default function App() {
   }, [activePage, commitProjectChange, showToast, textEditingTarget]);
 
   const handleInsertTextBoxAt = useCallback(
-    (xMm?: number, yMm?: number) => {
-      if (!activePage) return;
+    (xMm?: number, yMm?: number): string[] => {
+      if (!activePage) return [];
       const boxW = Math.min(110, Math.max(40, activePage.widthMm * 0.45));
       const boxH = 26;
       const cx =
@@ -2546,13 +2690,17 @@ export default function App() {
       setDrawingTool('select');
       setTextEditingTarget(el.id);
       setTimeout(() => richTextApiRef.current?.focus(), 40);
+      return [el.id];
     },
     [activePage, updateActivePageElements]
   );
 
   const handleInsertTextPreset = useCallback(
-    (presetId: string, dropCenter?: { xMm: number; yMm: number }) => {
-      if (!activePage) return;
+    (
+      presetId: string,
+      dropCenter?: { xMm: number; yMm: number }
+    ): string[] => {
+      if (!activePage) return [];
       const cx = Number((dropCenter?.xMm ?? activePage.widthMm / 2).toFixed(2));
       const cy = Number((dropCenter?.yMm ?? activePage.heightMm / 2).toFixed(2));
       const accent = settings.accentColor || '#6D28D9';
@@ -2560,11 +2708,12 @@ export default function App() {
       const composite = buildCompositeTextPreset(presetId, cx, cy, accent);
       if (composite.length > 0) {
         updateActivePageElements([...activePage.elements, ...composite]);
-        setSelectedElementIds(composite.map((el) => el.id));
+        const ids = composite.map((el) => el.id);
+        setSelectedElementIds(ids);
         setDrawingTool('select');
         setTextEditingTarget('none');
         showToast('Plantilla de texto insertada. Edita sus campos en Propiedades.');
-        return;
+        return ids;
       }
 
       const fallbackEl: PageTextElement = {
@@ -2591,9 +2740,39 @@ export default function App() {
       setTextEditingTarget(fallbackEl.id);
       setTimeout(() => richTextApiRef.current?.focus(), 40);
       showToast('Bloque de texto insertado en la hoja.');
+      return [fallbackEl.id];
     },
     [activePage, settings.accentColor, showToast, updateActivePageElements]
   );
+
+  const handleInsertCustomAsset = useCallback(
+    (
+      cAsset: SavedCustomAsset,
+      dropCenter?: { xMm: number; yMm: number }
+    ): string[] => {
+      if (!activePage) return [];
+      const cloned: PageShapeElement | PageDrawingElement = {
+        ...JSON.parse(JSON.stringify(cAsset.element)),
+        id: crypto.randomUUID(),
+        centerXMm: Number((dropCenter?.xMm ?? activePage.widthMm / 2).toFixed(2)),
+        centerYMm: Number((dropCenter?.yMm ?? activePage.heightMm / 2).toFixed(2)),
+      };
+      updateActivePageElements([...activePage.elements, cloned]);
+      setSelectedElementIds([cloned.id]);
+      setDrawingTool('select');
+      showToast(`"${cAsset.name}" insertado en la hoja.`);
+      return [cloned.id];
+    },
+    [activePage, showToast, updateActivePageElements]
+  );
+
+  const triggerBoingDrop = useCallback((elementIds: string[]) => {
+    if (elementIds.length === 0) return;
+    setBoingDropTrigger({
+      nonce: Date.now() + Math.random(),
+      elementIds,
+    });
+  }, []);
 
   const handleDropStudioPayload = useCallback(
     (
@@ -2616,6 +2795,7 @@ export default function App() {
         const hitCuadro = findCuadroElementAtPoint(targetPage, xMm, yMm);
         if (hitCuadro) {
           assignAssetToCuadro(targetPage.id, hitCuadro.id, payload.assetId);
+          triggerBoingDrop([hitCuadro.id]);
           return;
         }
         const matchedAsset = assets.find((a) => a.id === payload.assetId);
@@ -2650,11 +2830,19 @@ export default function App() {
           }));
           setSelectedElementIds([placed.id]);
           setDrawingTool('select');
+          triggerBoingDrop([placed.id]);
           return;
         }
       }
+      if (kind === 'custom-asset' && typeof payload.customAssetId === 'string') {
+        const cAsset = customAssets.find((c) => c.id === payload.customAssetId);
+        if (cAsset) {
+          triggerBoingDrop(handleInsertCustomAsset(cAsset, { xMm, yMm }));
+        }
+        return;
+      }
       if (kind === 'text-box') {
-        handleInsertTextBoxAt(xMm, yMm);
+        triggerBoingDrop(handleInsertTextBoxAt(xMm, yMm));
         return;
       }
       if (kind === 'doc-mode') {
@@ -2662,11 +2850,13 @@ export default function App() {
         return;
       }
       if (kind === 'text-preset' && typeof payload.presetId === 'string') {
-        handleInsertTextPreset(payload.presetId, { xMm, yMm });
+        triggerBoingDrop(handleInsertTextPreset(payload.presetId, { xMm, yMm }));
         return;
       }
       if (kind === 'shape' && typeof payload.shapeType === 'string') {
-        handleInsertShape(payload.shapeType as ShapeKind, { xMm, yMm });
+        triggerBoingDrop(
+          handleInsertShape(payload.shapeType as ShapeKind, { xMm, yMm })
+        );
         return;
       }
       if (
@@ -2678,12 +2868,17 @@ export default function App() {
           payload.iconKind === 'emoji' || payload.iconKind === 'symbol'
             ? payload.iconKind
             : 'svg';
-        handleInsertIcon(iconKind, payload.iconKey, payload.label);
+        triggerBoingDrop(
+          handleInsertIcon(iconKind, payload.iconKey, payload.label, {
+            xMm,
+            yMm,
+          })
+        );
         return;
       }
       if (kind === 'tool' && typeof payload.tool === 'string') {
         if (payload.tool === 'text') {
-          handleInsertTextBoxAt(xMm, yMm);
+          triggerBoingDrop(handleInsertTextBoxAt(xMm, yMm));
         } else {
           setDrawingTool(payload.tool as DrawingTool);
         }
@@ -2695,14 +2890,190 @@ export default function App() {
       assignAssetToCuadro,
       commitProjectChange,
       currentProject?.pages,
+      customAssets,
       findCuadroElementAtPoint,
+      handleInsertCustomAsset,
       handleInsertIcon,
       handleInsertShape,
       handleInsertTextBoxAt,
       handleInsertTextPreset,
       handleToggleDocumentBodyMode,
+      triggerBoingDrop,
     ]
   );
+
+  // Refs to read latest state cleanly inside global window drag listeners
+  const studioDragDepsRef = useRef({
+    currentProject,
+    activePage,
+    zoom,
+    handleDropStudioPayload,
+  });
+  studioDragDepsRef.current = {
+    currentProject,
+    activePage,
+    zoom,
+    handleDropStudioPayload,
+  };
+  const studioDragCleanupRef = useRef<(() => void) | null>(null);
+
+  const handleStartStudioDrag = useCallback(
+    (
+      payload: StudioDragPayload,
+      visual: StudioDragVisual,
+      e: React.PointerEvent<HTMLElement>
+    ) => {
+      if (e.button !== 0 && e.pointerType === 'mouse') return;
+      studioDragCleanupRef.current?.();
+
+      const startX = e.clientX;
+      const startY = e.clientY;
+      const dragId = crypto.randomUUID();
+      let activated = false;
+
+      const computeSheetHit = (
+        clientX: number,
+        clientY: number
+      ): StudioSheetHit | null => {
+        const els = document.elementsFromPoint(clientX, clientY);
+        const sheetEl = els.find((el) =>
+          el.hasAttribute('data-page-sheet')
+        ) as HTMLElement | undefined;
+        if (!sheetEl) return null;
+
+        const deps = studioDragDepsRef.current;
+        const pageIdAttr = sheetEl.getAttribute('data-page-id');
+        const targetPg =
+          (pageIdAttr
+            ? deps.currentProject?.pages.find((pg) => pg.id === pageIdAttr)
+            : undefined) ?? deps.activePage;
+        if (!targetPg) return null;
+
+        const rect = sheetEl.getBoundingClientRect();
+        if (rect.width < 10 || rect.height < 10) return null;
+        const zoomScale =
+          rect.width / Math.max(1, targetPg.widthMm) ||
+          SCENE_PX_PER_MM * deps.zoom;
+        const xMm = Number(
+          Math.max(
+            0,
+            Math.min(targetPg.widthMm, (clientX - rect.left) / zoomScale)
+          ).toFixed(2)
+        );
+        const yMm = Number(
+          Math.max(
+            0,
+            Math.min(targetPg.heightMm, (clientY - rect.top) / zoomScale)
+          ).toFixed(2)
+        );
+        const matchedCuadro =
+          payload.kind === 'asset-image'
+            ? findCuadroElementAtPoint(targetPg, xMm, yMm)
+            : null;
+
+        return {
+          pageId: targetPg.id,
+          xMm,
+          yMm,
+          zoomScale,
+          matchedCuadro,
+          sheetLeftPx: rect.left,
+          sheetTopPx: rect.top,
+        };
+      };
+
+      const cleanup = () => {
+        window.removeEventListener('pointermove', onPointerMove);
+        window.removeEventListener('pointerup', onPointerUp);
+        window.removeEventListener('pointercancel', onPointerCancel);
+        window.removeEventListener('keydown', onKeyDown);
+        document.body.style.removeProperty('cursor');
+        document.body.style.removeProperty('user-select');
+        studioDragCleanupRef.current = null;
+      };
+
+      const onPointerMove = (ev: PointerEvent) => {
+        if (!activated) {
+          if (Math.hypot(ev.clientX - startX, ev.clientY - startY) < 6) {
+            return;
+          }
+          activated = true;
+          window.getSelection()?.removeAllRanges();
+          document.body.style.cursor = 'grabbing';
+          document.body.style.userSelect = 'none';
+        }
+        const sheetHit = computeSheetHit(ev.clientX, ev.clientY);
+        setActiveStudioDrag({
+          id: dragId,
+          payload,
+          visual,
+          startX,
+          startY,
+          clientX: ev.clientX,
+          clientY: ev.clientY,
+          sheetHit,
+        });
+      };
+
+      const suppressNextClick = () => {
+        const stopClick = (cev: MouseEvent) => {
+          const target = cev.target as HTMLElement | null;
+          if (target?.closest?.('[data-studio-draggable="true"]')) {
+            cev.preventDefault();
+            cev.stopPropagation();
+          }
+          window.removeEventListener('click', stopClick, true);
+        };
+        window.addEventListener('click', stopClick, true);
+        window.setTimeout(() => {
+          window.removeEventListener('click', stopClick, true);
+        }, 90);
+      };
+
+      const onPointerUp = (ev: PointerEvent) => {
+        cleanup();
+        if (!activated) return;
+        suppressNextClick();
+        const hit = computeSheetHit(ev.clientX, ev.clientY);
+        setActiveStudioDrag(null);
+        if (hit) {
+          studioDragDepsRef.current.handleDropStudioPayload(
+            payload as unknown as Record<string, unknown>,
+            hit.xMm,
+            hit.yMm,
+            hit.pageId
+          );
+        }
+      };
+
+      const onPointerCancel = () => {
+        cleanup();
+        if (activated) {
+          setActiveStudioDrag(null);
+        }
+      };
+
+      const onKeyDown = (kev: KeyboardEvent) => {
+        if (kev.key === 'Escape') {
+          cleanup();
+          setActiveStudioDrag(null);
+        }
+      };
+
+      studioDragCleanupRef.current = cleanup;
+      window.addEventListener('pointermove', onPointerMove);
+      window.addEventListener('pointerup', onPointerUp);
+      window.addEventListener('pointercancel', onPointerCancel);
+      window.addEventListener('keydown', onKeyDown);
+    },
+    [findCuadroElementAtPoint]
+  );
+
+  useEffect(() => {
+    return () => {
+      studioDragCleanupRef.current?.();
+    };
+  }, []);
 
   const handleChangeDocumentHtml = useCallback(
     (html: string) => {
@@ -4037,22 +4408,7 @@ export default function App() {
     [showToast]
   );
 
-  const handleInsertCustomAsset = useCallback(
-    (cAsset: SavedCustomAsset) => {
-      if (!activePage) return;
-      const cloned: PageShapeElement | PageDrawingElement = {
-        ...JSON.parse(JSON.stringify(cAsset.element)),
-        id: crypto.randomUUID(),
-        centerXMm: Number((activePage.widthMm / 2).toFixed(2)),
-        centerYMm: Number((activePage.heightMm / 2).toFixed(2)),
-      };
-      updateActivePageElements([...activePage.elements, cloned]);
-      setSelectedElementIds([cloned.id]);
-      setDrawingTool('select');
-      showToast(`"${cAsset.name}" insertado en la hoja.`);
-    },
-    [activePage, showToast, updateActivePageElements]
-  );
+
 
   const handleDeleteCustomAsset = useCallback(
     async (id: string) => {
@@ -6284,6 +6640,7 @@ export default function App() {
             setPrintCenterPageIds(undefined);
             setView('print');
           }}
+          onOpenScanner={() => setScannerOpen(true)}
           onSaveCvToRepo={async (proj) => {
             const personName = (proj.clientName ?? proj.name).replace(/^CV:\s*/i, '');
             const res = await saveCvToRepository(proj, personName, settings);
@@ -6389,10 +6746,14 @@ export default function App() {
               await updateAndPersistSettings(next);
             }}
             onOpenLeftTab={(tab) => {
+              setLeftRailCollapsed(false);
               setLeftTab(tab);
               setLeftDrawerOpen(true);
             }}
-            onToggleLeftDrawer={() => setLeftDrawerOpen((v) => !v)}
+            onToggleLeftDrawer={() => {
+              setLeftRailCollapsed(false);
+              setLeftDrawerOpen((v) => !v);
+            }}
             onToggleRightPanel={() => {
               if (helperOpen) {
                 setHelperOpen(false);
@@ -6401,8 +6762,11 @@ export default function App() {
                 setRightCollapsed((c) => !c);
               }
             }}
+            collapsed={ribbonCollapsed}
+            onToggleCollapse={() => setRibbonCollapsed((c) => !c)}
             onSaveVersionSnapshot={() => handleSaveVersionSnapshot()}
             onImportImages={() => fileInputRef.current?.click()}
+            onOpenScanner={() => setScannerOpen(true)}
             onImportDocument={() => documentInputRef.current?.click()}
             onImportFromUrl={() => setUrlModalOpen(true)}
             onPasteSystemClipboard={handlePasteSystemClipboard}
@@ -6502,8 +6866,10 @@ export default function App() {
           <div className="flex-1 flex min-h-0">
             <LeftStudioPanel
               drawerOpen={leftDrawerOpen}
+              railCollapsed={leftRailCollapsed}
               activeTab={leftTab}
               onSelectCategory={(cat) => {
+                setLeftRailCollapsed(false);
                 if (cat === 'select') {
                   handleSelectDrawingTool('select');
                   setTextEditingTarget('none');
@@ -6517,7 +6883,13 @@ export default function App() {
                   setLeftDrawerOpen(true);
                 }
               }}
+              onOpenDrawer={() => {
+                setLeftRailCollapsed(false);
+                setLeftDrawerOpen(true);
+              }}
               onCloseDrawer={() => setLeftDrawerOpen(false)}
+              onToggleRailCollapse={() => setLeftRailCollapsed((c) => !c)}
+              onStartStudioDrag={handleStartStudioDrag}
               activePage={activePage}
               pagesCount={currentProject.pages.length}
               selectedElementIds={selectedElementIds}
@@ -6561,6 +6933,7 @@ export default function App() {
               onAddFavoriteColor={handleAddFavoriteColor}
               onSaveCustomPalettes={handleSaveCustomPalettes}
               onImportImages={() => fileInputRef.current?.click()}
+              onOpenScanner={() => setScannerOpen(true)}
               onImportDocument={() => documentInputRef.current?.click()}
               onImportFromUrl={handleImportFromUrl}
               onPasteSystemClipboard={handlePasteSystemClipboard}
@@ -6778,6 +7151,11 @@ export default function App() {
               onCancelOnSheetCrop={() => setCropTargetId(null)}
               dragDropWobbleEnabled={settings.dragDropWobbleEnabled !== false}
               dragDropWobbleStrength={settings.dragDropWobbleStrength ?? 1}
+              boingDropEnabled={settings.boingDropEnabled !== false}
+              activeStudioDrag={activeStudioDrag}
+              boingDropTrigger={boingDropTrigger}
+              leftRailCollapsed={leftRailCollapsed}
+              onReopenLeftTools={() => setLeftRailCollapsed(false)}
               onDropStudioPayload={handleDropStudioPayload}
               leftTab={leftTab}
               onSelectDrawingTool={handleSelectDrawingTool}
@@ -6923,12 +7301,25 @@ export default function App() {
               config={settings.pricingConfig}
               swayEnabled={settings.dragDropWobbleEnabled !== false}
               swayStrength={settings.dragDropWobbleStrength ?? 1}
+              scanCount={scannerChargeCount}
+              onChangeScanCount={setScannerChargeCount}
               onOpenSettings={() => {
                 setSettingsInitialTab('calculadora');
                 setView('settings');
               }}
             />
           )}
+
+          <StudioDragOverlay
+            drag={activeStudioDrag}
+            activePage={activePage}
+            assets={assets}
+            customAssets={customAssets}
+            accentColor={settings.accentColor || '#6D28D9'}
+            drawingColor={drawingColor}
+            wobbleEnabled={settings.dragDropWobbleEnabled !== false}
+            wobbleStrength={settings.dragDropWobbleStrength ?? 1}
+          />
         </div>
       )}
 
@@ -6956,6 +7347,8 @@ export default function App() {
           onSavePrintJob={handleSavePrintJob}
           pricingCalculatorEnabled={settings.pricingCalculatorEnabled ?? false}
           pricingConfig={settings.pricingConfig}
+          scanCount={scannerChargeCount}
+          onChangeScanCount={setScannerChargeCount}
         />
       )}
 
@@ -7593,6 +7986,22 @@ export default function App() {
         onRefine={(note) => {
           void handleHelperRequestChanges(note);
         }}
+      />
+
+      {/* Hardware / Camera / File Scanner with Safety Verification */}
+      <ScannerModal
+        open={scannerOpen}
+        onClose={() => setScannerOpen(false)}
+        hasActiveProject={Boolean(view === 'editor' && currentProject && activePage)}
+        currencySymbol={settings.pricingConfig?.currencySymbol ?? 'RD$'}
+        scannerPrice={settings.pricingConfig?.scannerPrice ?? 20}
+        pricingCalculatorEnabled={settings.pricingCalculatorEnabled ?? false}
+        onEditAsImage={handleScannerEditAsImage}
+        onPrintDirect={handleScannerPrintDirect}
+        onSaveAssetOnly={handleScannerSaveAssetOnly}
+        onAddScanToCalculator={(count) =>
+          setScannerChargeCount((prev) => Math.max(0, prev + count))
+        }
       />
     </div>
   );
