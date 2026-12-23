@@ -1,3 +1,20 @@
+## 2026-12-23 — Scanner WIA Reliability Fix, Flatbed/ADF Selection, Local Desktop Bridge & Browser Paste/Launch
+
+- **Goal:** Fix `"No funciona el escaner aun conectada a la impresoa"` across both Windows Desktop (Electron WIA) and Web browser workflows:
+  1. **Windows WIA Hardware Acquisition Fixes (`electron/main.cjs`, `electron/preload.cjs`):**
+     - Added marker-delimited JSON extraction (`__PRINTAPP_JSON_START__` / `__PRINTAPP_JSON_END__`) and friendly Spanish translation (`translateWiaError`) for Windows WIA HRESULTs (`0x80210003`, `0x80210005`, `0x80210006`, `0x80210002`, `0x80210007`, `0x8021000A`, `0x80210015`, `0x80070005`).
+     - Extended `listWiaScanners` to inspect WIA `Type 0/1`, query `stisvc` service state, and list `Get-Printer` (`installedPrinters`) + `Win32_PnPEntity (Image)` devices for actionable diagnostics when a printer lacks an active WIA driver.
+     - Fixed silent scan acquisition in `acquireWiaScan`: added `paperSource` (`auto | flatbed | feeder`) setting WIA PropertyID `3088` (`2` Flatbed vs `1` Feeder) and scanning nested child `Items`, added `Set-NearestDpi` respecting WIA `SubType` ranges/lists, replaced fragile `WIA.ImageProcess` COM conversion with `.NET System.Drawing.Image` -> PNG output, updated `WIA.CommonDialog.ShowAcquireImage` parameters (`0` unspecified device + `anyFormat` + `CancelError=$false` + device-selector retry), and wired `sourceMode: 'auto'` so silent transfer errors automatically fall back to Windows WIA dialog.
+     - Added `printapp:open-windows-scan` IPC (`ms-scanner:` / `wiaacmgr.exe`) and a loopback HTTP companion server on `http://127.0.0.1:48921` (`/health`, `/scanners`, `/check`, `/scan`) with Private Network Access headers so browser sessions on Windows can scan through an open Print App Desktop instance.
+  2. **Platform Adapter & Scanner UX (`src/lib/platformAdapter.ts`, `src/components/ScannerModal.tsx`):**
+     - Added `paperSource`, `'auto'` `sourceMode`, `ScannerDiscoveryResult`, `openPlatformWindowsScan()`, and automatic `127.0.0.1:48921` probe/fallback (`bytesBase64` -> `Uint8Array`).
+     - Upgraded `ScannerModal`: added Flatbed/ADF selector, enabled WIA wizard button whenever WIA/bridge is available (showing installed printers diagnostics if auto-list is empty), replaced disabled web controls with 1-click **Reintentar conexión**, **Abrir Escáner de Windows** (`ms-scanner:`), **Pegar escaneo (Ctrl+V)** (plus global `paste` listener and modal drag & drop), and added multi-camera `<select>` switching in the Camera tab.
+- **Files updated:** `electron/main.cjs`, `electron/preload.cjs`, `src/lib/platformAdapter.ts`, `src/components/ScannerModal.tsx`, `docs/AI_CHANGELOG.md`.
+- **Tests run:** `node --check electron/main.cjs && node --check electron/preload.cjs`, `compile_applet` (`vite build`), and `lint_applet` (`tsc --noEmit`) — all passed with zero errors. (Physical Windows MFP/WIA hardware acquisition cannot be executed inside the Linux environment and should be smoke-tested directly on Windows.)
+- **Remaining work:** Test WIA scan (Flatbed & ADF) and browser-to-desktop local bridge on a Windows PC with the printer connected.
+
+---
+
 ## 2026-12-23 — Hardware/Camera Scanner Integration + Safety Guard + Dedicated $20 Scanner Pricing Button
 
 - **Goal:** Add end-to-end **Escáner** support and a dedicated **$20 Scanner fee** in the pricing calculator:

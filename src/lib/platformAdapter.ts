@@ -105,7 +105,8 @@ export interface ScannerAcquireOptions {
   deviceId?: string;
   dpi?: 150 | 200 | 300 | 600;
   colorMode?: 'color' | 'grayscale' | 'bw';
-  sourceMode?: 'silent' | 'dialog';
+  sourceMode?: 'auto' | 'silent' | 'dialog';
+  paperSource?: 'auto' | 'flatbed' | 'feeder';
 }
 
 export interface ScannerAcquireResult {
@@ -116,6 +117,17 @@ export interface ScannerAcquireResult {
   mimeType?: string;
   fileName?: string;
   deviceName?: string;
+  message?: string;
+  viaLocalBridge?: boolean;
+}
+
+export interface ScannerDiscoveryResult {
+  ok: boolean;
+  supported: boolean;
+  devices: ScannerDeviceInfo[];
+  installedPrinters?: string[];
+  wiaServiceStatus?: string;
+  viaLocalBridge?: boolean;
   message?: string;
 }
 
@@ -133,14 +145,10 @@ export interface PrintAppDesktopBridge extends LaycoDesktopBridge {
     bytes: Uint8Array
   ) => Promise<{ ok: boolean; filePath?: string; message?: string }>;
   openFolder?: (folderPath: string) => Promise<{ ok: boolean; message?: string }>;
-  listScanners?: () => Promise<{
-    ok: boolean;
-    supported: boolean;
-    devices: ScannerDeviceInfo[];
-    message?: string;
-  }>;
+  listScanners?: () => Promise<ScannerDiscoveryResult>;
   checkScannerConnection?: (deviceId: string) => Promise<ScannerConnectionCheckResult>;
   scanDocument?: (options?: ScannerAcquireOptions) => Promise<ScannerAcquireResult>;
+  openWindowsScan?: () => Promise<{ ok: boolean }>;
   onUpdateStatus: (
     callback: (payload: DesktopUpdateStatus) => void
   ) => () => void;
@@ -176,22 +184,69 @@ export function getPlatformEnvironmentInfo(): PlatformEnvironmentInfo {
   };
 }
 
-export async function listPlatformScanners(): Promise<{
-  ok: boolean;
-  supported: boolean;
-  devices: ScannerDeviceInfo[];
-  message?: string;
-}> {
+const LOCAL_SCANNER_BRIDGE_URL = 'http://127.0.0.1:48921';
+
+function decodeBase64ToUint8Array(base64: string): Uint8Array {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes;
+}
+
+async function fetchLocalBridgeJson<T>(
+  routePath: string,
+  options: { method?: 'GET' | 'POST'; body?: unknown; timeoutMs: number }
+): Promise<T | null> {
+  if (typeof fetch !== 'function') return null;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), options.timeoutMs);
+  try {
+    const res = await fetch(`${LOCAL_SCANNER_BRIDGE_URL}${routePath}`, {
+      method: options.method ?? 'GET',
+      headers: options.body !== undefined ? { 'Content-Type': 'application/json' } : undefined,
+      body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+      signal: controller.signal,
+    });
+    if (!res.ok) return null;
+    return (await res.json()) as T;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function isLocalScannerBridgeAlive(): Promise<boolean> {
+  const health = await fetchLocalBridgeJson<{ ok?: boolean }>('/health', {
+    method: 'GET',
+    timeoutMs: 1100,
+  });
+  return Boolean(health?.ok);
+}
+
+export async function listPlatformScanners(): Promise<ScannerDiscoveryResult> {
   const bridge = window.printAppDesktop;
   if (bridge?.isElectron && typeof bridge.listScanners === 'function') {
     return bridge.listScanners();
+  }
+  if (await isLocalScannerBridgeAlive()) {
+    const remote = await fetchLocalBridgeJson<ScannerDiscoveryResult>('/scanners', {
+      method: 'GET',
+      timeoutMs: 17000,
+    });
+    if (remote) {
+      return { ...remote, viaLocalBridge: true };
+    }
   }
   return {
     ok: false,
     supported: false,
     devices: [],
+    installedPrinters: [],
     message:
-      'La detección directa de impresora/escáner USB o Wi-Fi por WIA funciona en la app de escritorio Windows. En el navegador puedes usar Cámara en vivo o subir el escaneo.',
+      'El navegador web no puede acceder por sí solo al puerto USB/WIA de tu impresora. Si abres Print App Desktop en esta PC se conectará automáticamente; también puedes abrir "Escáner de Windows" y pegar aquí con Ctrl+V.',
   };
 }
 
@@ -201,6 +256,14 @@ export async function checkPlatformScannerConnection(
   const bridge = window.printAppDesktop;
   if (bridge?.isElectron && typeof bridge.checkScannerConnection === 'function') {
     return bridge.checkScannerConnection(deviceId);
+  }
+  if (await isLocalScannerBridgeAlive()) {
+    const remote = await fetchLocalBridgeJson<ScannerConnectionCheckResult>('/check', {
+      method: 'POST',
+      body: { deviceId },
+      timeoutMs: 20000,
+    });
+    if (remote) return remote;
   }
   return {
     ok: false,
@@ -217,11 +280,44 @@ export async function scanPlatformDocument(
   if (bridge?.isElectron && typeof bridge.scanDocument === 'function') {
     return bridge.scanDocument(options);
   }
+  if (await isLocalScannerBridgeAlive()) {
+    const remote = await fetchLocalBridgeJson<
+      Omit<ScannerAcquireResult, 'bytes'> & { bytesBase64?: string }
+    >('/scan', {
+      method: 'POST',
+      body: options,
+      timeoutMs: 115000,
+    });
+    if (remote) {
+      return {
+        ...remote,
+        bytes: remote.bytesBase64 ? decodeBase64ToUint8Array(remote.bytesBase64) : undefined,
+        viaLocalBridge: true,
+      };
+    }
+  }
   return {
     ok: false,
     supported: false,
-    message: 'El escaneo directo WIA está disponible en la versión instalada de Windows.',
+    message: 'El escaneo directo WIA requiere Print App instalado en Windows (o abierto en segundo plano).',
   };
+}
+
+export async function openPlatformWindowsScan(): Promise<{ ok: boolean; via: 'electron' | 'uri' }> {
+  const bridge = window.printAppDesktop;
+  if (bridge?.isElectron && typeof bridge.openWindowsScan === 'function') {
+    const res = await bridge.openWindowsScan();
+    return { ok: Boolean(res?.ok), via: 'electron' };
+  }
+  if (typeof document !== 'undefined') {
+    const link = document.createElement('a');
+    link.href = 'ms-scanner:';
+    link.style.display = 'none';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  }
+  return { ok: true, via: 'uri' };
 }
 
 export async function saveBlobToUserDevice(

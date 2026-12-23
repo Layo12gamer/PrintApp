@@ -3,7 +3,9 @@ import {
   AlertTriangle,
   Camera,
   CheckCircle2,
+  ClipboardPaste,
   CreditCard,
+  ExternalLink,
   FileImage,
   FolderUp,
   ImagePlus,
@@ -24,6 +26,8 @@ import {
   checkPlatformScannerConnection,
   getPlatformEnvironmentInfo,
   listPlatformScanners,
+  openPlatformWindowsScan,
+  readPlatformClipboardImages,
   scanPlatformDocument,
   type ScannerConnectionCheckResult,
   type ScannerDeviceInfo,
@@ -63,9 +67,14 @@ interface IntegrityCheck {
   message: string;
 }
 
-async function bytesToFile(bytes: Uint8Array, fileName: string, mimeType: string): Promise<File> {
-  const safeCopy = new Uint8Array(bytes.byteLength);
-  safeCopy.set(bytes);
+async function bytesToFile(
+  bytes: Uint8Array | ArrayLike<number>,
+  fileName: string,
+  mimeType: string
+): Promise<File> {
+  const normalized = bytes instanceof Uint8Array ? bytes : Uint8Array.from(bytes);
+  const safeCopy = new Uint8Array(normalized.byteLength);
+  safeCopy.set(normalized);
   return new File([safeCopy.buffer], fileName, { type: mimeType });
 }
 
@@ -220,25 +229,34 @@ export const ScannerModal: React.FC<ScannerModalProps> = ({
   const env = useMemo(() => getPlatformEnvironmentInfo(), []);
   const isElectron = env.runtime === 'electron';
 
-  const [sourceTab, setSourceTab] = useState<SourceTab>(isElectron ? 'wia' : 'camera');
+  const [sourceTab, setSourceTab] = useState<SourceTab>('wia');
+  const [wiaSupported, setWiaSupported] = useState<boolean>(isElectron);
+  const [viaLocalBridge, setViaLocalBridge] = useState(false);
   const [devices, setDevices] = useState<ScannerDeviceInfo[]>([]);
+  const [installedPrinters, setInstalledPrinters] = useState<string[]>([]);
+  const [wiaServiceStatus, setWiaServiceStatus] = useState<string | undefined>(undefined);
   const [selectedDeviceId, setSelectedDeviceId] = useState('');
   const [discovering, setDiscovering] = useState(false);
   const [checkingConn, setCheckingConn] = useState(false);
   const [connResult, setConnResult] = useState<ScannerConnectionCheckResult | null>(null);
   const [scannerBanner, setScannerBanner] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [infoToast, setInfoToast] = useState<string | null>(null);
 
   const [dpi, setDpi] = useState<150 | 200 | 300 | 600>(300);
   const [scanColor, setScanColor] = useState<'color' | 'grayscale' | 'bw'>('color');
+  const [paperSource, setPaperSource] = useState<'auto' | 'flatbed' | 'feeder'>('auto');
   const [paperPreset, setPaperPreset] = useState<PaperPresetId>('Carta');
   const [scanning, setScanning] = useState(false);
+  const [isDraggingFile, setIsDraggingFile] = useState(false);
 
   // Camera state
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const [cameraReady, setCameraReady] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
+  const [videoDevices, setVideoDevices] = useState<MediaDeviceInfo[]>([]);
+  const [selectedCameraId, setSelectedCameraId] = useState<string>('');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   // Acquired scan & post-scan "Seguro de verificación"
@@ -259,6 +277,8 @@ export const ScannerModal: React.FC<ScannerModalProps> = ({
   const [addScanCharge, setAddScanCharge] = useState(pricingCalculatorEnabled);
   const [committing, setCommitting] = useState(false);
 
+  const wiaAvailable = isElectron || wiaSupported;
+
   const stopCamera = useCallback(() => {
     if (streamRef.current) {
       streamRef.current.getTracks().forEach((t) => t.stop());
@@ -276,13 +296,19 @@ export const ScannerModal: React.FC<ScannerModalProps> = ({
     setConnResult(null);
     try {
       const res = await listPlatformScanners();
+      setWiaSupported(res.supported);
+      setViaLocalBridge(Boolean(res.viaLocalBridge));
       setDevices(res.devices);
+      setInstalledPrinters(res.installedPrinters ?? []);
+      setWiaServiceStatus(res.wiaServiceStatus);
       if (res.devices.length > 0) {
         setSelectedDeviceId((prev) =>
           res.devices.some((d) => d.id === prev) ? prev : res.devices[0].id
         );
         setScannerBanner(
-          `${res.devices.length} ${res.devices.length === 1 ? 'escáner detectado' : 'escáneres detectados'} vía Windows WIA.`
+          res.viaLocalBridge
+            ? `${res.devices.length} ${res.devices.length === 1 ? 'escáner conectado' : 'escáneres conectados'} mediante Print App Desktop (puente local).`
+            : `${res.devices.length} ${res.devices.length === 1 ? 'escáner detectado' : 'escáneres detectados'} vía Windows WIA.`
         );
       } else {
         setSelectedDeviceId('');
@@ -295,40 +321,96 @@ export const ScannerModal: React.FC<ScannerModalProps> = ({
     }
   }, []);
 
-  const startCamera = useCallback(async () => {
-    stopCamera();
-    setCameraError(null);
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      setCameraError('Este navegador/equipo no expone acceso directo a cámara. Usa "Subir archivo" o Windows WIA.');
-      return;
-    }
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: {
-          facingMode: 'environment',
-          width: { ideal: 1920 },
-          height: { ideal: 1080 },
-        },
-        audio: false,
-      });
-      streamRef.current = stream;
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream;
-        await videoRef.current.play().catch(() => undefined);
+  const startCamera = useCallback(
+    async (deviceIdOverride?: string) => {
+      stopCamera();
+      setCameraError(null);
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        setCameraError(
+          'Este navegador o equipo no permite acceso directo a cámara. Usa "Subir escaneo" o Ctrl+V.'
+        );
+        return;
       }
-      setCameraReady(true);
-    } catch {
-      setCameraError('No se pudo activar la cámara (permiso denegado o sin cámara conectada).');
-    }
-  }, [stopCamera]);
+      const targetId = deviceIdOverride ?? selectedCameraId;
+      try {
+        const videoConstraints: MediaTrackConstraints = targetId
+          ? {
+              deviceId: { exact: targetId },
+              width: { ideal: 1920 },
+              height: { ideal: 1080 },
+            }
+          : {
+              facingMode: 'environment',
+              width: { ideal: 1920 },
+              height: { ideal: 1080 },
+            };
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: videoConstraints,
+          audio: false,
+        });
+        streamRef.current = stream;
+        if (videoRef.current) {
+          videoRef.current.srcObject = stream;
+          await videoRef.current.play().catch(() => undefined);
+        }
+        setCameraReady(true);
 
+        if (navigator.mediaDevices.enumerateDevices) {
+          const all = await navigator.mediaDevices.enumerateDevices();
+          const cams = all.filter((d) => d.kind === 'videoinput');
+          setVideoDevices(cams);
+          if (!targetId && cams.length > 0) {
+            const activeTrackId = stream.getVideoTracks()[0]?.getSettings()?.deviceId;
+            setSelectedCameraId(activeTrackId || cams[0].deviceId);
+          }
+        }
+      } catch {
+        setCameraError(
+          'No se pudo activar la cámara (permiso denegado o sin webcam conectada).'
+        );
+      }
+    },
+    [selectedCameraId, stopCamera]
+  );
+
+  const loadRawScanFromFile = useCallback(
+    async (file: File, deviceLabel: string) => {
+      setErrorMsg(null);
+      setInfoToast(null);
+      const url = URL.createObjectURL(file);
+      try {
+        const img = await loadImageFromUrl(url);
+        const check = analyzeImageIntegrity(img);
+        setRawScanUrl((prev) => {
+          if (prev) URL.revokeObjectURL(prev);
+          return url;
+        });
+        setRawScanName(file.name || 'Escaneo.png');
+        setRawDeviceLabel(deviceLabel);
+        setIntegrity(check);
+        setSafetyConfirmed(check.passed);
+        setRotationDeg(0);
+        setTrimMarginPct(0);
+        setEnhanceDocument(true);
+        setGrayscaleOutput(scanColor !== 'color');
+      } catch (err) {
+        URL.revokeObjectURL(url);
+        setErrorMsg(
+          err instanceof Error ? err.message : 'No se pudo cargar la imagen capturada.'
+        );
+      }
+    },
+    [scanColor]
+  );
+
+  // Discover scanners on modal open + handle camera lifecycle
   useEffect(() => {
     if (!open) {
       stopCamera();
       return;
     }
     setAddScanCharge(pricingCalculatorEnabled);
-    if (isElectron && sourceTab === 'wia') {
+    if (sourceTab === 'wia') {
       void refreshScanners();
     }
     if (sourceTab === 'camera' && !rawScanUrl) {
@@ -339,7 +421,31 @@ export const ScannerModal: React.FC<ScannerModalProps> = ({
     return () => {
       stopCamera();
     };
-  }, [open, sourceTab, isElectron, rawScanUrl, pricingCalculatorEnabled, refreshScanners, startCamera, stopCamera]);
+  }, [open, sourceTab, rawScanUrl, pricingCalculatorEnabled, refreshScanners, startCamera, stopCamera]);
+
+  // Global Ctrl+V clipboard image paste listener while acquiring scan
+  useEffect(() => {
+    if (!open || rawScanUrl) return;
+    const handlePaste = (e: ClipboardEvent) => {
+      const items = e.clipboardData?.items;
+      if (!items) return;
+      for (const item of Array.from(items)) {
+        if (item.type.startsWith('image/')) {
+          const blob = item.getAsFile();
+          if (blob) {
+            e.preventDefault();
+            const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+            const ext = item.type.includes('png') ? 'png' : 'jpg';
+            const file = new File([blob], `Escaneo_Pegado_${stamp}.${ext}`, { type: item.type });
+            void loadRawScanFromFile(file, 'Portapapeles (Ctrl+V)');
+            return;
+          }
+        }
+      }
+    };
+    window.addEventListener('paste', handlePaste);
+    return () => window.removeEventListener('paste', handlePaste);
+  }, [open, rawScanUrl, loadRawScanFromFile]);
 
   useEffect(() => {
     return () => {
@@ -352,30 +458,6 @@ export const ScannerModal: React.FC<ScannerModalProps> = ({
       if (processedPreviewUrl) URL.revokeObjectURL(processedPreviewUrl);
     };
   }, [processedPreviewUrl]);
-
-  const loadRawScanFromFile = useCallback(async (file: File, deviceLabel: string) => {
-    setErrorMsg(null);
-    const url = URL.createObjectURL(file);
-    try {
-      const img = await loadImageFromUrl(url);
-      const check = analyzeImageIntegrity(img);
-      setRawScanUrl((prev) => {
-        if (prev) URL.revokeObjectURL(prev);
-        return url;
-      });
-      setRawScanName(file.name || 'Escaneo.png');
-      setRawDeviceLabel(deviceLabel);
-      setIntegrity(check);
-      setSafetyConfirmed(check.passed);
-      setRotationDeg(0);
-      setTrimMarginPct(0);
-      setEnhanceDocument(true);
-      setGrayscaleOutput(scanColor !== 'color');
-    } catch (err) {
-      URL.revokeObjectURL(url);
-      setErrorMsg(err instanceof Error ? err.message : 'No se pudo cargar la imagen capturada.');
-    }
-  }, [scanColor]);
 
   // Rebuild processed preview whenever user rotates/enhances/trims
   useEffect(() => {
@@ -434,32 +516,27 @@ export const ScannerModal: React.FC<ScannerModalProps> = ({
     }
   };
 
-  const handleRunWiaScan = async (mode: 'silent' | 'dialog') => {
+  const handleRunWiaScan = async (mode: 'auto' | 'dialog') => {
     setScanning(true);
     setErrorMsg(null);
+    setInfoToast(null);
     try {
-      if (mode === 'silent' && selectedDeviceId) {
-        const preCheck = await checkPlatformScannerConnection(selectedDeviceId);
-        setConnResult(preCheck);
-        if (!preCheck.connected) {
-          setErrorMsg(preCheck.message);
-          setScanning(false);
-          return;
-        }
-      }
       const res = await scanPlatformDocument({
         deviceId: selectedDeviceId || undefined,
         dpi,
         colorMode: scanColor,
+        paperSource,
         sourceMode: mode,
       });
       if (res.canceled) {
-        setScanning(false);
+        setInfoToast('Escaneo cancelado antes de finalizar.');
         return;
       }
       if (!res.ok || !res.bytes) {
-        setErrorMsg(res.message || 'No se pudo completar el escaneo desde la impresora.');
-        setScanning(false);
+        setErrorMsg(
+          res.message ||
+            'No se pudo completar el escaneo desde la impresora. Prueba el Asistente WIA de Windows.'
+        );
         return;
       }
       const file = await bytesToFile(
@@ -472,6 +549,48 @@ export const ScannerModal: React.FC<ScannerModalProps> = ({
       setErrorMsg(err instanceof Error ? err.message : 'Error inesperado al escanear.');
     } finally {
       setScanning(false);
+    }
+  };
+
+  const handlePasteFromClipboardButton = async () => {
+    setErrorMsg(null);
+    setInfoToast(null);
+    try {
+      const imgs = await readPlatformClipboardImages();
+      if (imgs.length === 0) {
+        setErrorMsg(
+          'No hay ninguna imagen en el portapapeles todavía. Escanea o copia la imagen y vuelve a intentar (o presiona Ctrl+V).'
+        );
+        return;
+      }
+      const first = imgs[0];
+      const file = new File([first.blob], first.name, { type: first.mimeType });
+      await loadRawScanFromFile(file, 'Portapapeles');
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : 'No se pudo leer el portapapeles. Presiona Ctrl+V directamente en esta ventana.'
+      );
+    }
+  };
+
+  const handleLaunchWindowsScan = async () => {
+    setErrorMsg(null);
+    await openPlatformWindowsScan();
+    setInfoToast(
+      'Se intentó abrir la app Escáner de Windows. Al terminar de escanear, copia la imagen (Ctrl+C) o guárdala y pégala/arrástrala aquí.'
+    );
+  };
+
+  const handleDropFiles = (e: React.DragEvent) => {
+    e.preventDefault();
+    setIsDraggingFile(false);
+    const file = e.dataTransfer.files?.[0];
+    if (file && file.type.startsWith('image/')) {
+      void loadRawScanFromFile(file, 'Archivo arrastrado');
+    } else if (file) {
+      setErrorMsg('Por favor arrastra una imagen escaneada (PNG, JPG, WebP o BMP).');
     }
   };
 
@@ -504,6 +623,7 @@ export const ScannerModal: React.FC<ScannerModalProps> = ({
     setProcessedFile(null);
     setIntegrity(null);
     setErrorMsg(null);
+    setInfoToast(null);
   };
 
   const buildCommitOptions = (): ScannerCommitOptions => ({
@@ -516,7 +636,9 @@ export const ScannerModal: React.FC<ScannerModalProps> = ({
   const handleCommit = async (action: 'edit' | 'print' | 'asset') => {
     if (!processedFile) return;
     if (!safetyConfirmed) {
-      setErrorMsg('Activa la confirmación del seguro de verificación o vuelve a escanear antes de continuar.');
+      setErrorMsg(
+        'Activa la confirmación del seguro de verificación o vuelve a escanear antes de continuar.'
+      );
       return;
     }
     setCommitting(true);
@@ -547,8 +669,20 @@ export const ScannerModal: React.FC<ScannerModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-label="Escáner de documentos e imágenes"
+      onDragOver={(e) => {
+        if (!rawScanUrl) {
+          e.preventDefault();
+          setIsDraggingFile(true);
+        }
+      }}
+      onDragLeave={() => setIsDraggingFile(false)}
+      onDrop={!rawScanUrl ? handleDropFiles : undefined}
     >
-      <div className="layco-panel border rounded-2xl shadow-2xl w-full max-w-4xl max-h-[92vh] flex flex-col overflow-hidden layco-reveal">
+      <div
+        className={`layco-panel border rounded-2xl shadow-2xl w-full max-w-4xl max-h-[92vh] flex flex-col overflow-hidden layco-reveal transition-all ${
+          isDraggingFile ? 'ring-2 ring-[var(--layco-accent)]' : ''
+        }`}
+      >
         {/* Header */}
         <div className="layco-header-grad px-5 py-3.5 border-b border-[var(--layco-border)] flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
@@ -560,7 +694,7 @@ export const ScannerModal: React.FC<ScannerModalProps> = ({
                 Escáner de Impresora y Digitalización Segura
               </h2>
               <p className="text-[11px] text-slate-500 dark:text-zinc-400 truncate">
-                Conecta tu multifunción, verifica la captura con el seguro de calidad y edita o imprime al instante
+                Conecta tu multifunción, pega con Ctrl+V o captura en vivo con seguro de calidad
               </p>
             </div>
           </div>
@@ -583,7 +717,7 @@ export const ScannerModal: React.FC<ScannerModalProps> = ({
         {/* Source tabs */}
         {!rawScanUrl && (
           <div className="px-5 pt-3.5 pb-2 border-b border-[var(--layco-border)] flex flex-wrap items-center justify-between gap-2 shrink-0">
-            <div className="flex items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
               <button
                 type="button"
                 onClick={() => setSourceTab('wia')}
@@ -612,11 +746,14 @@ export const ScannerModal: React.FC<ScannerModalProps> = ({
                 }`}
               >
                 <FolderUp className="w-3.5 h-3.5" />
-                <span>Subir escaneo</span>
+                <span>Subir / Pegar (Ctrl+V)</span>
               </button>
             </div>
             <span className="text-[11px] text-slate-500 dark:text-zinc-400">
-              Entorno: <strong className="text-slate-800 dark:text-zinc-200">{env.platformLabel}</strong>
+              Entorno:{' '}
+              <strong className="text-slate-800 dark:text-zinc-200">
+                {viaLocalBridge ? 'Web + Puente Desktop Windows' : env.platformLabel}
+              </strong>
             </span>
           </div>
         )}
@@ -630,238 +767,391 @@ export const ScannerModal: React.FC<ScannerModalProps> = ({
             </div>
           )}
 
+          {infoToast && !errorMsg && (
+            <div className="rounded-xl border border-emerald-300 dark:border-emerald-800 bg-emerald-50/90 dark:bg-emerald-950/40 px-3.5 py-2.5 flex items-start gap-2.5 text-xs text-emerald-900 dark:text-emerald-200">
+              <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald-600 dark:text-emerald-400" />
+              <div className="flex-1">{infoToast}</div>
+            </div>
+          )}
+
           {/* STEP 1: ACQUIRE */}
           {!rawScanUrl ? (
             <>
               {sourceTab === 'wia' && (
-                <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-                  <div className="lg:col-span-7 space-y-3 rounded-2xl border border-[var(--layco-border)] layco-surface p-4">
-                    <div className="flex items-center justify-between gap-2">
-                      <h3 className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
-                        <Printer className="w-4 h-4 layco-accent-text" />
-                        Dispositivos de escaneo conectados
-                      </h3>
-                      <button
-                        type="button"
-                        onClick={() => void refreshScanners()}
-                        disabled={discovering || !isElectron}
-                        className="inline-flex items-center gap-1 h-7 px-2.5 rounded-lg layco-neutral-btn text-[11px] font-semibold cursor-pointer disabled:opacity-50"
-                      >
-                        <RefreshCw className={`w-3 h-3 ${discovering ? 'animate-spin' : ''}`} />
-                        <span>Buscar</span>
-                      </button>
-                    </div>
-
-                    {!isElectron ? (
-                      <div className="rounded-xl border border-dashed border-[var(--layco-border)] p-4 space-y-2.5 text-xs">
-                        <div className="flex items-center gap-2 font-semibold text-slate-800 dark:text-white">
-                          <MonitorSmartphone className="w-4 h-4 layco-accent-text" />
-                          Estás usando la versión web en navegador
+                <>
+                  {!wiaAvailable ? (
+                    <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+                      {/* Web status + local bridge retry */}
+                      <div className="lg:col-span-7 space-y-3 rounded-2xl border border-[var(--layco-border)] layco-surface p-4">
+                        <div className="flex items-center justify-between gap-2">
+                          <h3 className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                            <MonitorSmartphone className="w-4 h-4 layco-accent-text" />
+                            Conexión desde navegador web
+                          </h3>
+                          <button
+                            type="button"
+                            onClick={() => void refreshScanners()}
+                            disabled={discovering}
+                            className="inline-flex items-center gap-1 h-7 px-2.5 rounded-lg layco-neutral-btn text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                          >
+                            <RefreshCw className={`w-3 h-3 ${discovering ? 'animate-spin' : ''}`} />
+                            <span>Reintentar conexión</span>
+                          </button>
                         </div>
-                        <p className="text-slate-600 dark:text-zinc-300 leading-relaxed">
-                          Los navegadores bloquean el acceso directo por USB/WIA al hardware de impresión. En el instalador de <strong>Print App para Windows</strong> la impresora multifunción aparece aquí automáticamente; desde el navegador puedes usar <strong>Cámara en vivo</strong> o <strong>Subir escaneo</strong> con todas las herramientas de seguro y edición intactas.
+
+                        <p className="text-xs text-slate-600 dark:text-zinc-300 leading-relaxed">
+                          Por seguridad del navegador, Chrome/Edge no permiten leer directamente el controlador USB/WIA de tu impresora sin un puente local. Tienes dos formas inmediatas de escanear:
                         </p>
-                        <div className="flex flex-wrap gap-2 pt-1">
+
+                        <div className="rounded-xl border border-[var(--layco-border)] bg-black/[0.02] dark:bg-white/[0.03] p-3 space-y-1.5 text-xs">
+                          <div className="font-semibold text-slate-900 dark:text-white">
+                            Opción A — Conexión directa 1 clic (Print App Desktop)
+                          </div>
+                          <p className="text-[11px] text-slate-600 dark:text-zinc-400">
+                            Si tienes instalada la versión de escritorio de Print App, ábrela en tu PC y presiona <strong>Reintentar conexión</strong>: esta web detectará automáticamente tu impresora por puente local.
+                          </p>
+                        </div>
+
+                        <div className="rounded-xl border border-[var(--layco-border)] bg-black/[0.02] dark:bg-white/[0.03] p-3 space-y-2 text-xs">
+                          <div className="font-semibold text-slate-900 dark:text-white">
+                            Opción B — Escáner nativo de Windows + Pegar (Ctrl+V)
+                          </div>
+                          <p className="text-[11px] text-slate-600 dark:text-zinc-400">
+                            Abre la app <strong>Escáner de Windows</strong> (o HP Smart / Epson Scan), digitaliza la hoja, presiona <strong>Ctrl+C</strong> o guarda la imagen y pégala/arrástrala aquí.
+                          </p>
+                          <div className="flex flex-wrap gap-2 pt-0.5">
+                            <button
+                              type="button"
+                              onClick={() => void handleLaunchWindowsScan()}
+                              className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg layco-accent-btn text-xs font-semibold cursor-pointer"
+                            >
+                              <ExternalLink className="w-3.5 h-3.5" />
+                              <span>Abrir Escáner de Windows</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handlePasteFromClipboardButton()}
+                              className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg layco-neutral-btn text-xs font-semibold cursor-pointer"
+                            >
+                              <ClipboardPaste className="w-3.5 h-3.5 layco-accent-text" />
+                              <span>Pegar escaneo (Ctrl+V)</span>
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Quick browser acquisition methods */}
+                      <div className="lg:col-span-5 space-y-3 rounded-2xl border border-[var(--layco-border)] layco-surface p-4 flex flex-col justify-between">
+                        <div className="space-y-2.5">
+                          <h3 className="text-xs font-bold text-slate-900 dark:text-white">
+                            Captura rápida en este equipo
+                          </h3>
+                          <p className="text-[11px] text-slate-500 dark:text-zinc-400 leading-relaxed">
+                            Cualquier imagen que subas, pegues o captures pasa por el <strong>Seguro de verificación</strong> (hoja en blanco, rotación 90°, limpieza de fondo y recorte).
+                          </p>
+
+                          <div>
+                            <span className="text-[11px] font-medium text-slate-600 dark:text-zinc-300 block mb-1">
+                              Hoja destino
+                            </span>
+                            <div className="grid grid-cols-3 gap-1.5">
+                              {(['Carta', 'A4', 'Oficio'] as PaperPresetId[]).map((preset) => (
+                                <button
+                                  key={preset}
+                                  type="button"
+                                  onClick={() => setPaperPreset(preset)}
+                                  className={`h-8 rounded-lg text-xs font-semibold cursor-pointer ${
+                                    paperPreset === preset ? 'layco-pill-active' : 'layco-neutral-btn'
+                                  }`}
+                                >
+                                  {preset}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="space-y-2 pt-3 border-t border-[var(--layco-border)]">
+                          <button
+                            type="button"
+                            onClick={() => fileInputRef.current?.click()}
+                            className="w-full h-10 rounded-xl layco-accent-btn text-xs font-bold flex items-center justify-center gap-2 cursor-pointer"
+                          >
+                            <Upload className="w-4 h-4" />
+                            <span>Seleccionar imagen escaneada</span>
+                          </button>
                           <button
                             type="button"
                             onClick={() => setSourceTab('camera')}
-                            className="h-8 px-3 rounded-lg layco-accent-btn text-xs font-semibold cursor-pointer"
+                            className="w-full h-9 rounded-xl layco-neutral-btn text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer"
                           >
-                            Usar cámara ahora
+                            <Camera className="w-4 h-4 layco-accent-text" />
+                            <span>Capturar con cámara en vivo</span>
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+                      {/* Connected WIA hardware */}
+                      <div className="lg:col-span-7 space-y-3 rounded-2xl border border-[var(--layco-border)] layco-surface p-4">
+                        <div className="flex items-center justify-between gap-2">
+                          <h3 className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                            <Printer className="w-4 h-4 layco-accent-text" />
+                            Dispositivos de escaneo conectados
+                          </h3>
+                          <button
+                            type="button"
+                            onClick={() => void refreshScanners()}
+                            disabled={discovering}
+                            className="inline-flex items-center gap-1 h-7 px-2.5 rounded-lg layco-neutral-btn text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                          >
+                            <RefreshCw className={`w-3 h-3 ${discovering ? 'animate-spin' : ''}`} />
+                            <span>Buscar</span>
+                          </button>
+                        </div>
+
+                        <div className="space-y-2.5">
+                          {scannerBanner && (
+                            <div className="text-[11px] text-slate-600 dark:text-zinc-300 leading-relaxed">
+                              {scannerBanner}
+                            </div>
+                          )}
+
+                          {devices.length > 0 ? (
+                            <div className="space-y-1.5">
+                              {devices.map((dev) => {
+                                const active = dev.id === selectedDeviceId;
+                                return (
+                                  <button
+                                    key={dev.id}
+                                    type="button"
+                                    onClick={() => {
+                                      setSelectedDeviceId(dev.id);
+                                      setConnResult(null);
+                                    }}
+                                    className={`w-full text-left px-3 py-2.5 rounded-xl border transition-all cursor-pointer flex items-center justify-between gap-2 ${
+                                      active
+                                        ? 'border-[var(--layco-accent)] bg-[var(--layco-accent-soft)]'
+                                        : 'border-[var(--layco-border)] hover:border-[var(--layco-accent)]'
+                                    }`}
+                                  >
+                                    <div className="min-w-0">
+                                      <div className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                                        {dev.name}
+                                      </div>
+                                      <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 truncate">
+                                        {[dev.manufacturer, dev.port].filter(Boolean).join(' · ') ||
+                                          'Controlador WIA listo'}
+                                      </div>
+                                    </div>
+                                    {active && (
+                                      <CheckCircle2 className="w-4 h-4 layco-accent-text shrink-0" />
+                                    )}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          ) : (
+                            <div className="rounded-xl border border-dashed border-[var(--layco-border)] p-4 text-xs text-slate-600 dark:text-zinc-300 space-y-2">
+                              <div>
+                                {discovering
+                                  ? 'Buscando impresoras y escáneres WIA...'
+                                  : 'No se listaron escáneres WIA automáticos todavía.'}
+                              </div>
+                              {installedPrinters.length > 0 && (
+                                <div className="text-[11px] text-slate-500 dark:text-zinc-400">
+                                  Impresoras instaladas en Windows: <strong>{installedPrinters.join(', ')}</strong>
+                                  {wiaServiceStatus && ` · Servicio WIA: ${wiaServiceStatus}`}
+                                </div>
+                              )}
+                              <div className="flex flex-wrap gap-2 pt-1">
+                                <button
+                                  type="button"
+                                  onClick={() => void handleRunWiaScan('dialog')}
+                                  disabled={scanning}
+                                  className="h-8 px-3 rounded-lg layco-accent-btn text-[11px] font-semibold cursor-pointer"
+                                >
+                                  Abrir selector WIA de Windows
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => void handleLaunchWindowsScan()}
+                                  className="h-8 px-3 rounded-lg layco-neutral-btn text-[11px] font-semibold cursor-pointer"
+                                >
+                                  App Escáner Windows
+                                </button>
+                              </div>
+                            </div>
+                          )}
+
+                          {selectedDeviceId && (
+                            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                              <button
+                                type="button"
+                                onClick={() => void handleTestConnection()}
+                                disabled={checkingConn}
+                                className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg layco-neutral-btn text-xs font-semibold cursor-pointer"
+                              >
+                                {checkingConn ? (
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                ) : (
+                                  <ShieldCheck className="w-3.5 h-3.5 layco-accent-text" />
+                                )}
+                                <span>Probar conexión</span>
+                              </button>
+                              {connResult && (
+                                <span
+                                  className={`text-[11px] font-medium ${
+                                    connResult.connected
+                                      ? 'text-emerald-600 dark:text-emerald-400'
+                                      : 'text-amber-600 dark:text-amber-400'
+                                  }`}
+                                >
+                                  {connResult.message}
+                                </span>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Scan parameters & Start */}
+                      <div className="lg:col-span-5 space-y-3 rounded-2xl border border-[var(--layco-border)] layco-surface p-4 flex flex-col justify-between">
+                        <div className="space-y-3">
+                          <h3 className="text-xs font-bold text-slate-900 dark:text-white">
+                            Ajustes de digitalización
+                          </h3>
+
+                          <div>
+                            <span className="text-[11px] font-medium text-slate-600 dark:text-zinc-300 block mb-1">
+                              Origen de hoja
+                            </span>
+                            <div className="grid grid-cols-3 gap-1.5">
+                              {[
+                                { id: 'auto', label: 'Automático' },
+                                { id: 'flatbed', label: 'Cama plana' },
+                                { id: 'feeder', label: 'Bandeja ADF' },
+                              ].map((opt) => (
+                                <button
+                                  key={opt.id}
+                                  type="button"
+                                  onClick={() =>
+                                    setPaperSource(opt.id as 'auto' | 'flatbed' | 'feeder')
+                                  }
+                                  className={`h-8 rounded-lg text-[11px] font-semibold cursor-pointer ${
+                                    paperSource === opt.id ? 'layco-pill-active' : 'layco-neutral-btn'
+                                  }`}
+                                >
+                                  {opt.label}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+
+                          <div>
+                            <span className="text-[11px] font-medium text-slate-600 dark:text-zinc-300 block mb-1">
+                              Resolución (DPI)
+                            </span>
+                            <div className="grid grid-cols-4 gap-1.5">
+                              {([150, 200, 300, 600] as const).map((val) => (
+                                <button
+                                  key={val}
+                                  type="button"
+                                  onClick={() => setDpi(val)}
+                                  className={`h-8 rounded-lg text-xs font-mono font-semibold cursor-pointer ${
+                                    dpi === val ? 'layco-pill-active' : 'layco-neutral-btn'
+                                  }`}
+                                >
+                                  {val}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+
+                          <div>
+                            <span className="text-[11px] font-medium text-slate-600 dark:text-zinc-300 block mb-1">
+                              Modo de color
+                            </span>
+                            <div className="grid grid-cols-3 gap-1.5">
+                              {[
+                                { id: 'color', label: 'Color' },
+                                { id: 'grayscale', label: 'Grises' },
+                                { id: 'bw', label: 'B/N' },
+                              ].map((opt) => (
+                                <button
+                                  key={opt.id}
+                                  type="button"
+                                  onClick={() => setScanColor(opt.id as 'color' | 'grayscale' | 'bw')}
+                                  className={`h-8 rounded-lg text-xs font-semibold cursor-pointer ${
+                                    scanColor === opt.id ? 'layco-pill-active' : 'layco-neutral-btn'
+                                  }`}
+                                >
+                                  {opt.label}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+
+                          <div>
+                            <span className="text-[11px] font-medium text-slate-600 dark:text-zinc-300 block mb-1">
+                              Hoja destino
+                            </span>
+                            <div className="grid grid-cols-3 gap-1.5">
+                              {(['Carta', 'A4', 'Oficio'] as PaperPresetId[]).map((preset) => (
+                                <button
+                                  key={preset}
+                                  type="button"
+                                  onClick={() => setPaperPreset(preset)}
+                                  className={`h-8 rounded-lg text-xs font-semibold cursor-pointer ${
+                                    paperPreset === preset ? 'layco-pill-active' : 'layco-neutral-btn'
+                                  }`}
+                                >
+                                  {preset}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="space-y-2 pt-3 border-t border-[var(--layco-border)]">
+                          <button
+                            type="button"
+                            disabled={scanning}
+                            onClick={() => void handleRunWiaScan('auto')}
+                            className="w-full h-10 rounded-xl layco-accent-btn text-xs font-bold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-45"
+                          >
+                            {scanning ? (
+                              <Loader2 className="w-4 h-4 animate-spin" />
+                            ) : (
+                              <ScanLine className="w-4 h-4" />
+                            )}
+                            <span>
+                              {scanning
+                                ? 'Escaneando documento...'
+                                : devices.length > 0
+                                  ? 'Escanear desde impresora'
+                                  : 'Escanear con asistente Windows'}
+                            </span>
                           </button>
                           <button
                             type="button"
-                            onClick={() => setSourceTab('file')}
-                            className="h-8 px-3 rounded-lg layco-neutral-btn text-xs font-semibold cursor-pointer"
+                            disabled={scanning}
+                            onClick={() => void handleRunWiaScan('dialog')}
+                            className="w-full h-8 rounded-lg layco-neutral-btn text-[11px] font-semibold cursor-pointer disabled:opacity-45"
                           >
-                            Subir archivo escaneado
+                            Abrir asistente WIA nativo de Windows
                           </button>
                         </div>
                       </div>
-                    ) : (
-                      <div className="space-y-2.5">
-                        {scannerBanner && (
-                          <div className="text-[11px] text-slate-600 dark:text-zinc-300">
-                            {scannerBanner}
-                          </div>
-                        )}
-                        {devices.length > 0 ? (
-                          <div className="space-y-1.5">
-                            {devices.map((dev) => {
-                              const active = dev.id === selectedDeviceId;
-                              return (
-                                <button
-                                  key={dev.id}
-                                  type="button"
-                                  onClick={() => {
-                                    setSelectedDeviceId(dev.id);
-                                    setConnResult(null);
-                                  }}
-                                  className={`w-full text-left px-3 py-2.5 rounded-xl border transition-all cursor-pointer flex items-center justify-between gap-2 ${
-                                    active
-                                      ? 'border-[var(--layco-accent)] bg-[var(--layco-accent-soft)]'
-                                      : 'border-[var(--layco-border)] hover:border-[var(--layco-accent)]'
-                                  }`}
-                                >
-                                  <div className="min-w-0">
-                                    <div className="text-xs font-bold text-slate-900 dark:text-white truncate">
-                                      {dev.name}
-                                    </div>
-                                    <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 truncate">
-                                      {[dev.manufacturer, dev.port].filter(Boolean).join(' · ') || 'Controlador WIA listo'}
-                                    </div>
-                                  </div>
-                                  {active && (
-                                    <CheckCircle2 className="w-4 h-4 layco-accent-text shrink-0" />
-                                  )}
-                                </button>
-                              );
-                            })}
-                          </div>
-                        ) : (
-                          <div className="rounded-xl border border-dashed border-[var(--layco-border)] p-4 text-xs text-slate-500 dark:text-zinc-400">
-                            {discovering
-                              ? 'Buscando impresoras y escáneres WIA...'
-                              : 'No aparecieron escáneres automáticos todavía. Enciende la impresora o usa el asistente nativo de Windows abajo.'}
-                          </div>
-                        )}
-
-                        {selectedDeviceId && (
-                          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                            <button
-                              type="button"
-                              onClick={() => void handleTestConnection()}
-                              disabled={checkingConn}
-                              className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg layco-neutral-btn text-xs font-semibold cursor-pointer"
-                            >
-                              {checkingConn ? (
-                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                              ) : (
-                                <ShieldCheck className="w-3.5 h-3.5 layco-accent-text" />
-                              )}
-                              <span>Probar conexión antes de escanear</span>
-                            </button>
-                            {connResult && (
-                              <span
-                                className={`text-[11px] font-medium ${
-                                  connResult.connected
-                                    ? 'text-emerald-600 dark:text-emerald-400'
-                                    : 'text-amber-600 dark:text-amber-400'
-                                }`}
-                              >
-                                {connResult.message}
-                              </span>
-                            )}
-                          </div>
-                        )}
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Scan parameters & Start */}
-                  <div className="lg:col-span-5 space-y-3 rounded-2xl border border-[var(--layco-border)] layco-surface p-4 flex flex-col justify-between">
-                    <div className="space-y-3">
-                      <h3 className="text-xs font-bold text-slate-900 dark:text-white">
-                        Ajustes de digitalización
-                      </h3>
-
-                      <div>
-                        <span className="text-[11px] font-medium text-slate-600 dark:text-zinc-300 block mb-1">
-                          Resolución (DPI)
-                        </span>
-                        <div className="grid grid-cols-4 gap-1.5">
-                          {([150, 200, 300, 600] as const).map((val) => (
-                            <button
-                              key={val}
-                              type="button"
-                              onClick={() => setDpi(val)}
-                              className={`h-8 rounded-lg text-xs font-mono font-semibold cursor-pointer ${
-                                dpi === val ? 'layco-pill-active' : 'layco-neutral-btn'
-                              }`}
-                            >
-                              {val}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-
-                      <div>
-                        <span className="text-[11px] font-medium text-slate-600 dark:text-zinc-300 block mb-1">
-                          Modo de color
-                        </span>
-                        <div className="grid grid-cols-3 gap-1.5">
-                          {[
-                            { id: 'color', label: 'Color' },
-                            { id: 'grayscale', label: 'Grises' },
-                            { id: 'bw', label: 'B/N' },
-                          ].map((opt) => (
-                            <button
-                              key={opt.id}
-                              type="button"
-                              onClick={() => setScanColor(opt.id as 'color' | 'grayscale' | 'bw')}
-                              className={`h-8 rounded-lg text-xs font-semibold cursor-pointer ${
-                                scanColor === opt.id ? 'layco-pill-active' : 'layco-neutral-btn'
-                              }`}
-                            >
-                              {opt.label}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-
-                      <div>
-                        <span className="text-[11px] font-medium text-slate-600 dark:text-zinc-300 block mb-1">
-                          Hoja destino
-                        </span>
-                        <div className="grid grid-cols-3 gap-1.5">
-                          {(['Carta', 'A4', 'Oficio'] as PaperPresetId[]).map((preset) => (
-                            <button
-                              key={preset}
-                              type="button"
-                              onClick={() => setPaperPreset(preset)}
-                              className={`h-8 rounded-lg text-xs font-semibold cursor-pointer ${
-                                paperPreset === preset ? 'layco-pill-active' : 'layco-neutral-btn'
-                              }`}
-                            >
-                              {preset}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
                     </div>
-
-                    <div className="space-y-2 pt-3 border-t border-[var(--layco-border)]">
-                      <button
-                        type="button"
-                        disabled={!isElectron || scanning || (!selectedDeviceId && devices.length > 0)}
-                        onClick={() => void handleRunWiaScan('silent')}
-                        className="w-full h-10 rounded-xl layco-accent-btn text-xs font-bold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-45"
-                      >
-                        {scanning ? (
-                          <Loader2 className="w-4 h-4 animate-spin" />
-                        ) : (
-                          <ScanLine className="w-4 h-4" />
-                        )}
-                        <span>{scanning ? 'Escaneando documento...' : 'Escanear desde impresora'}</span>
-                      </button>
-                      {isElectron && (
-                        <button
-                          type="button"
-                          disabled={scanning}
-                          onClick={() => void handleRunWiaScan('dialog')}
-                          className="w-full h-8 rounded-lg layco-neutral-btn text-[11px] font-semibold cursor-pointer"
-                        >
-                          Abrir asistente WIA de Windows (fallback)
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                </div>
+                  )}
+                </>
               )}
 
               {sourceTab === 'camera' && (
                 <div className="rounded-2xl border border-[var(--layco-border)] layco-surface p-4 space-y-3">
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <h3 className="text-xs font-bold text-slate-900 dark:text-white">
                         Captura de documento con cámara
@@ -870,14 +1160,34 @@ export const ScannerModal: React.FC<ScannerModalProps> = ({
                         Coloca el documento plano con buena luz. Luego podrás limpiarlo, rotarlo y recortarlo.
                       </p>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => void startCamera()}
-                      className="h-8 px-3 rounded-lg layco-neutral-btn text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <RefreshCw className="w-3.5 h-3.5" />
-                      <span>Reiniciar cámara</span>
-                    </button>
+                    <div className="flex items-center gap-2">
+                      {videoDevices.length > 1 && (
+                        <select
+                          aria-label="Seleccionar cámara"
+                          value={selectedCameraId}
+                          onChange={(e) => {
+                            const nextId = e.target.value;
+                            setSelectedCameraId(nextId);
+                            void startCamera(nextId);
+                          }}
+                          className="h-8 px-2.5 rounded-lg border border-[var(--layco-border)] layco-surface text-xs text-slate-800 dark:text-zinc-200 max-w-[180px]"
+                        >
+                          {videoDevices.map((cam, idx) => (
+                            <option key={cam.deviceId || idx} value={cam.deviceId}>
+                              {cam.label || `Cámara ${idx + 1}`}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => void startCamera()}
+                        className="h-8 px-3 rounded-lg layco-neutral-btn text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5" />
+                        <span>Reiniciar cámara</span>
+                      </button>
+                    </div>
                   </div>
 
                   {cameraError ? (
@@ -886,13 +1196,22 @@ export const ScannerModal: React.FC<ScannerModalProps> = ({
                       <p className="text-xs text-slate-600 dark:text-zinc-300 max-w-md mx-auto">
                         {cameraError}
                       </p>
-                      <button
-                        type="button"
-                        onClick={() => fileInputRef.current?.click()}
-                        className="h-9 px-4 rounded-xl layco-accent-btn text-xs font-semibold cursor-pointer"
-                      >
-                        Elegir imagen escaneada desde equipo
-                      </button>
+                      <div className="flex flex-wrap items-center justify-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => fileInputRef.current?.click()}
+                          className="h-9 px-4 rounded-xl layco-accent-btn text-xs font-semibold cursor-pointer"
+                        >
+                          Elegir imagen escaneada desde equipo
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handlePasteFromClipboardButton()}
+                          className="h-9 px-4 rounded-xl layco-neutral-btn text-xs font-semibold cursor-pointer"
+                        >
+                          Pegar desde portapapeles
+                        </button>
+                      </div>
                     </div>
                   ) : (
                     <div className="relative rounded-xl overflow-hidden bg-black border border-[var(--layco-border)] aspect-video max-h-[360px] mx-auto flex items-center justify-center">
@@ -921,24 +1240,42 @@ export const ScannerModal: React.FC<ScannerModalProps> = ({
               )}
 
               {sourceTab === 'file' && (
-                <div className="rounded-2xl border-2 border-dashed border-[var(--layco-border)] layco-surface p-8 text-center space-y-3">
+                <div className="rounded-2xl border-2 border-dashed border-[var(--layco-border)] layco-surface p-8 text-center space-y-4">
                   <Upload className="w-9 h-9 mx-auto layco-accent-text" />
                   <div className="space-y-1">
                     <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                      Cargar hoja escaneada o fotografía
+                      Arrastra, pega (Ctrl+V) o carga tu hoja escaneada
                     </h3>
                     <p className="text-xs text-slate-500 dark:text-zinc-400 max-w-md mx-auto">
-                      Sube un archivo escaneado desde tu multifunción o celular para pasar el seguro de verificación, mejorar el contraste del papel e editarlo o imprimirlo al instante.
+                      Sube o pega una imagen escaneada desde tu multifunción o celular para pasar el seguro de verificación, mejorar el contraste del papel e imprimirla o editarla al instante.
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => fileInputRef.current?.click()}
-                    className="h-10 px-5 rounded-xl layco-accent-btn text-xs font-bold inline-flex items-center gap-2 cursor-pointer"
-                  >
-                    <ImagePlus className="w-4 h-4" />
-                    <span>Seleccionar archivo escaneado</span>
-                  </button>
+                  <div className="flex flex-wrap items-center justify-center gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      className="h-10 px-5 rounded-xl layco-accent-btn text-xs font-bold inline-flex items-center gap-2 cursor-pointer"
+                    >
+                      <ImagePlus className="w-4 h-4" />
+                      <span>Seleccionar archivo escaneado</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handlePasteFromClipboardButton()}
+                      className="h-10 px-4 rounded-xl layco-neutral-btn text-xs font-semibold inline-flex items-center gap-2 cursor-pointer"
+                    >
+                      <ClipboardPaste className="w-4 h-4 layco-accent-text" />
+                      <span>Pegar captura (Ctrl+V)</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleLaunchWindowsScan()}
+                      className="h-10 px-4 rounded-xl layco-neutral-btn text-xs font-semibold inline-flex items-center gap-2 cursor-pointer"
+                    >
+                      <ExternalLink className="w-4 h-4" />
+                      <span>Escáner de Windows</span>
+                    </button>
+                  </div>
                 </div>
               )}
 

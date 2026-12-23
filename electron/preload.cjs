@@ -17,6 +17,7 @@ contextBridge.exposeInMainWorld('printAppDesktop', Object.freeze({
   listScanners: () => ipcRenderer.invoke('printapp:list-scanners'),
   checkScannerConnection: (deviceId) => ipcRenderer.invoke('printapp:check-scanner', deviceId),
   scanDocument: (options) => ipcRenderer.invoke('printapp:scan-document', options),
+  openWindowsScan: () => ipcRenderer.invoke('printapp:open-windows-scan'),
   onUpdateStatus: (callback) => {
     if (typeof callback !== 'function') return () => {};
     const listener = (_event, payload) => callback(payload);
