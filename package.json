@@ -1,7 +1,7 @@
 {
   "name": "print-app",
   "private": true,
-  "version": "7.5.27",
+  "version": "7.5.28",
   "type": "module",
   "scripts": {
     "dev": "tsx server.ts",
