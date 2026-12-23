@@ -88,7 +88,7 @@ export interface ScannerDeviceInfo {
   manufacturer?: string;
   description?: string;
   port?: string;
-  driverType: 'wia' | 'camera' | 'file';
+  driverType: 'wia' | 'wia32' | 'winrt' | 'escl' | 'camera' | 'file';
 }
 
 export interface ScannerConnectionCheckResult {
@@ -126,6 +126,8 @@ export interface ScannerDiscoveryResult {
   supported: boolean;
   devices: ScannerDeviceInfo[];
   installedPrinters?: string[];
+  imagingDevices?: string[];
+  enginesChecked?: string[];
   wiaServiceStatus?: string;
   viaLocalBridge?: boolean;
   message?: string;

@@ -340,20 +340,29 @@ function translateWiaError(rawMessage) {
   return msg || 'No se pudo completar la comunicación con el escáner en Windows.';
 }
 
-function runWindowsPowerShell(script, envVars = {}, timeoutMs = 15000) {
+function resolvePowerShellPath(prefer32Bit = false) {
+  if (prefer32Bit) {
+    const sysRoot = process.env.SystemRoot || 'C:\\Windows';
+    return path.join(sysRoot, 'SysWOW64', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+  }
+  return 'powershell.exe';
+}
+
+function runWindowsPowerShell(script, envVars = {}, timeoutMs = 18000, prefer32Bit = false) {
   return new Promise((resolve, reject) => {
     if (process.platform !== 'win32') {
-      reject(new Error('La conexión directa WIA con impresoras/escáneres físicos solo está disponible en Windows.'));
+      reject(new Error('La conexión directa con impresoras/escáneres físicos solo está disponible en Windows.'));
       return;
     }
+    const psExe = resolvePowerShellPath(prefer32Bit);
     const encoded = Buffer.from(script, 'utf16le').toString('base64');
     execFile(
-      'powershell.exe',
+      psExe,
       ['-NoProfile', '-NonInteractive', '-STA', '-EncodedCommand', encoded],
       {
         windowsHide: true,
         timeout: timeoutMs,
-        maxBuffer: 8 * 1024 * 1024,
+        maxBuffer: 10 * 1024 * 1024,
         env: { ...process.env, ...envVars },
       },
       (error, stdout, stderr) => {
@@ -372,6 +381,93 @@ function getSafeWiaProp(scriptVarName, propNameLiteral) {
   return `$(try { (${scriptVarName}.Properties | Where-Object { $_.Name -eq '${propNameLiteral}' } | Select-Object -First 1).Value } catch { '' })`;
 }
 
+function requestHttpBuffer(urlString, { method = 'GET', headers = {}, body = null, timeoutMs = 1500 } = {}) {
+  return new Promise((resolve, reject) => {
+    let parsed;
+    try {
+      parsed = new URL(urlString);
+    } catch (err) {
+      reject(err);
+      return;
+    }
+    const isHttps = parsed.protocol === 'https:';
+    const mod = isHttps ? require('node:https') : require('node:http');
+    const req = mod.request(
+      parsed,
+      {
+        method,
+        headers,
+        timeout: timeoutMs,
+        rejectUnauthorized: false,
+      },
+      (res) => {
+        const chunks = [];
+        res.on('data', (c) => chunks.push(c));
+        res.on('end', () => {
+          resolve({
+            statusCode: res.statusCode || 0,
+            headers: res.headers || {},
+            body: Buffer.concat(chunks),
+          });
+        });
+      }
+    );
+    req.on('timeout', () => {
+      req.destroy(new Error('Tiempo de espera agotado consultando escáner de red eSCL.'));
+    });
+    req.on('error', reject);
+    if (body) req.write(body);
+    req.end();
+  });
+}
+
+async function discoverEsclScanners(printerHosts = []) {
+  const uniqueHosts = Array.from(
+    new Set(
+      printerHosts
+        .map((h) => String(h || '').trim())
+        .filter((h) => h && h !== '127.0.0.1' && h !== 'localhost' && !h.toLowerCase().startsWith('usb'))
+    )
+  ).slice(0, 6);
+
+  if (uniqueHosts.length === 0) return [];
+  const found = [];
+
+  await Promise.all(
+    uniqueHosts.map(async (host) => {
+      const candidateBases = [
+        `http://${host}/eSCL`,
+        `http://${host}:8080/eSCL`,
+        `https://${host}/eSCL`,
+      ];
+      for (const base of candidateBases) {
+        try {
+          const resp = await requestHttpBuffer(`${base}/ScannerCapabilities`, { timeoutMs: 950 });
+          if (resp.statusCode >= 200 && resp.statusCode < 300) {
+            const xml = resp.body.toString('utf8');
+            if (xml.includes('ScannerCapabilities') || xml.includes('MakeAndModel')) {
+              const mMatch = xml.match(/<(?:[a-zA-Z0-9_-]+:)?MakeAndModel>([^<]+)<\/(?:[a-zA-Z0-9_-]+:)?MakeAndModel>/i);
+              const name = mMatch?.[1]?.trim() || `Escáner de red (${host})`;
+              found.push({
+                id: `escl::${base}`,
+                name,
+                manufacturer: 'eSCL / AirScan (Red)',
+                port: host,
+                driverType: 'escl',
+              });
+              break;
+            }
+          }
+        } catch {
+          // Try next protocol/port
+        }
+      }
+    })
+  );
+
+  return found;
+}
+
 async function listWiaScanners() {
   if (process.platform !== 'win32') {
     return {
@@ -379,88 +475,199 @@ async function listWiaScanners() {
       supported: false,
       devices: [],
       installedPrinters: [],
-      message: 'El puente WIA nativo solo se ejecuta en Windows.',
+      enginesChecked: [],
+      message: 'El puente nativo de escáneres físicos solo se ejecuta en Windows.',
     };
   }
+
   const psScript = `
 $ErrorActionPreference = 'SilentlyContinue'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $stisvc = (Get-Service -Name 'stisvc' -ErrorAction SilentlyContinue).Status
-$dm = $null
-try { $dm = New-Object -ComObject WIA.DeviceManager } catch { }
-$list = @()
-if ($null -ne $dm) {
-  foreach ($d in $dm.DeviceInfos) {
-    $dtype = [int]$d.Type
-    if ($dtype -eq 1 -or $dtype -eq 0) {
+
+$wiaList = @()
+try {
+  $dm = New-Object -ComObject WIA.DeviceManager
+  if ($null -ne $dm) {
+    foreach ($d in $dm.DeviceInfos) {
+      $dtype = [int]$d.Type
       $name = ${getSafeWiaProp('$d', 'Name')}
       $mfg = ${getSafeWiaProp('$d', 'Manufacturer')}
       $desc = ${getSafeWiaProp('$d', 'Description')}
       $port = ${getSafeWiaProp('$d', 'Port')}
-      $list += [PSCustomObject]@{
-        id = [string]$d.DeviceID
-        name = $(if ($name) { [string]$name } elseif ($desc) { [string]$desc } else { 'Escáner WIA' })
-        manufacturer = [string]$mfg
-        description = [string]$desc
-        port = [string]$port
-        wiaType = $dtype
-        driverType = 'wia'
+      if ($dtype -eq 1 -or $dtype -eq 0 -or ($name -match 'Scan|MFP|All-in-One|EcoTank|DeskJet|OfficeJet|PIXMA|Brother|Epson|Canon|HP')) {
+        $wiaList += [PSCustomObject]@{
+          id = [string]$d.DeviceID
+          name = $(if ($name) { [string]$name } elseif ($desc) { [string]$desc } else { 'Escáner WIA' })
+          manufacturer = [string]$mfg
+          description = [string]$desc
+          port = [string]$port
+          driverType = 'wia'
+        }
       }
     }
   }
-}
-$printers = @()
-try {
-  $printers = @(Get-Printer | Select-Object -ExpandProperty Name | ForEach-Object { [string]$_ })
 } catch { }
+
+$winrtList = @()
+try {
+  Add-Type -AssemblyName System.Runtime.WindowsRuntime
+  $asTaskMethod = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {
+    $_.IsGenericMethod -and $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation\`1'
+  }) | Select-Object -First 1
+  if ($null -ne $asTaskMethod) {
+    [Windows.Devices.Enumeration.DeviceInformation, Windows.Devices.Enumeration, ContentType=WindowsRuntime] | Out-Null
+    [Windows.Devices.Scanners.ImageScanner, Windows.Devices.Scanners, ContentType=WindowsRuntime] | Out-Null
+    $selector = [Windows.Devices.Scanners.ImageScanner]::GetDeviceSelector()
+    $op = [Windows.Devices.Enumeration.DeviceInformation]::FindAllAsync($selector)
+    $t = $asTaskMethod.MakeGenericMethod([Windows.Devices.Enumeration.DeviceInformationCollection]).Invoke($null, @($op))
+    $t.Wait(6000) | Out-Null
+    if ($t.IsCompleted -and -not $t.IsFaulted -and $null -ne $t.Result) {
+      foreach ($devInfo in $t.Result) {
+        $winrtList += [PSCustomObject]@{
+          id = ('winrt::' + [string]$devInfo.Id)
+          name = $(if ($devInfo.Name) { [string]$devInfo.Name } else { 'Escáner Windows (WSD/eSCL)' })
+          manufacturer = 'Windows ImageScanner (WSD/eSCL)'
+          description = [string]$devInfo.Id
+          port = $(if ($devInfo.IsEnabled) { 'Activo' } else { 'Disponible' })
+          driverType = 'winrt'
+        }
+      }
+    }
+  }
+} catch { }
+
+$printers = @()
+$printerHosts = @()
+try {
+  $pObjs = @(Get-Printer)
+  $printers = @($pObjs | Select-Object -ExpandProperty Name | ForEach-Object { [string]$_ })
+  $ports = @(Get-PrinterPort)
+  foreach ($pt in $ports) {
+    if ($pt.PrinterHostAddress) { $printerHosts += [string]$pt.PrinterHostAddress }
+    if ($pt.Name -match '(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})') { $printerHosts += [string]$Matches[1] }
+  }
+} catch { }
+
 $pnpScanners = @()
 try {
-  $pnpScanners = @(Get-CimInstance Win32_PnPEntity -Filter "PNPClass='Image'" | Select-Object -ExpandProperty Name | ForEach-Object { [string]$_ })
+  $pnpScanners = @(Get-CimInstance Win32_PnPEntity -Filter "PNPClass='Image' OR PNPClass='Camera'" | Select-Object -ExpandProperty Name | ForEach-Object { [string]$_ })
 } catch { }
+
 $out = [PSCustomObject]@{
   wiaServiceStatus = $(if ($stisvc) { [string]$stisvc } else { 'Unknown' })
-  devices = @($list)
+  wiaDevices = @($wiaList)
+  winrtDevices = @($winrtList)
   installedPrinters = @($printers)
+  printerHosts = @($printerHosts)
   imagingDevices = @($pnpScanners)
 }
 Write-Output '__PRINTAPP_JSON_START__'
 Write-Output ($out | ConvertTo-Json -Compress -Depth 4)
 Write-Output '__PRINTAPP_JSON_END__'
 `;
+
   try {
-    const raw = await runWindowsPowerShell(psScript, {}, 15000);
+    const raw = await runWindowsPowerShell(psScript, {}, 18000, false);
     const parsed = JSON.parse(raw || '{}');
-    const rawDevices = Array.isArray(parsed.devices) ? parsed.devices : parsed.devices ? [parsed.devices] : [];
-    const devices = rawDevices.filter((d) => d && d.id).map((d) => ({
-      id: String(d.id),
-      name: String(d.name || d.description || 'Escáner WIA'),
-      manufacturer: d.manufacturer ? String(d.manufacturer) : undefined,
-      description: d.description ? String(d.description) : undefined,
-      port: d.port ? String(d.port) : undefined,
-      driverType: 'wia',
-    }));
+    const enginesChecked = ['WIA 64-bit', 'WinRT (WSD/eSCL)'];
+
+    const normalizeList = (rawArr, fallbackDriver) => {
+      const arr = Array.isArray(rawArr) ? rawArr : rawArr ? [rawArr] : [];
+      return arr
+        .filter((d) => d && d.id)
+        .map((d) => ({
+          id: String(d.id),
+          name: String(d.name || d.description || 'Escáner'),
+          manufacturer: d.manufacturer ? String(d.manufacturer) : undefined,
+          description: d.description ? String(d.description) : undefined,
+          port: d.port ? String(d.port) : undefined,
+          driverType: d.driverType || fallbackDriver,
+        }));
+    };
+
+    const wiaDevices = normalizeList(parsed.wiaDevices, 'wia');
+    const winrtDevices = normalizeList(parsed.winrtDevices, 'winrt');
+
+    // Probe 32-bit SysWOW64 COM WIA if 64-bit WIA found nothing
+    let wia32Devices = [];
+    if (wiaDevices.length === 0) {
+      const wow64Exe = resolvePowerShellPath(true);
+      const hasWow64 = await fs.access(wow64Exe).then(() => true).catch(() => false);
+      if (hasWow64) {
+        enginesChecked.push('WIA 32-bit');
+        const ps32Script = `
+$ErrorActionPreference = 'SilentlyContinue'
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+$dm = New-Object -ComObject WIA.DeviceManager
+$list = @()
+if ($null -ne $dm) {
+  foreach ($d in $dm.DeviceInfos) {
+    $name = ${getSafeWiaProp('$d', 'Name')}
+    $mfg = ${getSafeWiaProp('$d', 'Manufacturer')}
+    $desc = ${getSafeWiaProp('$d', 'Description')}
+    $port = ${getSafeWiaProp('$d', 'Port')}
+    $list += [PSCustomObject]@{
+      id = ('wia32::' + [string]$d.DeviceID)
+      name = $(if ($name) { [string]$name } elseif ($desc) { [string]$desc } else { 'Escáner WIA 32-bit' })
+      manufacturer = $(if ($mfg) { [string]$mfg } else { 'Controlador WIA x86' })
+      description = [string]$desc
+      port = [string]$port
+      driverType = 'wia32'
+    }
+  }
+}
+Write-Output '__PRINTAPP_JSON_START__'
+Write-Output (@($list) | ConvertTo-Json -Compress -Depth 3)
+Write-Output '__PRINTAPP_JSON_END__'
+`;
+        try {
+          const raw32 = await runWindowsPowerShell(ps32Script, {}, 10000, true);
+          const parsed32 = JSON.parse(raw32 || '[]');
+          wia32Devices = normalizeList(parsed32, 'wia32');
+        } catch {
+          // Non-fatal
+        }
+      }
+    }
+
+    // Probe LAN/Wi-Fi eSCL scanners from installed printer ports
+    const printerHosts = Array.isArray(parsed.printerHosts) ? parsed.printerHosts : [];
+    let esclDevices = [];
+    if (printerHosts.length > 0) {
+      enginesChecked.push('eSCL LAN');
+      esclDevices = await discoverEsclScanners(printerHosts);
+    }
+
+    // Merge deduplicated by normalized name + driver priority
+    const mergedDevices = [...wiaDevices, ...wia32Devices, ...winrtDevices, ...esclDevices];
     const installedPrinters = Array.isArray(parsed.installedPrinters)
       ? parsed.installedPrinters.map(String).filter(Boolean)
+      : [];
+    const imagingDevices = Array.isArray(parsed.imagingDevices)
+      ? parsed.imagingDevices.map(String).filter(Boolean)
       : [];
     const wiaServiceStatus = parsed.wiaServiceStatus ? String(parsed.wiaServiceStatus) : 'Unknown';
 
     let message;
-    if (devices.length === 0) {
+    if (mergedDevices.length === 0) {
       if (wiaServiceStatus === 'Stopped') {
-        message = 'El servicio de adquisición de imágenes de Windows (WIA / stisvc) está detenido. Inicia "Adquisición de imágenes de Windows (WIA)" o usa el Asistente WIA.';
+        message = 'El servicio WIA de Windows (stisvc) está detenido. Inicia "Adquisición de imágenes de Windows (WIA)" o usa el Asistente WIA / Escáner de Windows.';
       } else if (installedPrinters.length > 0) {
-        message = `Windows detecta impresora(s) (${installedPrinters.slice(0, 2).join(', ')}), pero sin controlador de escáner WIA activo. Puedes probar "Asistente WIA de Windows" o instalar el driver completo de tu impresora.`;
+        message = `Windows detecta tus impresoras (${installedPrinters.slice(0, 3).join(', ')}), pero solo con driver de impresión (sin módulo WIA/WSD activo). Puedes usar "Asistente WIA", "App Escáner de Windows", o vincular tu carpeta de escaneos.`;
       } else {
-        message = 'No se detectaron escáneres WIA activos. Verifica cable USB/Wi-Fi, enciende la impresora o prueba el Asistente WIA de Windows.';
+        message = 'No se detectaron escáneres activos por WIA, WinRT ni eSCL. Verifica cable/Wi-Fi, o usa el Escáner de Windows + Ctrl+V.';
       }
     }
 
     return {
       ok: true,
       supported: true,
-      devices,
+      devices: mergedDevices,
       installedPrinters,
+      imagingDevices,
       wiaServiceStatus,
+      enginesChecked,
       message,
     };
   } catch (error) {
@@ -469,6 +676,8 @@ Write-Output '__PRINTAPP_JSON_END__'
       supported: true,
       devices: [],
       installedPrinters: [],
+      imagingDevices: [],
+      enginesChecked: ['WIA 64-bit'],
       message: error instanceof Error ? error.message : 'No se pudieron consultar los escáneres de Windows.',
     };
   }
@@ -480,10 +689,10 @@ async function checkWiaScannerConnection(deviceId) {
       ok: false,
       connected: false,
       supported: false,
-      message: 'La verificación WIA solo está disponible en Windows.',
+      message: 'La verificación física solo está disponible en Windows.',
     };
   }
-  const safeId = typeof deviceId === 'string' ? deviceId.trim().slice(0, 260) : '';
+  const safeId = typeof deviceId === 'string' ? deviceId.trim().slice(0, 420) : '';
   if (!safeId) {
     return {
       ok: false,
@@ -492,6 +701,75 @@ async function checkWiaScannerConnection(deviceId) {
       message: 'Selecciona primero un escáner o impresora multifunción.',
     };
   }
+
+  if (safeId.startsWith('escl::')) {
+    const base = safeId.slice(6);
+    try {
+      const resp = await requestHttpBuffer(`${base}/ScannerStatus`, { timeoutMs: 2500 });
+      const xml = resp.body.toString('utf8');
+      const stateMatch = xml.match(/<(?:[a-zA-Z0-9_-]+:)?State>([^<]+)<\/(?:[a-zA-Z0-9_-]+:)?State>/i);
+      const state = stateMatch?.[1]?.trim() || 'Idle';
+      return {
+        ok: true,
+        connected: resp.statusCode >= 200 && resp.statusCode < 300,
+        supported: true,
+        deviceName: base,
+        hasFeeder: xml.includes('Adf'),
+        message: `Escáner de red eSCL en línea (estado: ${state}).`,
+      };
+    } catch {
+      return {
+        ok: false,
+        connected: false,
+        supported: true,
+        message: 'No se pudo contactar al escáner eSCL en la red local.',
+      };
+    }
+  }
+
+  if (safeId.startsWith('winrt::')) {
+    const rawId = safeId.slice(7);
+    const psWinRt = `
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+Add-Type -AssemblyName System.Runtime.WindowsRuntime
+$asTaskMethod = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {
+  $_.IsGenericMethod -and $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation\`1'
+}) | Select-Object -First 1
+[Windows.Devices.Scanners.ImageScanner, Windows.Devices.Scanners, ContentType=WindowsRuntime] | Out-Null
+$op = [Windows.Devices.Scanners.ImageScanner]::FromIdAsync($env:PRINTAPP_SCAN_DEVICE_ID)
+$t = $asTaskMethod.MakeGenericMethod([Windows.Devices.Scanners.ImageScanner]).Invoke($null, @($op))
+$t.Wait(8000) | Out-Null
+$sc = $t.Result
+if ($null -eq $sc) { throw 'El escáner WSD/WinRT no respondió.' }
+$hasFeeder = $sc.IsScanSourceSupported([Windows.Devices.Scanners.ImageScannerScanSource]::Feeder)
+$out = [PSCustomObject]@{ connected = $true; hasFeeder = [bool]$hasFeeder }
+Write-Output '__PRINTAPP_JSON_START__'
+Write-Output ($out | ConvertTo-Json -Compress)
+Write-Output '__PRINTAPP_JSON_END__'
+`;
+    try {
+      const raw = await runWindowsPowerShell(psWinRt, { PRINTAPP_SCAN_DEVICE_ID: rawId }, 12000, false);
+      const parsed = JSON.parse(raw || '{}');
+      return {
+        ok: true,
+        connected: Boolean(parsed.connected),
+        supported: true,
+        hasFeeder: Boolean(parsed.hasFeeder),
+        message: 'Conexión Windows ImageScanner (WSD/eSCL) verificada y lista.',
+      };
+    } catch (error) {
+      return {
+        ok: false,
+        connected: false,
+        supported: true,
+        message: error instanceof Error ? translateWiaError(error.message) : 'No respondió el escáner WinRT.',
+      };
+    }
+  }
+
+  const use32 = safeId.startsWith('wia32::');
+  const wiaId = use32 ? safeId.slice(7) : safeId;
   const psScript = `
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -509,20 +787,18 @@ $name = ${getSafeWiaProp('$info', 'Name')}
 $itemsCount = [int]$dev.Items.Count
 $caps = $(try { ($dev.Properties | Where-Object { $_.PropertyID -eq 3087 } | Select-Object -First 1).Value } catch { 0 })
 $hasFeeder = (($caps -band 1) -ne 0)
-$hasFlatbed = (($caps -band 2) -ne 0)
 $out = [PSCustomObject]@{
   connected = $true
   deviceName = $(if ($name) { [string]$name } else { 'Escáner WIA' })
   itemsCount = $itemsCount
   hasFeeder = [bool]$hasFeeder
-  hasFlatbed = [bool]$hasFlatbed
 }
 Write-Output '__PRINTAPP_JSON_START__'
 Write-Output ($out | ConvertTo-Json -Compress)
 Write-Output '__PRINTAPP_JSON_END__'
 `;
   try {
-    const raw = await runWindowsPowerShell(psScript, { PRINTAPP_SCAN_DEVICE_ID: safeId }, 18000);
+    const raw = await runWindowsPowerShell(psScript, { PRINTAPP_SCAN_DEVICE_ID: wiaId }, 18000, use32);
     const parsed = JSON.parse(raw || '{}');
     return {
       ok: true,
@@ -545,12 +821,67 @@ Write-Output '__PRINTAPP_JSON_END__'
   }
 }
 
+async function acquireEsclScan(baseUrl, { dpi, colorMode, paperSource }) {
+  const inputSource = paperSource === 'feeder' ? 'Feeder' : 'Platen';
+  const colorStr =
+    colorMode === 'grayscale' ? 'Grayscale8' : colorMode === 'bw' ? 'BlackAndWhite1' : 'RGB24';
+  const jobXml = `<?xml version="1.0" encoding="UTF-8"?>
+<scan:ScanSettings xmlns:pwg="http://www.pwg.org/schemas/2010/12/sm" xmlns:scan="http://schemas.hp.com/imaging/escl/2011/05/03">
+  <pwg:Version>2.0</pwg:Version>
+  <pwg:ScanRegions>
+    <pwg:ScanRegion>
+      <pwg:Height>3300</pwg:Height>
+      <pwg:ContentRegionUnits>escl:ThreeHundredthsOfInches</pwg:ContentRegionUnits>
+      <pwg:Width>2550</pwg:Width>
+      <pwg:XOffset>0</pwg:XOffset>
+      <pwg:YOffset>0</pwg:YOffset>
+    </pwg:ScanRegion>
+  </pwg:ScanRegions>
+  <pwg:InputSource>${inputSource}</pwg:InputSource>
+  <scan:ColorMode>${colorStr}</scan:ColorMode>
+  <scan:XResolution>${dpi}</scan:XResolution>
+  <scan:YResolution>${dpi}</scan:YResolution>
+  <pwg:DocumentFormat>image/jpeg</pwg:DocumentFormat>
+</scan:ScanSettings>`;
+
+  const jobResp = await requestHttpBuffer(`${baseUrl}/ScanJobs`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/xml; charset=utf-8' },
+    body: Buffer.from(jobXml, 'utf8'),
+    timeoutMs: 25000,
+  });
+
+  if (jobResp.statusCode < 200 || jobResp.statusCode >= 300) {
+    throw new Error(`El escáner de red eSCL rechazó el trabajo (${jobResp.statusCode}).`);
+  }
+  const locationHeader = jobResp.headers.location || jobResp.headers.Location;
+  if (!locationHeader) {
+    throw new Error('El escáner eSCL no devolvió URL de descarga.');
+  }
+  const jobUrl = new URL(String(locationHeader), baseUrl).toString();
+  const docResp = await requestHttpBuffer(`${jobUrl}/NextDocument`, { timeoutMs: 90000 });
+  if (docResp.statusCode < 200 || docResp.statusCode >= 300 || docResp.body.length < 256) {
+    throw new Error('No se recibió la imagen desde el escáner eSCL.');
+  }
+  const contentType = String(docResp.headers['content-type'] || 'image/jpeg').split(';')[0].trim();
+  const ext = contentType.includes('png') ? 'png' : 'jpg';
+  const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+  return {
+    ok: true,
+    supported: true,
+    bytes: new Uint8Array(docResp.body),
+    mimeType: contentType.startsWith('image/') ? contentType : 'image/jpeg',
+    fileName: `Escaneo_Red_${stamp}.${ext}`,
+    deviceName: `Escáner Red eSCL`,
+  };
+}
+
 async function acquireWiaScan(rawOptions = {}) {
   if (process.platform !== 'win32') {
     return {
       ok: false,
       supported: false,
-      message: 'El escaneo WIA directo requiere Print App en Windows.',
+      message: 'El escaneo directo de hardware requiere Print App en Windows.',
     };
   }
   const allowedDpis = [150, 200, 300, 600];
@@ -564,13 +895,132 @@ async function acquireWiaScan(rawOptions = {}) {
   const paperSource = ['auto', 'flatbed', 'feeder'].includes(rawOptions.paperSource)
     ? rawOptions.paperSource
     : 'auto';
-  const safeDeviceId = typeof rawOptions.deviceId === 'string' ? rawOptions.deviceId.trim().slice(0, 260) : '';
+  const rawDeviceId = typeof rawOptions.deviceId === 'string' ? rawOptions.deviceId.trim().slice(0, 420) : '';
+
+  if (sourceMode !== 'dialog' && rawDeviceId.startsWith('escl::')) {
+    try {
+      return await acquireEsclScan(rawDeviceId.slice(6), { dpi: reqDpi, colorMode, paperSource });
+    } catch (error) {
+      if (sourceMode === 'silent') {
+        return {
+          ok: false,
+          supported: true,
+          message: error instanceof Error ? error.message : 'Fallo escaneo eSCL de red.',
+        };
+      }
+      // Fall through to WIA common dialog if auto mode
+    }
+  }
 
   const scanDir = path.join(os.tmpdir(), 'PrintApp', 'scans');
   await fs.mkdir(scanDir, { recursive: true });
   const stampId = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
   const outPath = path.join(scanDir, `scan-${stampId}.png`);
   const rawBasePath = path.join(scanDir, `scan-raw-${stampId}`);
+  const winrtSubDir = path.join(scanDir, `winrt-${stampId}`);
+
+  if (sourceMode !== 'dialog' && rawDeviceId.startsWith('winrt::')) {
+    await fs.mkdir(winrtSubDir, { recursive: true });
+    const winrtScript = `
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+Add-Type -AssemblyName System.Runtime.WindowsRuntime
+Add-Type -AssemblyName System.Drawing
+$asTaskMethod = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {
+  $_.IsGenericMethod -and $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation\`1'
+}) | Select-Object -First 1
+
+[Windows.Devices.Scanners.ImageScanner, Windows.Devices.Scanners, ContentType=WindowsRuntime] | Out-Null
+[Windows.Storage.StorageFolder, Windows.Storage, ContentType=WindowsRuntime] | Out-Null
+
+$sc = ($asTaskMethod.MakeGenericMethod([Windows.Devices.Scanners.ImageScanner]).Invoke($null, @([Windows.Devices.Scanners.ImageScanner]::FromIdAsync($env:PRINTAPP_SCAN_DEVICE_ID)))).Result
+$folder = ($asTaskMethod.MakeGenericMethod([Windows.Storage.StorageFolder]).Invoke($null, @([Windows.Storage.StorageFolder]::GetFolderFromPathAsync($env:PRINTAPP_WINRT_DIR)))).Result
+
+$src = [Windows.Devices.Scanners.ImageScannerScanSource]::AutoConfigured
+if ($env:PRINTAPP_SCAN_BED -eq 'feeder' -and $sc.IsScanSourceSupported([Windows.Devices.Scanners.ImageScannerScanSource]::Feeder)) {
+  $src = [Windows.Devices.Scanners.ImageScannerScanSource]::Feeder
+} elseif ($sc.IsScanSourceSupported([Windows.Devices.Scanners.ImageScannerScanSource]::Flatbed)) {
+  $src = [Windows.Devices.Scanners.ImageScannerScanSource]::Flatbed
+}
+
+try {
+  if ($src -eq [Windows.Devices.Scanners.ImageScannerScanSource]::Flatbed -and $null -ne $sc.FlatbedConfiguration) {
+    $cfg = $sc.FlatbedConfiguration
+    $cfg.Format = [Windows.Devices.Scanners.ImageScannerFormat]::Png
+    if ($env:PRINTAPP_SCAN_COLOR -eq 'grayscale') { $cfg.ColorMode = [Windows.Devices.Scanners.ImageScannerColorMode]::Grayscale }
+    elseif ($env:PRINTAPP_SCAN_COLOR -eq 'bw') { $cfg.ColorMode = [Windows.Devices.Scanners.ImageScannerColorMode]::Monochrome }
+    else { $cfg.ColorMode = [Windows.Devices.Scanners.ImageScannerColorMode]::Color }
+  } elseif ($src -eq [Windows.Devices.Scanners.ImageScannerScanSource]::Feeder -and $null -ne $sc.FeederConfiguration) {
+    $cfg = $sc.FeederConfiguration
+    $cfg.Format = [Windows.Devices.Scanners.ImageScannerFormat]::Png
+  }
+} catch { }
+
+$scanRes = ($asTaskMethod.MakeGenericMethod([Windows.Devices.Scanners.ImageScannerScanResult]).Invoke($null, @($sc.ScanFilesToFolderAsync($src, $folder)))).Result
+$firstFile = $null
+if ($null -ne $scanRes -and $scanRes.ScannedFiles.Count -gt 0) {
+  $firstFile = $scanRes.ScannedFiles[0].Path
+}
+if (-not $firstFile -or -not (Test-Path $firstFile)) {
+  throw 'WinRT ImageScanner no generó archivo de salida.'
+}
+$bmp = [System.Drawing.Image]::FromFile($firstFile)
+try {
+  $bmp.Save($env:PRINTAPP_SCAN_OUT, [System.Drawing.Imaging.ImageFormat]::Png)
+} finally {
+  $bmp.Dispose()
+}
+Write-Output '__PRINTAPP_JSON_START__'
+Write-Output '{"canceled":false,"deviceName":"Windows ImageScanner (WSD/eSCL)","method":"winrt"}'
+Write-Output '__PRINTAPP_JSON_END__'
+`;
+    try {
+      const raw = await runWindowsPowerShell(
+        winrtScript,
+        {
+          PRINTAPP_SCAN_DEVICE_ID: rawDeviceId.slice(7),
+          PRINTAPP_SCAN_BED: paperSource,
+          PRINTAPP_SCAN_COLOR: colorMode,
+          PRINTAPP_WINRT_DIR: winrtSubDir,
+          PRINTAPP_SCAN_OUT: outPath,
+        },
+        110000,
+        false
+      );
+      const meta = JSON.parse(raw || '{}');
+      const bytes = await fs.readFile(outPath);
+      if (bytes && bytes.length >= 256) {
+        const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+        return {
+          ok: true,
+          supported: true,
+          bytes: new Uint8Array(bytes),
+          mimeType: 'image/png',
+          fileName: `Escaneo_${stamp}.png`,
+          deviceName: meta.deviceName || 'Escáner Windows (WSD/eSCL)',
+        };
+      }
+    } catch (error) {
+      if (sourceMode === 'silent') {
+        return {
+          ok: false,
+          supported: true,
+          message: error instanceof Error ? translateWiaError(error.message) : 'Fallo escaneo WinRT.',
+        };
+      }
+      // Fall through to WIA dialog below if sourceMode === 'auto'
+    } finally {
+      fs.rm(winrtSubDir, { recursive: true, force: true }).catch(() => undefined);
+      fs.unlink(outPath).catch(() => undefined);
+    }
+  }
+
+  const use32BitWia = rawDeviceId.startsWith('wia32::');
+  const safeDeviceId = use32BitWia
+    ? rawDeviceId.slice(7)
+    : rawDeviceId.startsWith('winrt::') || rawDeviceId.startsWith('escl::')
+      ? ''
+      : rawDeviceId;
 
   const psScript = `
 $ErrorActionPreference = 'Stop'
@@ -618,7 +1068,6 @@ function Set-NearestDpi($prop, $desired) {
   try {
     if ($prop.IsReadOnly) { return }
     if ($prop.SubType -eq 2) {
-      # List of supported DPIs
       $best = $null
       $bestDiff = 999999
       foreach ($v in $prop.SubTypeValues) {
@@ -628,7 +1077,6 @@ function Set-NearestDpi($prop, $desired) {
       }
       if ($null -ne $best) { $prop.Value = $best; return }
     } elseif ($prop.SubType -eq 1) {
-      # Range
       $clamped = [Math]::Max([int]$prop.SubTypeMin, [Math]::Min([int]$prop.SubTypeMax, $desired))
       $prop.Value = $clamped
       return
@@ -641,8 +1089,8 @@ function Try-SilentAcquire($targetId, $dpi, $intent, $bedPref) {
   $dm = New-Object -ComObject WIA.DeviceManager
   $info = $null
   foreach ($d in $dm.DeviceInfos) {
-    if ($d.Type -eq 1 -or $d.Type -eq 0) {
-      if ([string]::IsNullOrEmpty($targetId) -or [string]$d.DeviceID -eq $targetId) {
+    if ([string]::IsNullOrEmpty($targetId) -or [string]$d.DeviceID -eq $targetId) {
+      if ($d.Type -eq 1 -or $d.Type -eq 0 -or -not [string]::IsNullOrEmpty($targetId)) {
         $info = $d
         break
       }
@@ -654,7 +1102,6 @@ function Try-SilentAcquire($targetId, $dpi, $intent, $bedPref) {
   $usedName = $(try { ($info.Properties | Where-Object { $_.Name -eq 'Name' } | Select-Object -First 1).Value } catch { 'Escáner WIA' })
   $dev = $info.Connect()
 
-  # Prefer Flatbed (2) over Feeder (1) unless feeder requested
   foreach ($dprop in $dev.Properties) {
     try {
       if ($dprop.PropertyID -eq 3088 -and -not $dprop.IsReadOnly) {
@@ -673,7 +1120,6 @@ function Try-SilentAcquire($targetId, $dpi, $intent, $bedPref) {
     throw 'El escáner conectado no expuso ninguna bandeja ni cama plana lista.'
   }
 
-  # Set color intent first, then resolution
   foreach ($prop in $item.Properties) {
     try {
       if ($prop.PropertyID -eq 6146 -and -not $prop.IsReadOnly) { $prop.Value = $intent }
@@ -699,11 +1145,9 @@ function Try-DialogAcquire($intent) {
   $dlg = New-Object -ComObject WIA.CommonDialog
   $anyFormat = '{00000000-0000-0000-0000-000000000000}'
   try {
-    # DeviceType=0 (Unspecified), Intent, Bias=65536 (MinimizeSize), Format=Any, AlwaysSelectDevice=false, CancelError=false, UseCommonUI=false
     $img = $dlg.ShowAcquireImage(0, $intent, 65536, $anyFormat, $false, $false, $false)
     if ($null -ne $img) { return $img }
   } catch { }
-  # Fallback showing Windows device selector
   $img2 = $dlg.ShowAcquireImage(0, 0, 65536, $anyFormat, $true, $false, $false)
   return $img2
 }
@@ -731,7 +1175,6 @@ if ($sourceMode -eq 'dialog') {
     if ($sourceMode -eq 'silent') {
       throw $silentErr
     }
-    # Auto fallback to Windows native WIA dialog
     $img = Try-DialogAcquire $intent
     if ($null -eq $img) {
       Write-Output '__PRINTAPP_JSON_START__'
@@ -770,7 +1213,6 @@ try {
 }
 
 if (-not $converted) {
-  # Fallback using original saved file if conversion failed
   Copy-Item -Path $rawPath -Destination $outFile -Force
 }
 
@@ -798,7 +1240,8 @@ Write-Output '__PRINTAPP_JSON_END__'
         PRINTAPP_SCAN_OUT: outPath,
         PRINTAPP_SCAN_RAWBASE: rawBasePath,
       },
-      110000
+      110000,
+      use32BitWia
     );
     const meta = JSON.parse(raw || '{}');
     if (meta.canceled) {

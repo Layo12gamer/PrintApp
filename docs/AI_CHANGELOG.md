@@ -1,3 +1,20 @@
+## 2026-12-23 — Multi-Engine Windows Scanner Discovery (WinRT WSD + 32-bit WIA + eSCL LAN), PDF Scans & Watched Folder
+
+- **Goal:** Solve `"No lo detecta a pesar de estar conectada a la impresora"` for modern WSD/Wi-Fi/32-bit MFPs and upgrade both Desktop and Web scanner workflows:
+  1. **Multi-Engine Windows Discovery & Acquisition (`electron/main.cjs`, `src/lib/platformAdapter.ts`):**
+     - Added Windows 10/11 **WinRT `Windows.Devices.Scanners.ImageScanner`** discovery (`winrt::`) and `ScanFilesToFolderAsync` acquisition (covers WSD, Wi-Fi, AirScan/Mopria, and USB-IPP printers that do not appear in legacy `WIA.DeviceManager`).
+     - Added automatic **32-bit COM WIA (`SysWOW64\WindowsPowerShell`)** probe (`wia32::`) when 64-bit WIA returns no devices, broadened `WIA.DeviceInfos` matching for OEM MFPs, and exposed `enginesChecked` + `imagingDevices` diagnostics.
+     - Added **LAN/Wi-Fi eSCL (`AirScan`)** discovery and direct HTTP/HTTPS scan acquisition (`escl::`) on IPs discovered via `Get-PrinterPort` (`ScanJobs` -> `NextDocument`).
+  2. **Upgraded Scanner Modal (`src/components/ScannerModal.tsx`):**
+     - Added native **scanned PDF import & multi-page switcher** (`pdfjs-dist` page rendering with `<` `Página X / N` `>` controls).
+     - Added **Carpeta vigilada** (`showDirectoryPicker` on top-level Chromium/Edge) to auto-import new images/PDFs saved by physical printer buttons, HP Smart, Epson Scan, or Escáner de Windows.
+     - Upgraded Step 2 image studio with 4 finish presets (**Documento nítido**, **Foto / Color fiel**, **Fotocopia B/N**, **Sin filtro**), **Brillo** / **Contraste** sliders, **Voltear horizontal**, and camera mirror toggle, plus clean browser guidance separating browser sandbox restrictions from Print App Desktop bridge capabilities.
+- **Files updated:** `electron/main.cjs`, `src/lib/platformAdapter.ts`, `src/components/ScannerModal.tsx`, `docs/AI_CHANGELOG.md`.
+- **Tests run:** `node --check electron/main.cjs && node --check electron/preload.cjs`, `compile_applet` (`vite build`), and `lint_applet` (`tsc --noEmit`) — all passed with zero errors. (Physical Windows hardware acquisition requires verification on Windows with the attached printer.)
+- **Remaining work:** Package/run the updated Electron build on Windows to verify WinRT/WIA32/eSCL detection with the user's connected printer model.
+
+---
+
 ## 2026-12-23 — Scanner WIA Reliability Fix, Flatbed/ADF Selection, Local Desktop Bridge & Browser Paste/Launch
 
 - **Goal:** Fix `"No funciona el escaner aun conectada a la impresoa"` across both Windows Desktop (Electron WIA) and Web browser workflows:

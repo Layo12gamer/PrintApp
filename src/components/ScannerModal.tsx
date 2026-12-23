@@ -1,12 +1,18 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import * as pdfjsLib from 'pdfjs-dist';
+import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import {
   AlertTriangle,
   Camera,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   ClipboardPaste,
   CreditCard,
   ExternalLink,
   FileImage,
+  FlipHorizontal2,
+  FolderOpen,
   FolderUp,
   ImagePlus,
   Loader2,
@@ -35,6 +41,10 @@ import {
 import { formatMoney } from '../lib/pricingCalculator';
 import type { PaperPresetId } from '../types/print';
 
+if (typeof window !== 'undefined' && pdfjsLib.GlobalWorkerOptions) {
+  pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
+}
+
 export interface ScannerCommitOptions {
   paperPreset: PaperPresetId;
   colorMode: 'color' | 'grayscale';
@@ -56,6 +66,7 @@ interface ScannerModalProps {
 }
 
 type SourceTab = 'wia' | 'camera' | 'file';
+type ScanTonePreset = 'document' | 'photo' | 'bw-copy' | 'original';
 
 interface IntegrityCheck {
   widthPx: number;
@@ -66,6 +77,28 @@ interface IntegrityCheck {
   passed: boolean;
   message: string;
 }
+
+interface WatchDirEntryHandle {
+  kind: 'file' | 'directory';
+  name: string;
+  getFile?: () => Promise<File>;
+}
+
+interface WatchDirHandle {
+  name: string;
+  values: () => AsyncIterable<WatchDirEntryHandle>;
+}
+
+const DRIVER_BADGE_LABELS: Record<ScannerDeviceInfo['driverType'], string> = {
+  wia: 'WIA',
+  wia32: 'WIA 32-bit',
+  winrt: 'WinRT · WSD/Wi-Fi',
+  escl: 'Red · eSCL',
+  camera: 'Cámara',
+  file: 'Archivo',
+};
+
+const SCAN_FILE_EXT_RE = /\.(png|jpe?g|webp|bmp|gif|tiff?|pdf)$/i;
 
 async function bytesToFile(
   bytes: Uint8Array | ArrayLike<number>,
@@ -85,6 +118,43 @@ async function loadImageFromUrl(url: string): Promise<HTMLImageElement> {
     img.onerror = () => reject(new Error('No se pudo decodificar la imagen escaneada.'));
     img.src = url;
   });
+}
+
+async function renderPdfPageToPngFile(
+  pdfFile: File,
+  pageNumber = 1
+): Promise<{ file: File; pageCount: number; currentPage: number }> {
+  const buf = await pdfFile.arrayBuffer();
+  const doc = await pdfjsLib.getDocument({ data: new Uint8Array(buf) }).promise;
+  const totalPages = Math.max(1, doc.numPages);
+  const targetPage = Math.max(1, Math.min(totalPages, pageNumber));
+  const page = await doc.getPage(targetPage);
+  const viewport = page.getViewport({ scale: 2.25 });
+
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(viewport.width));
+  canvas.height = Math.max(1, Math.round(viewport.height));
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('No se pudo crear el lienzo para leer el PDF escaneado.');
+
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  await page.render({ canvasContext: ctx, viewport, canvas }).promise;
+
+  const blob = await new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob(
+      (b) => (b ? resolve(b) : reject(new Error('No se pudo convertir el PDF escaneado a imagen.'))),
+      'image/png',
+      0.95
+    );
+  });
+
+  const baseName = pdfFile.name.replace(/\.pdf$/i, '') || 'Escaneo_PDF';
+  const renderedFile = new File([blob], `${baseName}_p${targetPage}.png`, {
+    type: 'image/png',
+  });
+  return { file: renderedFile, pageCount: totalPages, currentPage: targetPage };
 }
 
 function analyzeImageIntegrity(img: HTMLImageElement): IntegrityCheck {
@@ -163,7 +233,10 @@ async function renderProcessedScanFile(params: {
   sourceUrl: string;
   fileName: string;
   rotationDeg: number;
-  enhanceDocument: boolean;
+  flipHorizontal: boolean;
+  tonePreset: ScanTonePreset;
+  brightnessPct: number;
+  contrastPct: number;
   grayscaleOutput: boolean;
   trimMarginPct: number;
 }): Promise<{ file: File; previewUrl: string; widthPx: number; heightPx: number }> {
@@ -188,15 +261,32 @@ async function renderProcessedScanFile(params: {
   ctx.save();
   ctx.fillStyle = '#FFFFFF';
   ctx.fillRect(0, 0, outW, outH);
-  if (params.enhanceDocument && params.grayscaleOutput) {
-    ctx.filter = 'grayscale(100%) contrast(1.24) brightness(1.06)';
-  } else if (params.enhanceDocument) {
-    ctx.filter = 'contrast(1.18) brightness(1.05) saturate(1.06)';
-  } else if (params.grayscaleOutput) {
-    ctx.filter = 'grayscale(100%)';
+
+  const filters: string[] = [];
+  if (params.grayscaleOutput || params.tonePreset === 'bw-copy') {
+    filters.push('grayscale(100%)');
   }
+  if (params.tonePreset === 'document') {
+    filters.push(`contrast(${Math.round(params.contrastPct * 1.16)}%)`);
+    filters.push(`brightness(${Math.round(params.brightnessPct * 1.05)}%)`);
+  } else if (params.tonePreset === 'bw-copy') {
+    filters.push(`contrast(${Math.round(params.contrastPct * 1.38)}%)`);
+    filters.push(`brightness(${Math.round(params.brightnessPct * 1.07)}%)`);
+  } else if (params.tonePreset === 'photo') {
+    filters.push(`contrast(${params.contrastPct}%)`);
+    filters.push(`brightness(${params.brightnessPct}%)`);
+    filters.push('saturate(110%)');
+  } else {
+    if (params.contrastPct !== 100) filters.push(`contrast(${params.contrastPct}%)`);
+    if (params.brightnessPct !== 100) filters.push(`brightness(${params.brightnessPct}%)`);
+  }
+
+  ctx.filter = filters.length > 0 ? filters.join(' ') : 'none';
   ctx.translate(outW / 2, outH / 2);
   ctx.rotate((normalizedRot * Math.PI) / 180);
+  if (params.flipHorizontal) {
+    ctx.scale(-1, 1);
+  }
   ctx.drawImage(img, sx, sy, sw, sh, -sw / 2, -sh / 2, sw, sh);
   ctx.restore();
 
@@ -228,12 +318,19 @@ export const ScannerModal: React.FC<ScannerModalProps> = ({
 }) => {
   const env = useMemo(() => getPlatformEnvironmentInfo(), []);
   const isElectron = env.runtime === 'electron';
+  const canUseFolderWatcher = useMemo(() => {
+    if (typeof window === 'undefined') return false;
+    const isTopLevel = window.self === window.top;
+    return isTopLevel && 'showDirectoryPicker' in window;
+  }, []);
 
   const [sourceTab, setSourceTab] = useState<SourceTab>('wia');
   const [wiaSupported, setWiaSupported] = useState<boolean>(isElectron);
   const [viaLocalBridge, setViaLocalBridge] = useState(false);
   const [devices, setDevices] = useState<ScannerDeviceInfo[]>([]);
   const [installedPrinters, setInstalledPrinters] = useState<string[]>([]);
+  const [imagingDevices, setImagingDevices] = useState<string[]>([]);
+  const [enginesChecked, setEnginesChecked] = useState<string[]>([]);
   const [wiaServiceStatus, setWiaServiceStatus] = useState<string | undefined>(undefined);
   const [selectedDeviceId, setSelectedDeviceId] = useState('');
   const [discovering, setDiscovering] = useState(false);
@@ -250,6 +347,12 @@ export const ScannerModal: React.FC<ScannerModalProps> = ({
   const [scanning, setScanning] = useState(false);
   const [isDraggingFile, setIsDraggingFile] = useState(false);
 
+  // Watched scan folder state (for top-level Chromium/Edge)
+  const [watchedFolderHandle, setWatchedFolderHandle] = useState<WatchDirHandle | null>(null);
+  const [watchedFolderName, setWatchedFolderName] = useState<string | null>(null);
+  const [folderWatching, setFolderWatching] = useState(false);
+  const knownFolderFilesRef = useRef<Map<string, number>>(new Map());
+
   // Camera state
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -257,7 +360,14 @@ export const ScannerModal: React.FC<ScannerModalProps> = ({
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [videoDevices, setVideoDevices] = useState<MediaDeviceInfo[]>([]);
   const [selectedCameraId, setSelectedCameraId] = useState<string>('');
+  const [mirrorCamera, setMirrorCamera] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Multi-page PDF scan support
+  const [sourcePdfFile, setSourcePdfFile] = useState<File | null>(null);
+  const [pdfPageCount, setPdfPageCount] = useState(1);
+  const [pdfPageNumber, setPdfPageNumber] = useState(1);
+  const [loadingPdfPage, setLoadingPdfPage] = useState(false);
 
   // Acquired scan & post-scan "Seguro de verificación"
   const [rawScanUrl, setRawScanUrl] = useState<string | null>(null);
@@ -265,7 +375,10 @@ export const ScannerModal: React.FC<ScannerModalProps> = ({
   const [rawDeviceLabel, setRawDeviceLabel] = useState<string>('');
   const [integrity, setIntegrity] = useState<IntegrityCheck | null>(null);
   const [rotationDeg, setRotationDeg] = useState(0);
-  const [enhanceDocument, setEnhanceDocument] = useState(true);
+  const [flipHorizontal, setFlipHorizontal] = useState(false);
+  const [tonePreset, setTonePreset] = useState<ScanTonePreset>('document');
+  const [brightnessPct, setBrightnessPct] = useState(100);
+  const [contrastPct, setContrastPct] = useState(104);
   const [grayscaleOutput, setGrayscaleOutput] = useState(false);
   const [trimMarginPct, setTrimMarginPct] = useState(0);
   const [processedPreviewUrl, setProcessedPreviewUrl] = useState<string | null>(null);
@@ -300,6 +413,8 @@ export const ScannerModal: React.FC<ScannerModalProps> = ({
       setViaLocalBridge(Boolean(res.viaLocalBridge));
       setDevices(res.devices);
       setInstalledPrinters(res.installedPrinters ?? []);
+      setImagingDevices(res.imagingDevices ?? []);
+      setEnginesChecked(res.enginesChecked ?? []);
       setWiaServiceStatus(res.wiaServiceStatus);
       if (res.devices.length > 0) {
         setSelectedDeviceId((prev) =>
@@ -307,8 +422,8 @@ export const ScannerModal: React.FC<ScannerModalProps> = ({
         );
         setScannerBanner(
           res.viaLocalBridge
-            ? `${res.devices.length} ${res.devices.length === 1 ? 'escáner conectado' : 'escáneres conectados'} mediante Print App Desktop (puente local).`
-            : `${res.devices.length} ${res.devices.length === 1 ? 'escáner detectado' : 'escáneres detectados'} vía Windows WIA.`
+            ? `${res.devices.length} ${res.devices.length === 1 ? 'escáner detectado' : 'escáneres detectados'} mediante Print App Desktop.`
+            : `${res.devices.length} ${res.devices.length === 1 ? 'escáner detectado' : 'escáneres detectados'} y listos para usar.`
         );
       } else {
         setSelectedDeviceId('');
@@ -327,7 +442,7 @@ export const ScannerModal: React.FC<ScannerModalProps> = ({
       setCameraError(null);
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
         setCameraError(
-          'Este navegador o equipo no permite acceso directo a cámara. Usa "Subir escaneo" o Ctrl+V.'
+          'Este navegador o equipo no permite acceso directo a cámara. Usa "Subir / Pegar" o Ctrl+V.'
         );
         return;
       }
@@ -373,7 +488,7 @@ export const ScannerModal: React.FC<ScannerModalProps> = ({
     [selectedCameraId, stopCamera]
   );
 
-  const loadRawScanFromFile = useCallback(
+  const loadImageFileIntoVerifier = useCallback(
     async (file: File, deviceLabel: string) => {
       setErrorMsg(null);
       setInfoToast(null);
@@ -390,9 +505,13 @@ export const ScannerModal: React.FC<ScannerModalProps> = ({
         setIntegrity(check);
         setSafetyConfirmed(check.passed);
         setRotationDeg(0);
+        setFlipHorizontal(false);
         setTrimMarginPct(0);
-        setEnhanceDocument(true);
-        setGrayscaleOutput(scanColor !== 'color');
+        setBrightnessPct(100);
+        setContrastPct(104);
+        const wantGray = scanColor !== 'color';
+        setGrayscaleOutput(wantGray);
+        setTonePreset(wantGray ? 'bw-copy' : 'document');
       } catch (err) {
         URL.revokeObjectURL(url);
         setErrorMsg(
@@ -402,6 +521,61 @@ export const ScannerModal: React.FC<ScannerModalProps> = ({
     },
     [scanColor]
   );
+
+  const loadAnyScanFile = useCallback(
+    async (file: File, deviceLabel: string) => {
+      setErrorMsg(null);
+      setInfoToast(null);
+      const isPdf =
+        file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
+      if (isPdf) {
+        setLoadingPdfPage(true);
+        try {
+          const rendered = await renderPdfPageToPngFile(file, 1);
+          setSourcePdfFile(file);
+          setPdfPageCount(rendered.pageCount);
+          setPdfPageNumber(1);
+          await loadImageFileIntoVerifier(
+            rendered.file,
+            `${deviceLabel} · PDF (${rendered.pageCount} ${rendered.pageCount === 1 ? 'pág.' : 'págs.'})`
+          );
+        } catch (err) {
+          setErrorMsg(
+            err instanceof Error
+              ? err.message
+              : 'No se pudo leer el PDF escaneado. Verifica que no tenga contraseña.'
+          );
+        } finally {
+          setLoadingPdfPage(false);
+        }
+        return;
+      }
+
+      setSourcePdfFile(null);
+      setPdfPageCount(1);
+      setPdfPageNumber(1);
+      await loadImageFileIntoVerifier(file, deviceLabel);
+    },
+    [loadImageFileIntoVerifier]
+  );
+
+  const handleChangePdfPage = async (nextPage: number) => {
+    if (!sourcePdfFile || nextPage < 1 || nextPage > pdfPageCount || loadingPdfPage) return;
+    setLoadingPdfPage(true);
+    setErrorMsg(null);
+    try {
+      const rendered = await renderPdfPageToPngFile(sourcePdfFile, nextPage);
+      setPdfPageNumber(rendered.currentPage);
+      await loadImageFileIntoVerifier(
+        rendered.file,
+        `PDF escaneado · Pág. ${rendered.currentPage}/${rendered.pageCount}`
+      );
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'No se pudo cambiar de página.');
+    } finally {
+      setLoadingPdfPage(false);
+    }
+  };
 
   // Discover scanners on modal open + handle camera lifecycle
   useEffect(() => {
@@ -423,6 +597,49 @@ export const ScannerModal: React.FC<ScannerModalProps> = ({
     };
   }, [open, sourceTab, rawScanUrl, pricingCalculatorEnabled, refreshScanners, startCamera, stopCamera]);
 
+  // Poll linked watched scan folder every 1.4s when enabled & idle
+  useEffect(() => {
+    if (!open || !folderWatching || !watchedFolderHandle || rawScanUrl) return;
+    let cancelled = false;
+
+    const scanFolderForNewFile = async () => {
+      try {
+        let newestFile: File | null = null;
+        let newestTime = 0;
+        for await (const entry of watchedFolderHandle.values()) {
+          if (entry.kind !== 'file' || !entry.getFile) continue;
+          if (!SCAN_FILE_EXT_RE.test(entry.name)) continue;
+          const file = await entry.getFile();
+          const prevSeen = knownFolderFilesRef.current.get(entry.name);
+          if (
+            file.size > 512 &&
+            (prevSeen === undefined || file.lastModified > prevSeen) &&
+            file.lastModified >= newestTime
+          ) {
+            newestTime = file.lastModified;
+            newestFile = file;
+          }
+          knownFolderFilesRef.current.set(entry.name, file.lastModified);
+        }
+        if (!cancelled && newestFile) {
+          await new Promise((r) => setTimeout(r, 260));
+          await loadAnyScanFile(newestFile, `Carpeta (${watchedFolderHandle.name})`);
+        }
+      } catch {
+        // Ignore transient read locks while printer writes file
+      }
+    };
+
+    const timer = setInterval(() => {
+      void scanFolderForNewFile();
+    }, 1400);
+
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [open, folderWatching, watchedFolderHandle, rawScanUrl, loadAnyScanFile]);
+
   // Global Ctrl+V clipboard image paste listener while acquiring scan
   useEffect(() => {
     if (!open || rawScanUrl) return;
@@ -437,7 +654,7 @@ export const ScannerModal: React.FC<ScannerModalProps> = ({
             const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
             const ext = item.type.includes('png') ? 'png' : 'jpg';
             const file = new File([blob], `Escaneo_Pegado_${stamp}.${ext}`, { type: item.type });
-            void loadRawScanFromFile(file, 'Portapapeles (Ctrl+V)');
+            void loadAnyScanFile(file, 'Portapapeles (Ctrl+V)');
             return;
           }
         }
@@ -445,7 +662,7 @@ export const ScannerModal: React.FC<ScannerModalProps> = ({
     };
     window.addEventListener('paste', handlePaste);
     return () => window.removeEventListener('paste', handlePaste);
-  }, [open, rawScanUrl, loadRawScanFromFile]);
+  }, [open, rawScanUrl, loadAnyScanFile]);
 
   useEffect(() => {
     return () => {
@@ -459,7 +676,7 @@ export const ScannerModal: React.FC<ScannerModalProps> = ({
     };
   }, [processedPreviewUrl]);
 
-  // Rebuild processed preview whenever user rotates/enhances/trims
+  // Rebuild processed preview whenever user edits scan
   useEffect(() => {
     if (!rawScanUrl) return;
     let active = true;
@@ -468,7 +685,10 @@ export const ScannerModal: React.FC<ScannerModalProps> = ({
       sourceUrl: rawScanUrl,
       fileName: rawScanName,
       rotationDeg,
-      enhanceDocument,
+      flipHorizontal,
+      tonePreset,
+      brightnessPct,
+      contrastPct,
       grayscaleOutput,
       trimMarginPct,
     })
@@ -495,9 +715,78 @@ export const ScannerModal: React.FC<ScannerModalProps> = ({
     return () => {
       active = false;
     };
-  }, [rawScanUrl, rawScanName, rotationDeg, enhanceDocument, grayscaleOutput, trimMarginPct]);
+  }, [
+    rawScanUrl,
+    rawScanName,
+    rotationDeg,
+    flipHorizontal,
+    tonePreset,
+    brightnessPct,
+    contrastPct,
+    grayscaleOutput,
+    trimMarginPct,
+  ]);
 
   if (!open) return null;
+
+  const handleSelectWatchedFolder = async () => {
+    setErrorMsg(null);
+    const picker = (window as unknown as {
+      showDirectoryPicker?: (opts?: { mode?: 'read' }) => Promise<WatchDirHandle>;
+    }).showDirectoryPicker;
+    if (!picker) {
+      setErrorMsg('Tu navegador no soporta vigilancia de carpeta en esta vista. Usa "Seleccionar archivo" o Ctrl+V.');
+      return;
+    }
+    try {
+      const dirHandle = await picker({ mode: 'read' });
+      const snapshot = new Map<string, number>();
+      for await (const entry of dirHandle.values()) {
+        if (entry.kind === 'file' && entry.getFile && SCAN_FILE_EXT_RE.test(entry.name)) {
+          const f = await entry.getFile();
+          snapshot.set(entry.name, f.lastModified);
+        }
+      }
+      knownFolderFilesRef.current = snapshot;
+      setWatchedFolderHandle(dirHandle);
+      setWatchedFolderName(dirHandle.name);
+      setFolderWatching(true);
+      setInfoToast(
+        `Carpeta "${dirHandle.name}" vinculada. Cuando escanees desde tu impresora o Escáner de Windows hacia esta carpeta, aparecerá aquí automáticamente.`
+      );
+    } catch (err) {
+      if ((err as { name?: string })?.name !== 'AbortError') {
+        setErrorMsg(
+          'No se pudo vincular la carpeta (si abriste la app dentro de una vista embebida, usa "Seleccionar archivo" o Ctrl+V).'
+        );
+      }
+    }
+  };
+
+  const handleGrabLatestFromFolder = async () => {
+    if (!watchedFolderHandle) return;
+    setErrorMsg(null);
+    try {
+      let latestFile: File | null = null;
+      let latestTime = -1;
+      for await (const entry of watchedFolderHandle.values()) {
+        if (entry.kind === 'file' && entry.getFile && SCAN_FILE_EXT_RE.test(entry.name)) {
+          const f = await entry.getFile();
+          if (f.size > 512 && f.lastModified >= latestTime) {
+            latestTime = f.lastModified;
+            latestFile = f;
+          }
+        }
+      }
+      if (!latestFile) {
+        setErrorMsg(`No hay imágenes ni PDFs en "${watchedFolderHandle.name}" todavía.`);
+        return;
+      }
+      await loadAnyScanFile(latestFile, `Carpeta (${watchedFolderHandle.name})`);
+    } catch {
+      setErrorMsg('No se pudo leer la carpeta vinculada.');
+    }
+  };
 
   const handleTestConnection = async () => {
     if (!selectedDeviceId) return;
@@ -535,7 +824,7 @@ export const ScannerModal: React.FC<ScannerModalProps> = ({
       if (!res.ok || !res.bytes) {
         setErrorMsg(
           res.message ||
-            'No se pudo completar el escaneo desde la impresora. Prueba el Asistente WIA de Windows.'
+            'No se pudo completar el escaneo desde la impresora. Prueba el Asistente WIA de Windows o Escáner de Windows.'
         );
         return;
       }
@@ -544,7 +833,7 @@ export const ScannerModal: React.FC<ScannerModalProps> = ({
         res.fileName || 'Escaneo_WIA.png',
         res.mimeType || 'image/png'
       );
-      await loadRawScanFromFile(file, res.deviceName || 'Impresora/Escáner WIA');
+      await loadAnyScanFile(file, res.deviceName || 'Impresora/Escáner Windows');
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Error inesperado al escanear.');
     } finally {
@@ -565,7 +854,7 @@ export const ScannerModal: React.FC<ScannerModalProps> = ({
       }
       const first = imgs[0];
       const file = new File([first.blob], first.name, { type: first.mimeType });
-      await loadRawScanFromFile(file, 'Portapapeles');
+      await loadAnyScanFile(file, 'Portapapeles');
     } catch (err) {
       setErrorMsg(
         err instanceof Error
@@ -579,7 +868,7 @@ export const ScannerModal: React.FC<ScannerModalProps> = ({
     setErrorMsg(null);
     await openPlatformWindowsScan();
     setInfoToast(
-      'Se intentó abrir la app Escáner de Windows. Al terminar de escanear, copia la imagen (Ctrl+C) o guárdala y pégala/arrástrala aquí.'
+      'Se envió la orden para abrir Escáner de Windows. Digitaliza la hoja, presiona Copiar (Ctrl+C) o guárdala y pégala/súbela aquí.'
     );
   };
 
@@ -587,10 +876,15 @@ export const ScannerModal: React.FC<ScannerModalProps> = ({
     e.preventDefault();
     setIsDraggingFile(false);
     const file = e.dataTransfer.files?.[0];
-    if (file && file.type.startsWith('image/')) {
-      void loadRawScanFromFile(file, 'Archivo arrastrado');
+    if (
+      file &&
+      (file.type.startsWith('image/') ||
+        file.type === 'application/pdf' ||
+        SCAN_FILE_EXT_RE.test(file.name))
+    ) {
+      void loadAnyScanFile(file, 'Archivo arrastrado');
     } else if (file) {
-      setErrorMsg('Por favor arrastra una imagen escaneada (PNG, JPG, WebP o BMP).');
+      setErrorMsg('Por favor arrastra una imagen o un PDF escaneado (PNG, JPG, WebP, BMP o PDF).');
     }
   };
 
@@ -602,13 +896,17 @@ export const ScannerModal: React.FC<ScannerModalProps> = ({
     canvas.height = video.videoHeight;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
+    if (mirrorCamera) {
+      ctx.translate(canvas.width, 0);
+      ctx.scale(-1, 1);
+    }
     ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
     const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, 'image/png', 0.95));
     if (!blob) return;
     const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
     const file = new File([blob], `Escaneo_Camara_${stamp}.png`, { type: 'image/png' });
     stopCamera();
-    await loadRawScanFromFile(file, 'Cámara en vivo');
+    await loadAnyScanFile(file, 'Cámara en vivo');
   };
 
   const handleResetScan = () => {
@@ -621,14 +919,38 @@ export const ScannerModal: React.FC<ScannerModalProps> = ({
       return null;
     });
     setProcessedFile(null);
+    setSourcePdfFile(null);
+    setPdfPageCount(1);
+    setPdfPageNumber(1);
     setIntegrity(null);
     setErrorMsg(null);
     setInfoToast(null);
   };
 
+  const applyTonePreset = (preset: ScanTonePreset) => {
+    setTonePreset(preset);
+    if (preset === 'bw-copy') {
+      setGrayscaleOutput(true);
+      setBrightnessPct(104);
+      setContrastPct(112);
+    } else if (preset === 'document') {
+      setGrayscaleOutput(false);
+      setBrightnessPct(100);
+      setContrastPct(104);
+    } else if (preset === 'photo') {
+      setGrayscaleOutput(false);
+      setBrightnessPct(100);
+      setContrastPct(100);
+    } else {
+      setGrayscaleOutput(false);
+      setBrightnessPct(100);
+      setContrastPct(100);
+    }
+  };
+
   const buildCommitOptions = (): ScannerCommitOptions => ({
     paperPreset,
-    colorMode: grayscaleOutput ? 'grayscale' : 'color',
+    colorMode: grayscaleOutput || tonePreset === 'bw-copy' ? 'grayscale' : 'color',
     saveAssetBackup,
     addScanCharge,
   });
@@ -694,14 +1016,14 @@ export const ScannerModal: React.FC<ScannerModalProps> = ({
                 Escáner de Impresora y Digitalización Segura
               </h2>
               <p className="text-[11px] text-slate-500 dark:text-zinc-400 truncate">
-                Conecta tu multifunción, pega con Ctrl+V o captura en vivo con seguro de calidad
+                Detecta WIA · WinRT WSD · eSCL LAN, o importa imágenes, PDFs y capturas Ctrl+V
               </p>
             </div>
           </div>
-          <div className="flex items-center gap-2 shrink-0">
-            <span className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-[var(--layco-border)] bg-black/[0.03] dark:bg-white/[0.04] text-[11px] font-mono font-semibold text-slate-700 dark:text-zinc-200 tabular-nums">
+          <div className="flex items-center gap-3 shrink-0">
+            <span className="hidden sm:inline-flex items-center gap-1.5 text-[11px] font-mono font-semibold text-slate-700 dark:text-zinc-200 tabular-nums whitespace-nowrap">
               <CreditCard className="w-3.5 h-3.5 layco-accent-text" />
-              Escaneo: {formatMoney(scannerPrice, currencySymbol)}
+              Tarifa escáner: {formatMoney(scannerPrice, currencySymbol)}
             </span>
             <button
               type="button"
@@ -721,17 +1043,17 @@ export const ScannerModal: React.FC<ScannerModalProps> = ({
               <button
                 type="button"
                 onClick={() => setSourceTab('wia')}
-                className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-xs font-semibold cursor-pointer ${
+                className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0 ${
                   sourceTab === 'wia' ? 'layco-pill-active' : 'layco-neutral-btn'
                 }`}
               >
                 <Printer className="w-3.5 h-3.5" />
-                <span>Impresora / Escáner (WIA)</span>
+                <span>{wiaAvailable ? 'Impresora / Escáner' : 'Impresora y PC'}</span>
               </button>
               <button
                 type="button"
                 onClick={() => setSourceTab('camera')}
-                className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-xs font-semibold cursor-pointer ${
+                className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0 ${
                   sourceTab === 'camera' ? 'layco-pill-active' : 'layco-neutral-btn'
                 }`}
               >
@@ -741,25 +1063,37 @@ export const ScannerModal: React.FC<ScannerModalProps> = ({
               <button
                 type="button"
                 onClick={() => setSourceTab('file')}
-                className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-xs font-semibold cursor-pointer ${
+                className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0 ${
                   sourceTab === 'file' ? 'layco-pill-active' : 'layco-neutral-btn'
                 }`}
               >
                 <FolderUp className="w-3.5 h-3.5" />
-                <span>Subir / Pegar (Ctrl+V)</span>
+                <span>Subir / PDF / Ctrl+V</span>
               </button>
             </div>
-            <span className="text-[11px] text-slate-500 dark:text-zinc-400">
-              Entorno:{' '}
-              <strong className="text-slate-800 dark:text-zinc-200">
-                {viaLocalBridge ? 'Web + Puente Desktop Windows' : env.platformLabel}
-              </strong>
-            </span>
+            <div className="flex items-center gap-2 text-[11px] text-slate-500 dark:text-zinc-400">
+              <span>{viaLocalBridge ? 'Web + Puente Desktop' : env.platformLabel}</span>
+              {watchedFolderName && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="text-emerald-600 dark:text-emerald-400 font-semibold">
+                    Carpeta activa: {watchedFolderName}
+                  </span>
+                </>
+              )}
+            </div>
           </div>
         )}
 
         {/* Body */}
         <div className="flex-1 overflow-y-auto p-5 space-y-4">
+          {loadingPdfPage && (
+            <div className="rounded-xl border border-[var(--layco-border)] layco-surface px-4 py-3 flex items-center gap-2.5 text-xs text-slate-700 dark:text-zinc-200">
+              <Loader2 className="w-4 h-4 animate-spin layco-accent-text shrink-0" />
+              <span>Procesando página del PDF escaneado en alta resolución...</span>
+            </div>
+          )}
+
           {errorMsg && (
             <div className="rounded-xl border border-red-300 dark:border-red-800 bg-red-50/90 dark:bg-red-950/40 px-3.5 py-2.5 flex items-start gap-2.5 text-xs text-red-800 dark:text-red-200">
               <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-red-600 dark:text-red-400" />
@@ -781,73 +1115,117 @@ export const ScannerModal: React.FC<ScannerModalProps> = ({
                 <>
                   {!wiaAvailable ? (
                     <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-                      {/* Web status + local bridge retry */}
+                      {/* Web guide & practical instant workflows */}
                       <div className="lg:col-span-7 space-y-3 rounded-2xl border border-[var(--layco-border)] layco-surface p-4">
                         <div className="flex items-center justify-between gap-2">
                           <h3 className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
                             <MonitorSmartphone className="w-4 h-4 layco-accent-text" />
-                            Conexión desde navegador web
+                            Cómo conectar tu impresora desde el navegador web
                           </h3>
                           <button
                             type="button"
                             onClick={() => void refreshScanners()}
                             disabled={discovering}
-                            className="inline-flex items-center gap-1 h-7 px-2.5 rounded-lg layco-neutral-btn text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                            className="inline-flex items-center gap-1 h-7 px-2.5 rounded-lg layco-neutral-btn text-[11px] font-semibold cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
                           >
                             <RefreshCw className={`w-3 h-3 ${discovering ? 'animate-spin' : ''}`} />
-                            <span>Reintentar conexión</span>
+                            <span>Buscar puente local</span>
                           </button>
                         </div>
 
                         <p className="text-xs text-slate-600 dark:text-zinc-300 leading-relaxed">
-                          Por seguridad del navegador, Chrome/Edge no permiten leer directamente el controlador USB/WIA de tu impresora sin un puente local. Tienes dos formas inmediatas de escanear:
+                          Los navegadores web bloquean por seguridad el acceso USB/Wi-Fi directo a los drivers WIA de Windows. Usa cualquiera de estas vías para recibir tu escaneo al instante:
                         </p>
 
-                        <div className="rounded-xl border border-[var(--layco-border)] bg-black/[0.02] dark:bg-white/[0.03] p-3 space-y-1.5 text-xs">
-                          <div className="font-semibold text-slate-900 dark:text-white">
-                            Opción A — Conexión directa 1 clic (Print App Desktop)
+                        <div className="space-y-2.5 pt-1">
+                          <div className="rounded-xl border border-[var(--layco-border)] p-3 space-y-2 text-xs">
+                            <div className="font-bold text-slate-900 dark:text-white">
+                              1. Escáner de Windows + Pegar directo (Ctrl+V)
+                            </div>
+                            <p className="text-[11px] text-slate-600 dark:text-zinc-400">
+                              Abre tu app de escaneo (Escáner de Windows, HP Smart o Epson Scan), escanea, copia o guarda en PNG/JPG/PDF y pégalo o suéltalo aquí.
+                            </p>
+                            <div className="flex flex-wrap gap-2">
+                              <button
+                                type="button"
+                                onClick={() => void handleLaunchWindowsScan()}
+                                className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg layco-accent-btn text-xs font-semibold cursor-pointer whitespace-nowrap"
+                              >
+                                <ExternalLink className="w-3.5 h-3.5" />
+                                <span>Abrir Escáner de Windows</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => void handlePasteFromClipboardButton()}
+                                className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg layco-neutral-btn text-xs font-semibold cursor-pointer whitespace-nowrap"
+                              >
+                                <ClipboardPaste className="w-3.5 h-3.5 layco-accent-text" />
+                                <span>Pegar captura (Ctrl+V)</span>
+                              </button>
+                            </div>
                           </div>
-                          <p className="text-[11px] text-slate-600 dark:text-zinc-400">
-                            Si tienes instalada la versión de escritorio de Print App, ábrela en tu PC y presiona <strong>Reintentar conexión</strong>: esta web detectará automáticamente tu impresora por puente local.
-                          </p>
-                        </div>
 
-                        <div className="rounded-xl border border-[var(--layco-border)] bg-black/[0.02] dark:bg-white/[0.03] p-3 space-y-2 text-xs">
-                          <div className="font-semibold text-slate-900 dark:text-white">
-                            Opción B — Escáner nativo de Windows + Pegar (Ctrl+V)
-                          </div>
-                          <p className="text-[11px] text-slate-600 dark:text-zinc-400">
-                            Abre la app <strong>Escáner de Windows</strong> (o HP Smart / Epson Scan), digitaliza la hoja, presiona <strong>Ctrl+C</strong> o guarda la imagen y pégala/arrástrala aquí.
-                          </p>
-                          <div className="flex flex-wrap gap-2 pt-0.5">
-                            <button
-                              type="button"
-                              onClick={() => void handleLaunchWindowsScan()}
-                              className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg layco-accent-btn text-xs font-semibold cursor-pointer"
-                            >
-                              <ExternalLink className="w-3.5 h-3.5" />
-                              <span>Abrir Escáner de Windows</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => void handlePasteFromClipboardButton()}
-                              className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg layco-neutral-btn text-xs font-semibold cursor-pointer"
-                            >
-                              <ClipboardPaste className="w-3.5 h-3.5 layco-accent-text" />
-                              <span>Pegar escaneo (Ctrl+V)</span>
-                            </button>
+                          {canUseFolderWatcher && (
+                            <div className="rounded-xl border border-[var(--layco-border)] p-3 space-y-2 text-xs">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="font-bold text-slate-900 dark:text-white">
+                                  2. Carpeta vigilada (auto-importar escaneos)
+                                </span>
+                                {watchedFolderName && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setFolderWatching((v) => !v)}
+                                    className={`h-6 px-2 rounded-md text-[10.5px] font-semibold cursor-pointer ${
+                                      folderWatching ? 'layco-pill-active' : 'layco-neutral-btn'
+                                    }`}
+                                  >
+                                    {folderWatching ? 'Vigilancia activa' : 'Pausada'}
+                                  </button>
+                                )}
+                              </div>
+                              <p className="text-[11px] text-slate-600 dark:text-zinc-400">
+                                Elige una vez tu carpeta <strong>Documentos escaneados</strong> o <strong>Imágenes</strong>: cuando presiones Escanear en tu impresora, la hoja entrará sola aquí (imagen o PDF).
+                              </p>
+                              <div className="flex flex-wrap gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => void handleSelectWatchedFolder()}
+                                  className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg layco-neutral-btn text-xs font-semibold cursor-pointer whitespace-nowrap"
+                                >
+                                  <FolderOpen className="w-3.5 h-3.5 layco-accent-text" />
+                                  <span>
+                                    {watchedFolderName
+                                      ? `Cambiar carpeta (${watchedFolderName})`
+                                      : 'Vincular carpeta de escaneos'}
+                                  </span>
+                                </button>
+                                {watchedFolderHandle && (
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleGrabLatestFromFolder()}
+                                    className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg layco-neutral-btn text-xs font-semibold cursor-pointer whitespace-nowrap"
+                                  >
+                                    <span>Traer último archivo</span>
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          )}
+
+                          <div className="text-[11px] text-slate-500 dark:text-zinc-400 leading-relaxed pt-0.5">
+                            Si prefieres detección automática directa de impresoras <strong>WIA · WinRT WSD · eSCL</strong> sin abrir apps externas, ejecuta la versión instalada de <strong>Print App para Windows</strong> (o déjala abierta en tu PC y presiona <em>Buscar puente local</em>).
                           </div>
                         </div>
                       </div>
 
-                      {/* Quick browser acquisition methods */}
+                      {/* Immediate file / camera column */}
                       <div className="lg:col-span-5 space-y-3 rounded-2xl border border-[var(--layco-border)] layco-surface p-4 flex flex-col justify-between">
-                        <div className="space-y-2.5">
+                        <div className="space-y-3">
                           <h3 className="text-xs font-bold text-slate-900 dark:text-white">
-                            Captura rápida en este equipo
+                            Importación rápida (Imagen o PDF)
                           </h3>
                           <p className="text-[11px] text-slate-500 dark:text-zinc-400 leading-relaxed">
-                            Cualquier imagen que subas, pegues o captures pasa por el <strong>Seguro de verificación</strong> (hoja en blanco, rotación 90°, limpieza de fondo y recorte).
+                            Arrastra cualquier escaneo (PNG, JPG o PDF multi-página) encima de esta ventana o elígelo desde tu computadora para aplicar el seguro, limpiar el papel e imprimir o editar.
                           </p>
 
                           <div>
@@ -878,7 +1256,7 @@ export const ScannerModal: React.FC<ScannerModalProps> = ({
                             className="w-full h-10 rounded-xl layco-accent-btn text-xs font-bold flex items-center justify-center gap-2 cursor-pointer"
                           >
                             <Upload className="w-4 h-4" />
-                            <span>Seleccionar imagen escaneada</span>
+                            <span>Subir imagen o PDF escaneado</span>
                           </button>
                           <button
                             type="button"
@@ -893,27 +1271,33 @@ export const ScannerModal: React.FC<ScannerModalProps> = ({
                     </div>
                   ) : (
                     <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-                      {/* Connected WIA hardware */}
+                      {/* Connected hardware engines (WIA / WinRT / eSCL) */}
                       <div className="lg:col-span-7 space-y-3 rounded-2xl border border-[var(--layco-border)] layco-surface p-4">
                         <div className="flex items-center justify-between gap-2">
                           <h3 className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
                             <Printer className="w-4 h-4 layco-accent-text" />
-                            Dispositivos de escaneo conectados
+                            Escáneres e impresoras detectados
                           </h3>
                           <button
                             type="button"
                             onClick={() => void refreshScanners()}
                             disabled={discovering}
-                            className="inline-flex items-center gap-1 h-7 px-2.5 rounded-lg layco-neutral-btn text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                            className="inline-flex items-center gap-1 h-7 px-2.5 rounded-lg layco-neutral-btn text-[11px] font-semibold cursor-pointer disabled:opacity-50 whitespace-nowrap"
                           >
                             <RefreshCw className={`w-3 h-3 ${discovering ? 'animate-spin' : ''}`} />
-                            <span>Buscar</span>
+                            <span>Buscar dispositivos</span>
                           </button>
                         </div>
 
+                        {enginesChecked.length > 0 && (
+                          <div className="text-[11px] text-slate-500 dark:text-zinc-400">
+                            Motores revisados: {enginesChecked.join(' · ')}
+                          </div>
+                        )}
+
                         <div className="space-y-2.5">
                           {scannerBanner && (
-                            <div className="text-[11px] text-slate-600 dark:text-zinc-300 leading-relaxed">
+                            <div className="text-[11.5px] text-slate-700 dark:text-zinc-200 leading-relaxed">
                               {scannerBanner}
                             </div>
                           )}
@@ -922,6 +1306,7 @@ export const ScannerModal: React.FC<ScannerModalProps> = ({
                             <div className="space-y-1.5">
                               {devices.map((dev) => {
                                 const active = dev.id === selectedDeviceId;
+                                const driverTag = DRIVER_BADGE_LABELS[dev.driverType] || 'WIA';
                                 return (
                                   <button
                                     key={dev.id}
@@ -941,8 +1326,9 @@ export const ScannerModal: React.FC<ScannerModalProps> = ({
                                         {dev.name}
                                       </div>
                                       <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 truncate">
-                                        {[dev.manufacturer, dev.port].filter(Boolean).join(' · ') ||
-                                          'Controlador WIA listo'}
+                                        {[driverTag, dev.manufacturer, dev.port]
+                                          .filter(Boolean)
+                                          .join(' · ')}
                                       </div>
                                     </div>
                                     {active && (
@@ -956,13 +1342,18 @@ export const ScannerModal: React.FC<ScannerModalProps> = ({
                             <div className="rounded-xl border border-dashed border-[var(--layco-border)] p-4 text-xs text-slate-600 dark:text-zinc-300 space-y-2">
                               <div>
                                 {discovering
-                                  ? 'Buscando impresoras y escáneres WIA...'
-                                  : 'No se listaron escáneres WIA automáticos todavía.'}
+                                  ? 'Analizando WIA (64/32-bit), WinRT WSD y red eSCL...'
+                                  : 'Ningún driver automático expuso escáner aún.'}
                               </div>
                               {installedPrinters.length > 0 && (
                                 <div className="text-[11px] text-slate-500 dark:text-zinc-400">
                                   Impresoras instaladas en Windows: <strong>{installedPrinters.join(', ')}</strong>
                                   {wiaServiceStatus && ` · Servicio WIA: ${wiaServiceStatus}`}
+                                </div>
+                              )}
+                              {imagingDevices.length > 0 && (
+                                <div className="text-[11px] text-slate-500 dark:text-zinc-400">
+                                  Dispositivos de imagen PnP: <strong>{imagingDevices.join(', ')}</strong>
                                 </div>
                               )}
                               <div className="flex flex-wrap gap-2 pt-1">
@@ -972,7 +1363,7 @@ export const ScannerModal: React.FC<ScannerModalProps> = ({
                                   disabled={scanning}
                                   className="h-8 px-3 rounded-lg layco-accent-btn text-[11px] font-semibold cursor-pointer"
                                 >
-                                  Abrir selector WIA de Windows
+                                  Abrir selector nativo WIA
                                 </button>
                                 <button
                                   type="button"
@@ -1140,7 +1531,7 @@ export const ScannerModal: React.FC<ScannerModalProps> = ({
                             onClick={() => void handleRunWiaScan('dialog')}
                             className="w-full h-8 rounded-lg layco-neutral-btn text-[11px] font-semibold cursor-pointer disabled:opacity-45"
                           >
-                            Abrir asistente WIA nativo de Windows
+                            Abrir selector WIA nativo de Windows
                           </button>
                         </div>
                       </div>
@@ -1160,7 +1551,7 @@ export const ScannerModal: React.FC<ScannerModalProps> = ({
                         Coloca el documento plano con buena luz. Luego podrás limpiarlo, rotarlo y recortarlo.
                       </p>
                     </div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       {videoDevices.length > 1 && (
                         <select
                           aria-label="Seleccionar cámara"
@@ -1181,11 +1572,21 @@ export const ScannerModal: React.FC<ScannerModalProps> = ({
                       )}
                       <button
                         type="button"
+                        onClick={() => setMirrorCamera((v) => !v)}
+                        className={`h-8 px-2.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1 cursor-pointer ${
+                          mirrorCamera ? 'layco-pill-active' : 'layco-neutral-btn'
+                        }`}
+                      >
+                        <FlipHorizontal2 className="w-3.5 h-3.5" />
+                        <span>Espejo</span>
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => void startCamera()}
                         className="h-8 px-3 rounded-lg layco-neutral-btn text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
                       >
                         <RefreshCw className="w-3.5 h-3.5" />
-                        <span>Reiniciar cámara</span>
+                        <span>Reiniciar</span>
                       </button>
                     </div>
                   </div>
@@ -1202,7 +1603,7 @@ export const ScannerModal: React.FC<ScannerModalProps> = ({
                           onClick={() => fileInputRef.current?.click()}
                           className="h-9 px-4 rounded-xl layco-accent-btn text-xs font-semibold cursor-pointer"
                         >
-                          Elegir imagen escaneada desde equipo
+                          Subir imagen o PDF escaneado
                         </button>
                         <button
                           type="button"
@@ -1219,6 +1620,7 @@ export const ScannerModal: React.FC<ScannerModalProps> = ({
                         ref={videoRef}
                         playsInline
                         muted
+                        style={mirrorCamera ? { transform: 'scaleX(-1)' } : undefined}
                         className="w-full h-full object-contain"
                       />
                       <div className="pointer-events-none absolute inset-5 border-2 border-dashed border-white/55 rounded-xl" />
@@ -1244,10 +1646,10 @@ export const ScannerModal: React.FC<ScannerModalProps> = ({
                   <Upload className="w-9 h-9 mx-auto layco-accent-text" />
                   <div className="space-y-1">
                     <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                      Arrastra, pega (Ctrl+V) o carga tu hoja escaneada
+                      Arrastra, pega (Ctrl+V) o carga tu imagen o PDF escaneado
                     </h3>
                     <p className="text-xs text-slate-500 dark:text-zinc-400 max-w-md mx-auto">
-                      Sube o pega una imagen escaneada desde tu multifunción o celular para pasar el seguro de verificación, mejorar el contraste del papel e imprimirla o editarla al instante.
+                      Compatible con PNG, JPG, WebP, BMP y documentos PDF escaneados desde cualquier impresora o celular.
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center justify-center gap-2.5">
@@ -1257,7 +1659,7 @@ export const ScannerModal: React.FC<ScannerModalProps> = ({
                       className="h-10 px-5 rounded-xl layco-accent-btn text-xs font-bold inline-flex items-center gap-2 cursor-pointer"
                     >
                       <ImagePlus className="w-4 h-4" />
-                      <span>Seleccionar archivo escaneado</span>
+                      <span>Elegir archivo (Imagen o PDF)</span>
                     </button>
                     <button
                       type="button"
@@ -1282,12 +1684,12 @@ export const ScannerModal: React.FC<ScannerModalProps> = ({
               <input
                 ref={fileInputRef}
                 type="file"
-                accept="image/*"
+                accept="image/*,.pdf,application/pdf"
                 className="hidden"
                 onChange={(e) => {
                   const file = e.target.files?.[0];
                   if (file) {
-                    void loadRawScanFromFile(file, 'Archivo importado');
+                    void loadAnyScanFile(file, 'Archivo importado');
                   }
                   e.target.value = '';
                 }}
@@ -1299,10 +1701,35 @@ export const ScannerModal: React.FC<ScannerModalProps> = ({
               {/* Preview pane */}
               <div className="lg:col-span-7 flex flex-col gap-3">
                 <div className="rounded-2xl border border-[var(--layco-border)] bg-black/15 dark:bg-black/45 p-4 flex items-center justify-center min-h-[340px] max-h-[430px] overflow-hidden relative">
-                  {processingEdit && (
+                  {(processingEdit || loadingPdfPage) && (
                     <div className="absolute top-3 right-3 px-2.5 py-1 rounded-lg bg-black/70 text-white text-[11px] flex items-center gap-1.5">
                       <Loader2 className="w-3 h-3 animate-spin" />
                       <span>Ajustando...</span>
+                    </div>
+                  )}
+                  {sourcePdfFile && pdfPageCount > 1 && (
+                    <div className="absolute bottom-3 left-1/2 -translate-x-1/2 flex items-center gap-2 px-3 py-1.5 rounded-xl bg-black/75 text-white text-xs shadow-lg">
+                      <button
+                        type="button"
+                        onClick={() => void handleChangePdfPage(pdfPageNumber - 1)}
+                        disabled={pdfPageNumber <= 1 || loadingPdfPage}
+                        className="p-0.5 rounded hover:bg-white/15 disabled:opacity-35 cursor-pointer"
+                        aria-label="Página anterior del PDF"
+                      >
+                        <ChevronLeft className="w-4 h-4" />
+                      </button>
+                      <span className="font-mono tabular-nums text-[11px] font-semibold">
+                        Página {pdfPageNumber} / {pdfPageCount}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => void handleChangePdfPage(pdfPageNumber + 1)}
+                        disabled={pdfPageNumber >= pdfPageCount || loadingPdfPage}
+                        className="p-0.5 rounded hover:bg-white/15 disabled:opacity-35 cursor-pointer"
+                        aria-label="Página siguiente del PDF"
+                      >
+                        <ChevronRight className="w-4 h-4" />
+                      </button>
                     </div>
                   )}
                   {processedPreviewUrl ? (
@@ -1334,7 +1761,7 @@ export const ScannerModal: React.FC<ScannerModalProps> = ({
                       <div className="font-semibold flex items-center justify-between gap-2">
                         <span>{integrity.message}</span>
                         {processedDims && (
-                          <span className="font-mono text-[10.5px] opacity-80">
+                          <span className="font-mono text-[10.5px] opacity-80 tabular-nums shrink-0">
                             {processedDims.w}×{processedDims.h}px
                           </span>
                         )}
@@ -1360,11 +1787,11 @@ export const ScannerModal: React.FC<ScannerModalProps> = ({
 
               {/* Adjustments & Commit Actions */}
               <div className="lg:col-span-5 flex flex-col justify-between gap-4">
-                <div className="rounded-2xl border border-[var(--layco-border)] layco-surface p-4 space-y-3.5">
+                <div className="rounded-2xl border border-[var(--layco-border)] layco-surface p-4 space-y-3">
                   <div className="flex items-center justify-between">
                     <h3 className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
                       <Wand2 className="w-3.5 h-3.5 layco-accent-text" />
-                      Seguro y limpieza previa
+                      Seguro y mejora rápida
                     </h3>
                     <button
                       type="button"
@@ -1375,64 +1802,112 @@ export const ScannerModal: React.FC<ScannerModalProps> = ({
                     </button>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2">
+                  {/* Presets de acabado */}
+                  <div>
+                    <span className="text-[11px] font-medium text-slate-600 dark:text-zinc-300 block mb-1">
+                      Acabado inteligente
+                    </span>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {[
+                        { id: 'document', label: 'Documento nítido' },
+                        { id: 'photo', label: 'Foto / Color fiel' },
+                        { id: 'bw-copy', label: 'Fotocopia B/N' },
+                        { id: 'original', label: 'Sin filtro' },
+                      ].map((p) => (
+                        <button
+                          key={p.id}
+                          type="button"
+                          onClick={() => applyTonePreset(p.id as ScanTonePreset)}
+                          className={`h-8 rounded-lg text-[11px] font-semibold cursor-pointer ${
+                            tonePreset === p.id ? 'layco-pill-active' : 'layco-neutral-btn'
+                          }`}
+                        >
+                          {p.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-1.5">
                     <button
                       type="button"
                       onClick={() => setRotationDeg((r) => (r + 90) % 360)}
-                      className="h-9 px-3 rounded-xl layco-neutral-btn text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+                      className="h-8 px-2 rounded-lg layco-neutral-btn text-[11px] font-semibold flex items-center justify-center gap-1 cursor-pointer"
                     >
                       <RotateCw className="w-3.5 h-3.5" />
-                      <span>Rotar 90° ({rotationDeg}°)</span>
+                      <span>{rotationDeg}°</span>
                     </button>
                     <button
                       type="button"
-                      onClick={() => setEnhanceDocument((v) => !v)}
-                      className={`h-9 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer ${
-                        enhanceDocument ? 'layco-pill-active' : 'layco-neutral-btn'
+                      onClick={() => setFlipHorizontal((v) => !v)}
+                      className={`h-8 px-2 rounded-lg text-[11px] font-semibold flex items-center justify-center gap-1 cursor-pointer ${
+                        flipHorizontal ? 'layco-pill-active' : 'layco-neutral-btn'
                       }`}
                     >
-                      <Sparkles className="w-3.5 h-3.5" />
-                      <span>Limpiar papel</span>
-                    </button>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setGrayscaleOutput(false)}
-                      className={`h-8 rounded-lg text-xs font-semibold cursor-pointer ${
-                        !grayscaleOutput ? 'layco-pill-active' : 'layco-neutral-btn'
-                      }`}
-                    >
-                      Color real
+                      <FlipHorizontal2 className="w-3.5 h-3.5" />
+                      <span>Voltear</span>
                     </button>
                     <button
                       type="button"
-                      onClick={() => setGrayscaleOutput(true)}
-                      className={`h-8 rounded-lg text-xs font-semibold cursor-pointer ${
+                      onClick={() => setGrayscaleOutput((v) => !v)}
+                      className={`h-8 px-2 rounded-lg text-[11px] font-semibold flex items-center justify-center gap-1 cursor-pointer ${
                         grayscaleOutput ? 'layco-pill-active' : 'layco-neutral-btn'
                       }`}
                     >
-                      Escala de grises
+                      <Sparkles className="w-3.5 h-3.5" />
+                      <span>Grises</span>
                     </button>
                   </div>
 
-                  <div>
-                    <div className="flex items-center justify-between text-[11px] mb-1">
-                      <span className="text-slate-600 dark:text-zinc-300 font-medium">
-                        Recorte seguro de bordes
-                      </span>
-                      <span className="font-mono font-bold tabular-nums">{trimMarginPct}%</span>
+                  {/* Brillo / Contraste / Recorte */}
+                  <div className="space-y-2">
+                    <div>
+                      <div className="flex items-center justify-between text-[11px] mb-0.5">
+                        <span className="text-slate-600 dark:text-zinc-300 font-medium">Brillo</span>
+                        <span className="font-mono font-bold tabular-nums">{brightnessPct}%</span>
+                      </div>
+                      <input
+                        type="range"
+                        min={80}
+                        max={135}
+                        step={1}
+                        value={brightnessPct}
+                        onChange={(e) => setBrightnessPct(Number(e.target.value))}
+                        className="w-full accent-[var(--layco-accent)] cursor-pointer"
+                      />
                     </div>
-                    <input
-                      type="range"
-                      min={0}
-                      max={10}
-                      step={1}
-                      value={trimMarginPct}
-                      onChange={(e) => setTrimMarginPct(Number(e.target.value))}
-                      className="w-full accent-[var(--layco-accent)] cursor-pointer"
-                    />
+                    <div>
+                      <div className="flex items-center justify-between text-[11px] mb-0.5">
+                        <span className="text-slate-600 dark:text-zinc-300 font-medium">Contraste</span>
+                        <span className="font-mono font-bold tabular-nums">{contrastPct}%</span>
+                      </div>
+                      <input
+                        type="range"
+                        min={85}
+                        max={160}
+                        step={1}
+                        value={contrastPct}
+                        onChange={(e) => setContrastPct(Number(e.target.value))}
+                        className="w-full accent-[var(--layco-accent)] cursor-pointer"
+                      />
+                    </div>
+                    <div>
+                      <div className="flex items-center justify-between text-[11px] mb-0.5">
+                        <span className="text-slate-600 dark:text-zinc-300 font-medium">
+                          Recorte seguro de bordes
+                        </span>
+                        <span className="font-mono font-bold tabular-nums">{trimMarginPct}%</span>
+                      </div>
+                      <input
+                        type="range"
+                        min={0}
+                        max={10}
+                        step={1}
+                        value={trimMarginPct}
+                        onChange={(e) => setTrimMarginPct(Number(e.target.value))}
+                        className="w-full accent-[var(--layco-accent)] cursor-pointer"
+                      />
+                    </div>
                   </div>
 
                   <div>
