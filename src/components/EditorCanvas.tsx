@@ -769,6 +769,18 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
     onBucketFillPageBackground,
   };
 
+  const lastSyncedPageIdRef = useRef<string | null>(null);
+  const lastElementSignaturesRef = useRef<Map<string, string>>(new Map());
+  const thumbTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (thumbTimerRef.current !== null) {
+        window.clearTimeout(thumbTimerRef.current);
+      }
+    };
+  }, []);
+
   const [isDragOver, setIsDragOver] = useState(false);
   const [hoveredDropCuadro, setHoveredDropCuadro] = useState<{
     pageId: string;
@@ -1131,7 +1143,7 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
     }
   };
 
-  const generateThumbnail = (canvas: Canvas, pageId: string) => {
+  const runGenerateThumbnail = (canvas: Canvas, pageId: string) => {
     const guides = canvas
       .getObjects()
       .filter((o) => (o as TaggedGuideObject).isPrintAppGuide);
@@ -1140,7 +1152,6 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
     });
     const active = canvas.getActiveObject();
     if (active) canvas.discardActiveObject();
-    canvas.renderAll();
 
     const targetMultiplier = 180 / Math.max(1, canvas.getWidth());
     try {
@@ -1185,8 +1196,20 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
         g.visible = true;
       });
       if (active) canvas.setActiveObject(active);
-      canvas.renderAll();
+      canvas.requestRenderAll();
     }
+  };
+
+  const generateThumbnail = (canvas: Canvas, pageId: string) => {
+    if (thumbTimerRef.current !== null) {
+      window.clearTimeout(thumbTimerRef.current);
+    }
+    thumbTimerRef.current = window.setTimeout(() => {
+      thumbTimerRef.current = null;
+      const curCanvas = fabricRef.current;
+      if (!curCanvas || pageRef.current.id !== pageId) return;
+      runGenerateThumbnail(curCanvas, pageId);
+    }, 450);
   };
 
   // Initialize Fabric Canvas
@@ -2023,7 +2046,7 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
     gridSizeMm,
   ]);
 
-  // Synchronize all elements into Fabric Canvas
+  // Incrementally synchronize elements into Fabric Canvas without tearing down untouched objects (eliminates flicker)
   useEffect(() => {
     const canvas = fabricRef.current;
     if (!canvas) return;
@@ -2031,31 +2054,269 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
     let cancelled = false;
     isSyncingFromPropsRef.current = true;
 
+    const applyCommonFabricProps = (
+      fabObj: TaggedFabricObject,
+      el: PageElement
+    ) => {
+      const lockPos = Boolean(
+        el.anchoring?.lockPosition || el.anchoring?.mode === 'page'
+      );
+      const lockSz = Boolean(
+        el.anchoring?.lockSize || el.anchoring?.mode === 'page'
+      );
+      const lockRatio =
+        'lockAspectRatio' in el ? Boolean(el.lockAspectRatio) : false;
+      const fullyLocked = lockPos && lockSz;
+      const customAccent = flagsRef.current.accentColor || '#6D28D9';
+
+      fabObj.set({
+        cornerColor: fullyLocked ? '#F59E0B' : customAccent,
+        cornerStrokeColor: '#FFFFFF',
+        cornerStyle: 'circle',
+        cornerSize: 10,
+        transparentCorners: false,
+        borderColor: fullyLocked ? '#F59E0B' : customAccent,
+        borderDashArray: fullyLocked ? [5, 3] : undefined,
+        borderScaleFactor: 1.8,
+        padding: 0,
+        hasControls: !fullyLocked,
+        hoverCursor: fullyLocked ? CURSOR_URI['not-allowed'] : CURSOR_URI.move,
+        moveCursor: lockPos ? CURSOR_URI['not-allowed'] : CURSOR_URI.move,
+        lockUniScaling: lockRatio,
+        lockMovementX: lockPos,
+        lockMovementY: lockPos,
+        lockScalingX: lockSz,
+        lockScalingY: lockSz,
+        lockRotation: fullyLocked,
+      });
+
+      const cornerNames = ['mt', 'mb', 'ml', 'mr', 'tl', 'tr', 'bl', 'br'] as const;
+      for (const cName of cornerNames) {
+        const ctrl = fabObj.controls[cName];
+        if (ctrl) {
+          ctrl.cursorStyleHandler = (_ev, _ctrl, fabricObj) =>
+            getFabricResizeCursor(cName, fabricObj.angle ?? 0);
+        }
+      }
+      if (fabObj.controls.mtr) {
+        fabObj.controls.mtr.cursorStyleHandler = () => CURSOR_URI.rotate;
+      }
+
+      fabObj.setControlsVisibility({
+        mt: !lockSz,
+        mb: !lockSz,
+        ml: !lockSz,
+        mr: !lockSz,
+        tl: !lockSz,
+        tr: !lockSz,
+        bl: !lockSz,
+        br: !lockSz,
+        mtr: !fullyLocked,
+      });
+
+      fabObj.dataElementId = el.id;
+      fabObj.dataLockAspectRatio = lockRatio;
+    };
+
+    const getImageVisualSig = (el: PageImageElement): string =>
+      JSON.stringify({
+        assetId: el.assetId,
+        adj: el.adjustments,
+        border: el.border,
+        cr: el.cornerRadiusMm,
+        crr: el.cornerRadiiMm,
+        fx: el.flipX,
+        fy: el.flipY,
+        crop: el.crop,
+      });
+
     const syncObjects = async () => {
       try {
-        const existingObjs = canvas
-          .getObjects()
-          .filter((o) => !(o as TaggedGuideObject).isPrintAppGuide);
-        if (existingObjs.length > 0) {
-          canvas.remove(...existingObjs);
+        const samePage = lastSyncedPageIdRef.current === page.id;
+        if (!samePage) {
+          const allNonGuides = canvas
+            .getObjects()
+            .filter((o) => !(o as TaggedGuideObject).isPrintAppGuide);
+          if (allNonGuides.length > 0) {
+            canvas.remove(...allNonGuides);
+          }
+          lastElementSignaturesRef.current.clear();
+          lastSyncedPageIdRef.current = page.id;
         }
 
-        const loadedObjects: TaggedFabricObject[] = [];
+        const existingMap = new Map<string, TaggedFabricObject>();
+        for (const obj of canvas.getObjects()) {
+          const tagged = obj as TaggedFabricObject;
+          if ((tagged as TaggedGuideObject).isPrintAppGuide) continue;
+          if (tagged.dataElementId) {
+            existingMap.set(tagged.dataElementId, tagged);
+          }
+        }
 
-        for (const el of page.elements) {
-          if (el.visible === false) continue;
+        const visibleElements = page.elements.filter((el) => {
+          if (el.visible === false) return false;
+          if ((isShapeElement(el) || isDrawingElement(el)) && editingVectorElementId === el.id) {
+            return false;
+          }
+          if (isTextElement(el) && textEditingTarget === el.id) {
+            return false;
+          }
+          return true;
+        });
 
-          const lockPos = Boolean(
-            el.anchoring?.lockPosition || el.anchoring?.mode === 'page'
-          );
-          const lockSz = Boolean(
-            el.anchoring?.lockSize || el.anchoring?.mode === 'page'
-          );
-          const lockRatio =
-            'lockAspectRatio' in el ? Boolean(el.lockAspectRatio) : false;
+        const desiredIds = new Set(visibleElements.map((e) => e.id));
+        const toRemove: TaggedFabricObject[] = [];
+        for (const [id, obj] of existingMap.entries()) {
+          if (!desiredIds.has(id)) {
+            toRemove.push(obj);
+            existingMap.delete(id);
+            lastElementSignaturesRef.current.delete(id);
+          }
+        }
 
+        // Pre-build any brand-new or structurally replaced objects before mutating the visible canvas
+        const prepared: Array<{
+          el: PageElement;
+          obj: TaggedFabricObject;
+          isNew: boolean;
+          replaces?: TaggedFabricObject;
+        }> = [];
+        let needsRender = toRemove.length > 0;
+
+        for (const el of visibleElements) {
+          const fullSig = JSON.stringify(el);
+          const prevSig = lastElementSignaturesRef.current.get(el.id);
+          const existing = existingMap.get(el.id);
+
+          // Fast path: untouched element on same page — keep object alive in place!
+          if (existing && prevSig === fullSig) {
+            prepared.push({ el, obj: existing, isNew: false });
+            continue;
+          }
+
+          // In-place live update path for vector shapes, icons, drawings, and textboxes
+          if (existing && isShapeElement(el) && existing instanceof LiveVectorShapeObject) {
+            const imgAssetId = el.imageFill?.assetId;
+            if (imgAssetId && !shapeImageCacheRef.current.has(imgAssetId)) {
+              void getAssetObjectUrl(imgAssetId).then((url) => {
+                if (!url) return;
+                const im = new Image();
+                im.onload = () => {
+                  shapeImageCacheRef.current.set(imgAssetId, im);
+                  fabricRef.current?.requestRenderAll();
+                };
+                im.src = url;
+              });
+            }
+            existing.shapeEl = el;
+            existing.set({
+              left: mmToScenePx(el.centerXMm),
+              top: mmToScenePx(el.centerYMm),
+              width: el.widthMm * SCENE_PX_PER_MM,
+              height: el.heightMm * SCENE_PX_PER_MM,
+              scaleX: 1,
+              scaleY: 1,
+              angle: el.angle,
+              opacity: el.opacity ?? 1,
+              dirty: true,
+            });
+            existing.setCoords();
+            applyCommonFabricProps(existing, el);
+            lastElementSignaturesRef.current.set(el.id, fullSig);
+            prepared.push({ el, obj: existing, isNew: false });
+            needsRender = true;
+            continue;
+          }
+
+          if (existing && isIconElement(el) && existing instanceof LiveVectorIconObject) {
+            existing.iconEl = el;
+            existing.set({
+              left: mmToScenePx(el.centerXMm),
+              top: mmToScenePx(el.centerYMm),
+              width: el.widthMm * SCENE_PX_PER_MM,
+              height: el.heightMm * SCENE_PX_PER_MM,
+              scaleX: 1,
+              scaleY: 1,
+              angle: el.angle,
+              opacity: el.opacity ?? 1,
+              dirty: true,
+            });
+            existing.setCoords();
+            applyCommonFabricProps(existing, el);
+            lastElementSignaturesRef.current.set(el.id, fullSig);
+            prepared.push({ el, obj: existing, isNew: false });
+            needsRender = true;
+            continue;
+          }
+
+          if (existing && isDrawingElement(el) && existing instanceof LiveVectorDrawingObject) {
+            existing.drawingEl = el;
+            existing.set({
+              left: mmToScenePx(el.centerXMm),
+              top: mmToScenePx(el.centerYMm),
+              width: el.widthMm * SCENE_PX_PER_MM,
+              height: el.heightMm * SCENE_PX_PER_MM,
+              scaleX: 1,
+              scaleY: 1,
+              angle: el.angle,
+              opacity: el.opacity ?? 1,
+              dirty: true,
+            });
+            existing.setCoords();
+            applyCommonFabricProps(existing, el);
+            lastElementSignaturesRef.current.set(el.id, fullSig);
+            prepared.push({ el, obj: existing, isNew: false });
+            needsRender = true;
+            continue;
+          }
+
+          if (existing && isTextElement(el) && existing instanceof LiveVectorTextBoxObject) {
+            existing.textEl = el;
+            existing.set({
+              left: mmToScenePx(el.centerXMm),
+              top: mmToScenePx(el.centerYMm),
+              width: el.widthMm * SCENE_PX_PER_MM,
+              height: el.heightMm * SCENE_PX_PER_MM,
+              scaleX: 1,
+              scaleY: 1,
+              angle: el.angle,
+              opacity: el.opacity ?? 1,
+              dirty: true,
+            });
+            existing.setCoords();
+            applyCommonFabricProps(existing, el);
+            lastElementSignaturesRef.current.set(el.id, fullSig);
+            prepared.push({ el, obj: existing, isNew: false });
+            needsRender = true;
+            continue;
+          }
+
+          // In-place geometry update path for images whose bitmap/filters did not change
+          if (existing && isImageElement(el) && existing instanceof FabricImage) {
+            const nextImgKey = getImageVisualSig(el);
+            const prevImgKey = (existing as TaggedFabricObject & { _laycoImgKey?: string })._laycoImgKey;
+            if (prevImgKey && prevImgKey === nextImgKey) {
+              const baseW = existing.width || el.naturalWidthPx || 1;
+              const baseH = existing.height || el.naturalHeightPx || 1;
+              existing.set({
+                left: mmToScenePx(el.centerXMm),
+                top: mmToScenePx(el.centerYMm),
+                scaleX: (el.widthMm * SCENE_PX_PER_MM) / baseW,
+                scaleY: (el.heightMm * SCENE_PX_PER_MM) / baseH,
+                angle: el.angle,
+                opacity: el.opacity ?? 1,
+              });
+              existing.setCoords();
+              applyCommonFabricProps(existing, el);
+              lastElementSignaturesRef.current.set(el.id, fullSig);
+              prepared.push({ el, obj: existing, isNew: false });
+              needsRender = true;
+              continue;
+            }
+          }
+
+          // Full creation for new element or image with changed bitmap/filters/crop
           let fabObj: TaggedFabricObject | null = null;
-
           if (isImageElement(el)) {
             const url = await getAssetObjectUrl(el.assetId);
             if (cancelled || !url) continue;
@@ -2063,7 +2324,6 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
             const radii = normalizeCornerRadiiMm(el, el.widthMm, el.heightMm);
             const hasAnyRadius =
               radii.tl > 0 || radii.tr > 0 || radii.br > 0 || radii.bl > 0;
-
             const needsCanvasFilter =
               hasNonDefaultAdjustments(el.adjustments) ||
               Boolean(el.border?.enabled) ||
@@ -2097,7 +2357,6 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
                   opacity: el.opacity ?? 1,
                 }
               )) as TaggedFabricObject;
-
               if (cancelled) return;
               const origSize = (fabObj as FabricImage).getOriginalSize();
               if (el.crop) {
@@ -2122,10 +2381,9 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
                 scaleY: (el.heightMm * SCENE_PX_PER_MM) / baseH,
               });
             }
+            (fabObj as TaggedFabricObject & { _laycoImgKey?: string })._laycoImgKey =
+              getImageVisualSig(el);
           } else if (isShapeElement(el)) {
-            if (editingVectorElementId === el.id) {
-              continue;
-            }
             const imgAssetId = el.imageFill?.assetId;
             if (imgAssetId && !shapeImageCacheRef.current.has(imgAssetId)) {
               void getAssetObjectUrl(imgAssetId).then((url) => {
@@ -2164,9 +2422,6 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
               opacity: el.opacity ?? 1,
             }) as TaggedFabricObject;
           } else if (isDrawingElement(el)) {
-            if (editingVectorElementId === el.id) {
-              continue;
-            }
             fabObj = new LiveVectorDrawingObject(el, {
               originX: 'center',
               originY: 'center',
@@ -2178,9 +2433,6 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
               opacity: el.opacity ?? 1,
             }) as TaggedFabricObject;
           } else if (isTextElement(el)) {
-            if (textEditingTarget === el.id) {
-              continue;
-            }
             fabObj = new LiveVectorTextBoxObject(el, {
               originX: 'center',
               originY: 'center',
@@ -2194,81 +2446,73 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
           }
 
           if (!fabObj) continue;
-
-          const fullyLocked = lockPos && lockSz;
-          const customAccent = flagsRef.current.accentColor || '#6D28D9';
-          fabObj.set({
-            cornerColor: fullyLocked ? '#F59E0B' : customAccent,
-            cornerStrokeColor: '#FFFFFF',
-            cornerStyle: 'circle',
-            cornerSize: 10,
-            transparentCorners: false,
-            borderColor: fullyLocked ? '#F59E0B' : customAccent,
-            borderDashArray: fullyLocked ? [5, 3] : undefined,
-            borderScaleFactor: 1.8,
-            padding: 0,
-            hasControls: !fullyLocked,
-            hoverCursor: fullyLocked ? CURSOR_URI['not-allowed'] : CURSOR_URI.move,
-            moveCursor: lockPos ? CURSOR_URI['not-allowed'] : CURSOR_URI.move,
-            lockUniScaling: lockRatio,
-            lockMovementX: lockPos,
-            lockMovementY: lockPos,
-            lockScalingX: lockSz,
-            lockScalingY: lockSz,
-            lockRotation: fullyLocked,
-          });
-
-          // Apply angle-aware resize cursors & custom rotation cursor on controls
-          const cornerNames = ['mt', 'mb', 'ml', 'mr', 'tl', 'tr', 'bl', 'br'] as const;
-          for (const cName of cornerNames) {
-            const ctrl = fabObj.controls[cName];
-            if (ctrl) {
-              ctrl.cursorStyleHandler = (_ev, _ctrl, fabricObj) =>
-                getFabricResizeCursor(cName, fabricObj.angle ?? 0);
-            }
-          }
-          if (fabObj.controls.mtr) {
-            fabObj.controls.mtr.cursorStyleHandler = () => CURSOR_URI.rotate;
-          }
-
-          fabObj.setControlsVisibility({
-            mt: !lockSz,
-            mb: !lockSz,
-            ml: !lockSz,
-            mr: !lockSz,
-            tl: !lockSz,
-            tr: !lockSz,
-            bl: !lockSz,
-            br: !lockSz,
-            mtr: !fullyLocked,
-          });
-
-          fabObj.dataElementId = el.id;
-          fabObj.dataLockAspectRatio = lockRatio;
-          loadedObjects.push(fabObj);
+          applyCommonFabricProps(fabObj, el);
+          lastElementSignaturesRef.current.set(el.id, fullSig);
+          prepared.push({ el, obj: fabObj, isNew: true, replaces: existing });
+          needsRender = true;
         }
 
         if (cancelled) return;
 
-        for (const obj of loadedObjects) {
-          canvas.add(obj);
+        // Apply removes and adds atomically in one synchronous tick (zero blank frame)
+        if (toRemove.length > 0) {
+          canvas.remove(...toRemove);
+        }
+        for (const item of prepared) {
+          if (item.replaces) {
+            canvas.remove(item.replaces);
+          }
+          if (item.isNew) {
+            canvas.add(item.obj);
+          }
         }
 
-        drawGuides(canvas, page, showMarginGuides, showGrid, gridSizeMm);
+        // Preserve exact element stacking order above guides
+        const guideCount = canvas
+          .getObjects()
+          .filter((o) => (o as TaggedGuideObject).isPrintAppGuide).length;
+        let orderChanged = false;
+        prepared.forEach((item, idx) => {
+          const desiredIndex = guideCount + idx;
+          const curIndex = canvas.getObjects().indexOf(item.obj);
+          if (curIndex !== -1 && curIndex !== desiredIndex) {
+            canvas.moveObjectTo(item.obj, desiredIndex);
+            orderChanged = true;
+          }
+        });
+        if (orderChanged) needsRender = true;
 
-        const matchingObjs = loadedObjects.filter(
-          (o) => o.dataElementId && selectedElementIds.includes(o.dataElementId)
-        );
-        if (matchingObjs.length === 1) {
-          canvas.setActiveObject(matchingObjs[0]);
-        } else if (matchingObjs.length > 1) {
-          canvas.setActiveObject(new ActiveSelection(matchingObjs, { canvas }));
-        } else {
-          canvas.discardActiveObject();
+        // Sync active selection only when needed (avoid flashing handles!)
+        const currentActiveIds = (canvas.getActiveObjects() as TaggedFabricObject[])
+          .map((o) => o.dataElementId)
+          .filter((id): id is string => Boolean(id));
+        const matchingObjs = prepared
+          .map((p) => p.obj)
+          .filter(
+            (o) => o.dataElementId && selectedElementIds.includes(o.dataElementId)
+          );
+        const selectionAlreadyMatches =
+          currentActiveIds.length === matchingObjs.length &&
+          matchingObjs.every((m) =>
+            m.dataElementId ? currentActiveIds.includes(m.dataElementId) : false
+          ) &&
+          prepared.every((p) => !p.replaces);
+
+        if (!selectionAlreadyMatches) {
+          if (matchingObjs.length === 1) {
+            canvas.setActiveObject(matchingObjs[0]);
+          } else if (matchingObjs.length > 1) {
+            canvas.setActiveObject(new ActiveSelection(matchingObjs, { canvas }));
+          } else {
+            canvas.discardActiveObject();
+          }
+          needsRender = true;
         }
 
-        canvas.requestRenderAll();
-        generateThumbnail(canvas, page.id);
+        if (needsRender) {
+          canvas.requestRenderAll();
+          generateThumbnail(canvas, page.id);
+        }
       } finally {
         if (!cancelled) {
           setTimeout(() => {
@@ -2278,7 +2522,7 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
       }
     };
 
-    syncObjects();
+    void syncObjects();
 
     return () => {
       cancelled = true;
@@ -2288,10 +2532,6 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
     page.elements,
     page.widthMm,
     page.heightMm,
-    page.marginsMm,
-    showMarginGuides,
-    showGrid,
-    gridSizeMm,
     textEditingTarget,
     editingVectorElementId,
   ]);
@@ -3358,9 +3598,9 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
                                     }
                                   }}
                                   className={
-                                    textEditingTarget === 'document'
-                                      ? 'ring-1 ring-[#6D28D9]/35 bg-transparent'
-                                      : ''
+                                    textEditingTarget === 'document' && showMarginGuides
+                                      ? 'ring-1 ring-[var(--layco-accent,#6D28D9)]/35 bg-transparent'
+                                      : 'bg-transparent'
                                   }
                                 />
                               </div>

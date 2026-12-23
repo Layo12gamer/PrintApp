@@ -1,4 +1,4 @@
-import React, { memo, useMemo, useRef, useState } from 'react';
+import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookmarkCheck,
   ChevronLeft,
@@ -30,6 +30,8 @@ import type {
   SavedTemplate,
 } from '../types/print';
 import { PageSheetRenderer } from './PageSheetRenderer';
+import { CvQuestionnaireModal } from './CvQuestionnaireModal';
+import { IdPhotoPrintModal } from './IdPhotoPrintModal';
 
 interface NewProjectTemplateModalProps {
   initialSection?: 'templates' | 'blank' | 'import' | 'custom' | 'recent' | 'projects';
@@ -48,6 +50,9 @@ interface NewProjectTemplateModalProps {
     customWidthMm?: number;
     customHeightMm?: number;
     customization?: TemplateCustomizationOptions;
+    customPages?: PageDocument[];
+    postAction?: 'edit' | 'print' | 'save';
+    cvQuestionnaireData?: PrintProject['cvQuestionnaireData'];
   }) => void;
   onOpenProject: (projectId: string) => void;
   onImportDocumentFiles?: (files: File[]) => void;
@@ -89,6 +94,7 @@ const ORGANIZER_IDS = new Set([
   'weekly-planner',
   'label-tag',
   'id-card-cr80',
+  'foto-identidad',
 ]);
 
 function matchesFilterTab(tpl: StarterProjectTemplate, tab: ModalFilterTab): boolean {
@@ -105,34 +111,121 @@ function matchesFilterTab(tpl: StarterProjectTemplate, tab: ModalFilterTab): boo
   return tpl.category === tab;
 }
 
+// Global cache so switching tabs or reopening Templates never recomputes pages
+const starterPreviewPageCache = new Map<string, PageDocument>();
+function getCachedStarterPreviewPage(template: StarterProjectTemplate): PageDocument {
+  const key = `${template.id}:${template.paperPreset}:${template.orientation}`;
+  const hit = starterPreviewPageCache.get(key);
+  if (hit) return hit;
+  const pages = buildProjectPagesFromStarterTemplate(template.id, {
+    preset: template.paperPreset,
+    orientation: template.orientation,
+    marginMm: 12,
+    spacingMm: 4,
+  });
+  starterPreviewPageCache.set(key, pages[0]);
+  return pages[0];
+}
+
+// Ultra-light placeholder while card scrolls into view or yields first frame
+const LazySheetSlot: React.FC<{
+  widthPx: number;
+  heightPx: number;
+  label?: string;
+  renderSheet: () => React.ReactNode;
+}> = ({ widthPx, heightPx, label, renderSheet }) => {
+  const slotRef = useRef<HTMLDivElement | null>(null);
+  const [ready, setReady] = useState(false);
+
+  useEffect(() => {
+    const el = slotRef.current;
+    if (!el || ready) return;
+    let rafId = 0;
+    let timerId = 0;
+    const scheduleMount = () => {
+      rafId = requestAnimationFrame(() => {
+        timerId = window.setTimeout(() => setReady(true), 12);
+      });
+    };
+    if (typeof IntersectionObserver === 'undefined') {
+      scheduleMount();
+      return () => {
+        cancelAnimationFrame(rafId);
+        clearTimeout(timerId);
+      };
+    }
+    const obs = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          obs.disconnect();
+          scheduleMount();
+        }
+      },
+      { rootMargin: '180px' }
+    );
+    obs.observe(el);
+    return () => {
+      obs.disconnect();
+      cancelAnimationFrame(rafId);
+      clearTimeout(timerId);
+    };
+  }, [ready]);
+
+  return (
+    <div
+      ref={slotRef}
+      style={{ width: widthPx, height: heightPx }}
+      className="relative pointer-events-none shadow-sm border border-slate-200 dark:border-[#2E2644] bg-white overflow-hidden"
+    >
+      {ready ? (
+        <div className="layco-reveal w-full h-full">{renderSheet()}</div>
+      ) : (
+        <div className="w-full h-full p-2.5 flex flex-col gap-1.5 bg-gradient-to-b from-white to-slate-50">
+          <div className="h-2.5 w-2/3 rounded bg-slate-200/80 animate-pulse" />
+          <div className="h-1.5 w-full rounded bg-slate-100 animate-pulse" />
+          <div className="h-1.5 w-5/6 rounded bg-slate-100 animate-pulse" />
+          <div className="mt-2 h-8 w-full rounded bg-slate-100/90 animate-pulse" />
+          {label && (
+            <span className="mt-auto text-[8px] font-medium text-slate-300 truncate">
+              {label}
+            </span>
+          )}
+        </div>
+      )}
+    </div>
+  );
+};
+
 const StarterThumbnail = memo<{
   template: StarterProjectTemplate;
 }>(({ template }) => {
-  const previewPage = useMemo(() => {
-    const pages = buildProjectPagesFromStarterTemplate(template.id, {
-      preset: template.paperPreset,
-      orientation: template.orientation,
-      marginMm: 12,
-      spacingMm: 4,
-    });
-    return pages[0];
-  }, [template.id, template.orientation, template.paperPreset]);
-
+  const isLandscape = template.orientation === 'horizontal';
   const boxW = 128;
   const boxH = 148;
-  const scale = Math.min(boxW / previewPage.widthMm, boxH / previewPage.heightMm);
-  const wPx = Math.max(40, Math.round(previewPage.widthMm * scale));
-  const hPx = Math.max(40, Math.round(previewPage.heightMm * scale));
+  const ratio = isLandscape ? 1.414 : 1 / 1.414;
+  const estW = ratio >= 1 ? boxW : Math.round(boxH * ratio);
+  const estH = ratio >= 1 ? Math.round(boxW / ratio) : boxH;
+  const wPx = Math.max(48, Math.min(boxW, estW));
+  const hPx = Math.max(48, Math.min(boxH, estH));
 
   return (
-    <div className="pointer-events-none shadow-sm border border-slate-200 dark:border-[#2A2A38] bg-white overflow-hidden">
-      <PageSheetRenderer
-        page={previewPage}
-        widthPx={wPx}
-        heightPx={hPx}
-        showMarginGuides={false}
-      />
-    </div>
+    <LazySheetSlot
+      widthPx={wPx}
+      heightPx={hPx}
+      label={template.paperPreset}
+      renderSheet={() => {
+        const previewPage = getCachedStarterPreviewPage(template);
+        const scale = Math.min(boxW / previewPage.widthMm, boxH / previewPage.heightMm);
+        return (
+          <PageSheetRenderer
+            page={previewPage}
+            widthPx={Math.max(40, Math.round(previewPage.widthMm * scale))}
+            heightPx={Math.max(40, Math.round(previewPage.heightMm * scale))}
+            showMarginGuides={false}
+          />
+        );
+      }}
+    />
   );
 });
 StarterThumbnail.displayName = 'StarterThumbnail';
@@ -151,7 +244,8 @@ const SavedTemplateThumbnail = memo<{
     const cols = Math.max(1, Math.min(6, template.config.columns));
     const rows = Math.max(1, Math.min(6, template.config.rows));
     return (
-      <div className="w-[104px] h-[144px] bg-white border border-slate-200 p-2 grid gap-1 shadow-sm"
+      <div
+        className="w-[104px] h-[144px] bg-white border border-slate-200 p-2 grid gap-1 shadow-sm"
         style={{
           gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`,
           gridTemplateRows: `repeat(${rows}, minmax(0, 1fr))`,
@@ -171,14 +265,18 @@ const SavedTemplateThumbnail = memo<{
   const hPx = Math.max(40, Math.round(previewPage.heightMm * scale));
 
   return (
-    <div className="pointer-events-none shadow-sm border border-slate-200 dark:border-[#2A2A38] bg-white overflow-hidden">
-      <PageSheetRenderer
-        page={previewPage}
-        widthPx={wPx}
-        heightPx={hPx}
-        showMarginGuides={false}
-      />
-    </div>
+    <LazySheetSlot
+      widthPx={wPx}
+      heightPx={hPx}
+      renderSheet={() => (
+        <PageSheetRenderer
+          page={previewPage}
+          widthPx={wPx}
+          heightPx={hPx}
+          showMarginGuides={false}
+        />
+      )}
+    />
   );
 });
 SavedTemplateThumbnail.displayName = 'SavedTemplateThumbnail';
@@ -205,7 +303,9 @@ export const NewProjectTemplateModal: React.FC<NewProjectTemplateModalProps> = (
   const [category, setCategory] = useState<ModalFilterTab>(initialCategory);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedTpl, setSelectedTpl] = useState<StarterProjectTemplate>(
-    STARTER_PROJECT_TEMPLATES[0]
+    () =>
+      STARTER_PROJECT_TEMPLATES.find((t) => t.id === 'cv-clasico-banda') ??
+      STARTER_PROJECT_TEMPLATES[0]
   );
   const [selectedSavedTplId, setSelectedSavedTplId] = useState<string | null>(null);
   const [previewPageIdx, setPreviewPageIdx] = useState(0);
@@ -213,7 +313,7 @@ export const NewProjectTemplateModal: React.FC<NewProjectTemplateModalProps> = (
   // Direct configuration & live customization
   const [projectName, setProjectName] = useState('');
   const [clientName, setClientName] = useState('');
-  const [preset, setPreset] = useState<PaperPresetId>('A4');
+  const [preset, setPreset] = useState<PaperPresetId>('Carta');
   const [orientation, setOrientation] = useState<PaperOrientation>('vertical');
   const [marginMm, setMarginMm] = useState(12);
   const [customWidthMm, setCustomWidthMm] = useState(210);
@@ -224,6 +324,15 @@ export const NewProjectTemplateModal: React.FC<NewProjectTemplateModalProps> = (
   const [primaryTitle, setPrimaryTitle] = useState('');
   const [subtitleRole, setSubtitleRole] = useState('');
   const [contactLine, setContactLine] = useState('');
+  const [cvWizardOpen, setCvWizardOpen] = useState(false);
+  const [idPhotoWizardOpen, setIdPhotoWizardOpen] = useState(false);
+  const [isClosing, setIsClosing] = useState(false);
+
+  const requestClose = useCallback(() => {
+    if (isClosing) return;
+    setIsClosing(true);
+    window.setTimeout(() => onClose(), 190);
+  }, [isClosing, onClose]);
 
   const filteredStarterTemplates = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -395,6 +504,11 @@ export const NewProjectTemplateModal: React.FC<NewProjectTemplateModalProps> = (
       return;
     }
 
+    if (selectedTpl.id === 'foto-identidad') {
+      setIdPhotoWizardOpen(true);
+      return;
+    }
+
     const finalName =
       projectName.trim() ||
       (selectedTpl.id === 'blank'
@@ -432,16 +546,26 @@ export const NewProjectTemplateModal: React.FC<NewProjectTemplateModalProps> = (
     : 280;
 
   return (
+    <>
     <div
-      className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5"
-      onClick={onClose}
+      className={`fixed inset-0 z-50 bg-black/72 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5 ${
+        isClosing ? 'layco-modal-backdrop-out' : 'layco-modal-backdrop'
+      }`}
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget && !cvWizardOpen && !idPhotoWizardOpen) {
+          requestClose();
+        }
+      }}
     >
       <div
-        className="bg-white dark:bg-[#0B0B0F] border border-slate-200 dark:border-[#252531] rounded-xl shadow-2xl w-full max-w-6xl h-[88vh] max-h-[820px] flex flex-col overflow-hidden"
+        className={`layco-panel border rounded-2xl shadow-2xl w-full max-w-6xl h-[88vh] max-h-[820px] flex flex-col overflow-hidden ${
+          isClosing ? 'layco-modal-panel-out' : 'layco-modal-panel'
+        }`}
+        onMouseDown={(e) => e.stopPropagation()}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Top Bar Contract (single clean row) */}
-        <div className="px-5 py-3 border-b border-slate-200 dark:border-[#252531] flex items-center justify-between gap-4 bg-white dark:bg-[#0B0B0F] shrink-0">
+        <div className="layco-header-grad px-5 py-3 border-b flex items-center justify-between gap-4 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
             <div className="w-7 h-7 rounded-lg layco-accent-btn flex items-center justify-center shrink-0">
               <LayoutGrid className="w-3.5 h-3.5" />
@@ -475,9 +599,9 @@ export const NewProjectTemplateModal: React.FC<NewProjectTemplateModalProps> = (
             </button>
             <button
               type="button"
-              onClick={onClose}
+              onClick={requestClose}
               aria-label="Cerrar"
-              className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-[#191922] cursor-pointer"
+              className="p-1.5 rounded-lg layco-neutral-btn cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
@@ -776,15 +900,16 @@ export const NewProjectTemplateModal: React.FC<NewProjectTemplateModalProps> = (
                           <button
                             key={tpl.id}
                             type="button"
+                            data-layco-tilt=""
                             onClick={() => handleSelectStarterTemplate(tpl)}
                             onDoubleClick={handleCreateSelected}
                             className={`group rounded-2xl border p-3.5 text-left flex flex-col gap-3 transition-all cursor-pointer ${
                               selected
-                                ? 'border-[var(--layco-accent)] bg-[#FAF9FE] dark:bg-[#151520] ring-1 ring-[var(--layco-accent)] shadow-sm'
-                                : 'border-slate-200 dark:border-[#252531] bg-white dark:bg-[#111117] hover:border-[var(--layco-accent)] hover:shadow-sm'
+                                ? 'border-[var(--layco-accent)] layco-card-grad ring-2 ring-[var(--layco-accent-ring)] shadow-md'
+                                : 'layco-card-grad hover:border-[var(--layco-accent)] hover:shadow-md'
                             }`}
                           >
-                            <div className="h-[172px] w-full bg-slate-100/80 dark:bg-[#08080C] rounded-xl flex items-center justify-center p-2.5 overflow-hidden border border-slate-200/50 dark:border-[#1E1E29]">
+                            <div className="h-[172px] w-full bg-slate-100/80 dark:bg-[#07050D] rounded-xl flex items-center justify-center p-2.5 overflow-hidden border border-slate-200/50 dark:border-[#2B2242]">
                               <div className="transition-transform duration-200 group-hover:scale-[1.03]">
                                 <StarterThumbnail template={tpl} />
                               </div>
@@ -1014,9 +1139,10 @@ export const NewProjectTemplateModal: React.FC<NewProjectTemplateModalProps> = (
                             Papel
                           </span>
                           <select
-                            value={preset}
+                            value={selectedTpl.id.startsWith('cv-') ? 'Carta' : preset}
+                            disabled={selectedTpl.id.startsWith('cv-')}
                             onChange={(e) => setPreset(e.target.value as PaperPresetId)}
-                            className="mt-1 w-full h-8 px-2 rounded-lg border border-slate-200 dark:border-[#252531] bg-white dark:bg-[#121218] text-xs text-slate-900 dark:text-white"
+                            className="mt-1 w-full h-8 px-2 rounded-lg border border-slate-200 dark:border-[#252531] bg-white dark:bg-[#121218] text-xs text-slate-900 dark:text-white disabled:opacity-75"
                           >
                             {PAPER_PRESETS.filter((p) => p.id !== 'Personalizado').map((p) => (
                               <option key={p.id} value={p.id}>
@@ -1061,15 +1187,32 @@ export const NewProjectTemplateModal: React.FC<NewProjectTemplateModalProps> = (
                 </div>
 
                 {/* Inspector Footer Action */}
-                <div className="p-4 border-t border-slate-200 dark:border-[#252531] bg-white dark:bg-[#0B0B0F] shrink-0">
+                <div className="p-4 border-t border-slate-200 dark:border-[#252531] bg-white dark:bg-[#0B0B0F] shrink-0 space-y-2">
+                  {!activeSavedTemplate && selectedTpl.id.startsWith('cv-') && (
+                    <button
+                      type="button"
+                      onClick={() => setCvWizardOpen(true)}
+                      className="w-full h-9 rounded-lg layco-accent-btn text-xs font-semibold cursor-pointer"
+                    >
+                      Llenar datos con cuestionario
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={handleCreateSelected}
-                    className="w-full h-9 rounded-lg layco-accent-btn text-xs font-semibold cursor-pointer"
+                    className={`w-full h-9 rounded-lg text-xs font-semibold cursor-pointer ${
+                      !activeSavedTemplate && selectedTpl.id.startsWith('cv-')
+                        ? 'layco-neutral-btn'
+                        : 'layco-accent-btn'
+                    }`}
                   >
                     {activeSavedTemplate
                       ? 'Crear desde mi plantilla'
-                      : 'Abrir y editar plantilla'}
+                      : selectedTpl.id === 'foto-identidad'
+                        ? 'Abrir asistente Frente y Reverso'
+                        : selectedTpl.id.startsWith('cv-')
+                          ? 'Abrir plantilla directamente'
+                          : 'Abrir y editar plantilla'}
                   </button>
                 </div>
               </div>
@@ -1404,5 +1547,48 @@ export const NewProjectTemplateModal: React.FC<NewProjectTemplateModalProps> = (
         </div>
       </div>
     </div>
+
+      {cvWizardOpen && (
+        <CvQuestionnaireModal
+          template={selectedTpl}
+          preset="Carta"
+          orientation={orientation}
+          marginMm={marginMm}
+          initialAccent={accentColor}
+          onCancel={() => setCvWizardOpen(false)}
+          onConfirm={(name, pages, personFullName, action, savedQuestionnaire) => {
+            setCvWizardOpen(false);
+            onCreate({
+              name,
+              clientName: personFullName ? `CV: ${personFullName}` : 'CV',
+              preset: 'Carta',
+              orientation,
+              marginMm,
+              customPages: pages,
+              postAction: action,
+              cvQuestionnaireData: savedQuestionnaire,
+            });
+            onClose();
+          }}
+        />
+      )}
+
+      {idPhotoWizardOpen && (
+        <IdPhotoPrintModal
+          onCancel={() => setIdPhotoWizardOpen(false)}
+          onConfirm={(name, pages) => {
+            setIdPhotoWizardOpen(false);
+            onCreate({
+              name,
+              preset: pages[0]?.paperPreset || 'A4',
+              orientation: pages[0]?.orientation || 'vertical',
+              marginMm: pages[0]?.marginsMm.top ?? 12,
+              customPages: pages,
+            });
+            onClose();
+          }}
+        />
+      )}
+    </>
   );
 };

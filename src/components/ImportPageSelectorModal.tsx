@@ -128,18 +128,18 @@ export const ImportPageSelectorModal: React.FC<ImportPageSelectorModalProps> = (
         if (e.target === e.currentTarget && !isLoading) onCancel();
       }}
     >
-      <div className="w-full max-w-5xl max-h-[90vh] flex flex-col bg-white dark:bg-slate-900 border border-[#EDE9FE] dark:border-slate-700 rounded-2xl shadow-2xl overflow-hidden">
+      <div className="w-full max-w-5xl max-h-[90vh] flex flex-col layco-panel border rounded-2xl shadow-2xl overflow-hidden">
         {/* Header */}
-        <div className="px-6 py-4 border-b border-[#EDE9FE] dark:border-slate-800 flex items-center justify-between gap-4 bg-[#FAF9FF] dark:bg-slate-900">
+        <div className="px-6 py-4 border-b flex items-center justify-between gap-4 layco-header-grad">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-violet-100 dark:bg-violet-950/60 text-violet-700 dark:text-violet-300 flex items-center justify-center shrink-0">
+            <div className="w-10 h-10 rounded-xl layco-accent-btn flex items-center justify-center shrink-0">
               <FileText className="w-5 h-5" />
             </div>
             <div className="min-w-0">
               <h2 className="text-base font-bold text-slate-900 dark:text-white truncate">
                 Importar documento al proyecto
               </h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+              <p className="text-xs text-slate-600 dark:text-zinc-400 truncate">
                 {parsedDocument
                   ? `${parsedDocument.fileName} · ${parsedDocument.fileKind.toUpperCase()} · ${parsedDocument.totalPages} ${parsedDocument.totalPages === 1 ? 'página' : 'páginas'}`
                   : loadingFileName || 'Analizando documento...'}
@@ -151,7 +151,7 @@ export const ImportPageSelectorModal: React.FC<ImportPageSelectorModalProps> = (
             type="button"
             onClick={onCancel}
             disabled={isLoading}
-            className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors disabled:opacity-40"
+            className="w-8 h-8 rounded-xl layco-neutral-btn flex items-center justify-center transition-colors disabled:opacity-40 cursor-pointer"
             title="Cerrar"
           >
             <X className="w-4 h-4" />
@@ -248,31 +248,35 @@ export const ImportPageSelectorModal: React.FC<ImportPageSelectorModalProps> = (
             )}
 
             {/* Visual Page Thumbnail Grid */}
-            <div className="flex-1 overflow-y-auto p-6 bg-[#F7F7FC] dark:bg-slate-950/50">
+            <div className="flex-1 overflow-y-auto p-6 layco-shell-bg">
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
                 {parsedDocument.pages.map((page) => {
                   const isChecked =
                     importMode === 'all' || selectedSet.has(page.pageNumber);
+                  const textCount = page.elements.filter((e) => e.kind === 'text').length;
+                  const imgCount = page.elements.filter((e) => e.kind === 'image').length;
+                  const ratio =
+                    Math.max(40, page.widthMm) / Math.max(40, page.heightMm);
                   return (
                     <button
                       key={page.pageNumber}
                       type="button"
                       onClick={(e) => togglePage(page.pageNumber, e.shiftKey)}
-                      className={`group relative flex flex-col rounded-xl border p-2.5 text-left transition-all ${
+                      className={`group relative flex flex-col rounded-xl border p-2.5 text-left transition-all cursor-pointer ${
                         isChecked
-                          ? 'bg-white dark:bg-slate-900 border-violet-600 ring-2 ring-violet-500/20 shadow-sm'
-                          : 'bg-white/75 dark:bg-slate-900/60 border-slate-200 dark:border-slate-800 opacity-70 hover:opacity-100'
+                          ? 'layco-card-grad border-[var(--layco-accent)] ring-2 ring-[var(--layco-accent-ring)] shadow-sm'
+                          : 'layco-card-grad opacity-65 hover:opacity-100'
                       }`}
                     >
                       <div className="flex items-center justify-between gap-2 mb-2">
-                        <span className="text-xs font-bold text-slate-800 dark:text-slate-100 tabular-nums">
+                        <span className="text-xs font-bold text-slate-800 dark:text-zinc-100 tabular-nums">
                           Página {page.pageNumber}
                         </span>
                         <span
                           className={`w-4 h-4 rounded flex items-center justify-center border transition-colors ${
                             isChecked
-                              ? 'bg-violet-600 border-violet-600 text-white'
-                              : 'border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800'
+                              ? 'border-transparent layco-accent-btn'
+                              : 'border-slate-300 dark:border-zinc-600 bg-white dark:bg-[#14141F]'
                           }`}
                         >
                           {isChecked && (
@@ -283,21 +287,41 @@ export const ImportPageSelectorModal: React.FC<ImportPageSelectorModalProps> = (
                         </span>
                       </div>
 
-                      <div className="w-full aspect-[210/297] rounded-lg overflow-hidden border border-slate-200 dark:border-slate-700 bg-white flex items-center justify-center">
-                        <img
-                          src={page.previewDataUrl}
-                          alt={`Página ${page.pageNumber}`}
-                          className="w-full h-full object-contain"
-                          draggable={false}
-                        />
+                      <div className="w-full h-36 rounded-lg overflow-hidden border border-slate-200 dark:border-[#2C2C3E] bg-slate-100 dark:bg-[#0D0D14] flex items-center justify-center p-1.5">
+                        <div
+                          className="h-full max-w-full bg-white shadow-xs overflow-hidden flex items-center justify-center"
+                          style={{ aspectRatio: `${ratio}` }}
+                        >
+                          <img
+                            src={page.previewDataUrl}
+                            alt={`Página ${page.pageNumber}`}
+                            className="w-full h-full object-contain"
+                            draggable={false}
+                          />
+                        </div>
                       </div>
 
-                      <div className="mt-2 flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
-                        <span>{page.paperPreset}</span>
+                      <div className="mt-2 flex items-center justify-between text-[10.5px] text-slate-600 dark:text-zinc-400 tabular-nums">
+                        <span className="font-semibold">{page.paperPreset}</span>
                         <span>
                           {Math.round(page.widthMm)}×{Math.round(page.heightMm)} mm
                         </span>
                       </div>
+
+                      {(textCount > 0 || imgCount > 0) && (
+                        <div className="mt-1 flex flex-wrap gap-1">
+                          {textCount > 0 && (
+                            <span className="px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-[#1A1A28] text-[9.5px] font-medium text-slate-600 dark:text-zinc-300">
+                              {textCount} texto{textCount === 1 ? '' : 's'}
+                            </span>
+                          )}
+                          {imgCount > 0 && (
+                            <span className="px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-[#1A1A28] text-[9.5px] font-medium text-slate-600 dark:text-zinc-300">
+                              {imgCount} img
+                            </span>
+                          )}
+                        </div>
+                      )}
                     </button>
                   );
                 })}
@@ -305,7 +329,7 @@ export const ImportPageSelectorModal: React.FC<ImportPageSelectorModalProps> = (
             </div>
 
             {/* Footer */}
-            <div className="px-6 py-4 border-t border-[#EDE9FE] dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-wrap items-center justify-between gap-4">
+            <div className="px-6 py-4 border-t layco-header-grad flex flex-wrap items-center justify-between gap-4">
               <div className="flex flex-wrap items-center gap-4">
                 <div className="text-xs font-semibold text-slate-700 dark:text-slate-200 tabular-nums">
                   {orderedSelected.length} de {parsedDocument.totalPages}{' '}

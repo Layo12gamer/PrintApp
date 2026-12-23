@@ -299,7 +299,7 @@ const CroppedImageVisual: React.FC<{
   );
 };
 
-export const PageSheetRenderer: React.FC<PageSheetRendererProps> = ({
+const PageSheetRendererBase: React.FC<PageSheetRendererProps> = ({
   project,
   pageIndex = 0,
   page,
@@ -340,8 +340,13 @@ export const PageSheetRenderer: React.FC<PageSheetRendererProps> = ({
   }, [page.elements, assetUrlsOverride]);
 
   const assetUrls = assetUrlsOverride ?? localUrls;
-  const pxPerMm = widthPx / Math.max(1, page.widthMm);
-  const ptToPx = (pxPerMm * 25.4) / 72;
+  const BASE_PX_PER_MM = 96 / 25.4;
+  const baseWidthPx = Math.max(1, page.widthMm * BASE_PX_PER_MM);
+  const baseHeightPx = Math.max(1, page.heightMm * BASE_PX_PER_MM);
+  const scaleX = widthPx / baseWidthPx;
+  const scaleY = heightPx / baseHeightPx;
+  const pxPerMm = BASE_PX_PER_MM;
+  const ptToPx = 96 / 72;
 
   return (
     <div
@@ -356,322 +361,334 @@ export const PageSheetRenderer: React.FC<PageSheetRendererProps> = ({
         filter: grayscale ? 'grayscale(100%)' : undefined,
       }}
     >
-      {showMarginGuides && (
-        <div
-          className="absolute pointer-events-none border border-dashed border-violet-200/80"
-          style={{
-            top: `${(page.marginsMm.top / page.heightMm) * 100}%`,
-            left: `${(page.marginsMm.left / page.widthMm) * 100}%`,
-            right: `${(page.marginsMm.right / page.widthMm) * 100}%`,
-            bottom: `${(page.marginsMm.bottom / page.heightMm) * 100}%`,
-          }}
-        />
-      )}
+      <div
+        className="relative"
+        style={{
+          width: `${baseWidthPx}px`,
+          height: `${baseHeightPx}px`,
+          transform: `scale(${scaleX}, ${scaleY})`,
+          transformOrigin: 'top left',
+        }}
+      >
+        {showMarginGuides && (
+          <div
+            className="absolute pointer-events-none border border-dashed border-violet-300/90"
+            style={{
+              top: `${page.marginsMm.top * pxPerMm}px`,
+              left: `${page.marginsMm.left * pxPerMm}px`,
+              right: `${page.marginsMm.right * pxPerMm}px`,
+              bottom: `${page.marginsMm.bottom * pxPerMm}px`,
+            }}
+          />
+        )}
 
-      {/* Elements behind document text (wrapMode === 'behind') */}
-      <div className="absolute inset-0 z-0 pointer-events-none">
-        {page.elements
-          .filter((el) => el.visible !== false && isImageElement(el) && el.wrapMode === 'behind')
-          .map((el) => {
-            if (!isImageElement(el)) return null;
-            const leftPx = ((el.centerXMm - el.widthMm / 2) / page.widthMm) * widthPx;
-            const topPx = ((el.centerYMm - el.heightMm / 2) / page.heightMm) * heightPx;
-            const wPx = (el.widthMm / page.widthMm) * widthPx;
-            const hPx = (el.heightMm / page.heightMm) * heightPx;
-            const src = assetUrls[el.assetId];
-            const radii = normalizeCornerRadiiMm(el, el.widthMm, el.heightMm);
-            return (
-              <div
-                key={el.id}
-                className="absolute overflow-hidden"
-                style={{
-                  left: `${leftPx}px`,
-                  top: `${topPx}px`,
-                  width: `${wPx}px`,
-                  height: `${hPx}px`,
-                  transform: `rotate(${el.angle ?? 0}deg)`,
-                  opacity: el.opacity ?? 1,
-                  borderRadius: `${radii.tl * pxPerMm}px ${radii.tr * pxPerMm}px ${radii.br * pxPerMm}px ${radii.bl * pxPerMm}px`,
-                }}
-              >
-                {src ? <CroppedImageVisual element={el} src={src} /> : null}
-              </div>
-            );
-          })}
-      </div>
-
-      {/* Header & Footer (synchronized 1:1 with Editor and PDF Engine) */}
-      {(() => {
-        const resolvedHf = resolvePageHeaderFooter(
-          project,
-          page,
-          pageIndex,
-          project?.pages
-        );
-        const renderBand = (
-          bandKey: 'header' | 'footer',
-          bandState: typeof resolvedHf.header
-        ) => {
-          if (!bandState.visible) return null;
-          const rect = getHeaderFooterBandRectMm(page, bandKey);
-          const { style } = bandState;
-          const hasFill = Boolean(style.fillColor && style.fillColor !== 'transparent');
-          return (
-            <div
-              key={bandKey}
-              className="absolute z-[4] flex items-center justify-between gap-2 pointer-events-none select-none px-1.5"
-              style={{
-                left: `${(rect.xMm / page.widthMm) * 100}%`,
-                top: `${(rect.yMm / page.heightMm) * 100}%`,
-                width: `${(rect.widthMm / page.widthMm) * 100}%`,
-                height: `${(rect.heightMm / page.heightMm) * 100}%`,
-                color: style.color || '#000000',
-                fontFamily: style.fontFamily || 'Arial, Helvetica, sans-serif',
-                fontWeight: style.bold ? 700 : 500,
-                fontStyle: style.italic ? 'italic' : 'normal',
-                fontSize: `${Math.max(4, (style.fontSizePt ?? 9) * ptToPx)}px`,
-                backgroundColor: hasFill ? style.fillColor : 'transparent',
-                border:
-                  style.borderEnabled && !style.bottomBorderOnly
-                    ? `${Math.max(1, 0.35 * pxPerMm)}px solid ${style.borderColor || '#000000'}`
-                    : undefined,
-                borderBottom:
-                  style.borderEnabled && style.bottomBorderOnly && bandKey === 'header'
-                    ? `${Math.max(1, 0.35 * pxPerMm)}px solid ${style.borderColor || '#000000'}`
-                    : undefined,
-                borderTop:
-                  style.borderEnabled && style.bottomBorderOnly && bandKey === 'footer'
-                    ? `${Math.max(1, 0.35 * pxPerMm)}px solid ${style.borderColor || '#000000'}`
-                    : undefined,
-                borderRadius: style.cornerRadiusMm
-                  ? `${style.cornerRadiusMm * pxPerMm}px`
-                  : undefined,
-                boxShadow: style.shadowEnabled
-                  ? `0 ${0.7 * pxPerMm}px ${1.8 * pxPerMm}px rgba(15,23,42,0.16)`
-                  : undefined,
-              }}
-            >
-              <span className="truncate flex-1 text-left">{bandState.leftText}</span>
-              {bandState.centerText && (
-                <span className="truncate flex-1 text-center">{bandState.centerText}</span>
-              )}
-              <span className="truncate flex-1 text-right">{bandState.rightText}</span>
-            </div>
-          );
-        };
-        return (
-          <>
-            {renderBand('header', resolvedHf.header)}
-            {renderBand('footer', resolvedHf.footer)}
-          </>
-        );
-      })()}
-
-      {/* Document Rich Text Body with CSS wrap spacer floats */}
-      {page.documentContent?.enabled && page.documentContent.html.trim() && (
-        <div
-          className="layco-richtext-content absolute z-[5] overflow-hidden pointer-events-none"
-          style={{
-            top: `${(page.marginsMm.top / page.heightMm) * 100}%`,
-            left: `${(page.marginsMm.left / page.widthMm) * 100}%`,
-            right: `${(page.marginsMm.right / page.widthMm) * 100}%`,
-            bottom: `${(page.marginsMm.bottom / page.heightMm) * 100}%`,
-            fontFamily: 'Arial, Helvetica, sans-serif',
-            fontSize: `${Math.max(4, 11 * ptToPx)}px`,
-            lineHeight: 1.35,
-          }}
-        >
-          {extractWrapObstaclesForPage(page).map((obs, idx) => {
-            const printableW = Math.max(10, page.widthMm - page.marginsMm.left - page.marginsMm.right);
-            const isLeft = obs.xMm + obs.widthMm / 2 < printableW / 2;
-            const floatDir = obs.wrapMode === 'top-bottom' ? 'none' : isLeft ? 'left' : 'right';
-            return (
-              <div
-                key={`wrap-${idx}`}
-                style={{
-                  float: floatDir,
-                  clear: obs.wrapMode === 'top-bottom' ? 'both' : undefined,
-                  width: obs.wrapMode === 'top-bottom' ? '100%' : `${Math.max(4, obs.widthMm * pxPerMm)}px`,
-                  height: `${Math.max(2, obs.heightMm * pxPerMm)}px`,
-                  marginTop: `${Math.max(0, obs.yMm * pxPerMm)}px`,
-                  marginLeft: floatDir === 'right' ? `${3 * pxPerMm}px` : undefined,
-                  marginRight: floatDir === 'left' ? `${3 * pxPerMm}px` : undefined,
-                }}
-              />
-            );
-          })}
-          <div dangerouslySetInnerHTML={{ __html: page.documentContent.html }} />
+        {/* Elements behind document text (wrapMode === 'behind') */}
+        <div className="absolute inset-0 z-0 pointer-events-none">
+          {page.elements
+            .filter((el) => el.visible !== false && isImageElement(el) && el.wrapMode === 'behind')
+            .map((el) => {
+              if (!isImageElement(el)) return null;
+              const leftPx = (el.centerXMm - el.widthMm / 2) * pxPerMm;
+              const topPx = (el.centerYMm - el.heightMm / 2) * pxPerMm;
+              const wPx = el.widthMm * pxPerMm;
+              const hPx = el.heightMm * pxPerMm;
+              const src = assetUrls[el.assetId];
+              const radii = normalizeCornerRadiiMm(el, el.widthMm, el.heightMm);
+              return (
+                <div
+                  key={el.id}
+                  className="absolute overflow-hidden"
+                  style={{
+                    left: `${leftPx}px`,
+                    top: `${topPx}px`,
+                    width: `${wPx}px`,
+                    height: `${hPx}px`,
+                    transform: `rotate(${el.angle ?? 0}deg)`,
+                    opacity: el.opacity ?? 1,
+                    borderRadius: `${radii.tl * pxPerMm}px ${radii.tr * pxPerMm}px ${radii.br * pxPerMm}px ${radii.bl * pxPerMm}px`,
+                  }}
+                >
+                  {src ? <CroppedImageVisual element={el} src={src} /> : null}
+                </div>
+              );
+            })}
         </div>
-      )}
 
-      {/* Foreground Elements */}
-      <div className="absolute inset-0 z-10 pointer-events-none">
-        {page.elements.map((el) => {
-          if (el.visible === false) return null;
-          if (isImageElement(el) && el.wrapMode === 'behind') return null;
-
-          const leftPx = ((el.centerXMm - el.widthMm / 2) / page.widthMm) * widthPx;
-          const topPx = ((el.centerYMm - el.heightMm / 2) / page.heightMm) * heightPx;
-          const wPx = (el.widthMm / page.widthMm) * widthPx;
-          const hPx = (el.heightMm / page.heightMm) * heightPx;
-
-          if (isImageElement(el)) {
-            const src = assetUrls[el.assetId];
-            const radii = normalizeCornerRadiiMm(el, el.widthMm, el.heightMm);
+        {/* Header & Footer (synchronized 1:1 with Editor and PDF Engine) */}
+        {(() => {
+          const resolvedHf = resolvePageHeaderFooter(
+            project,
+            page,
+            pageIndex,
+            project?.pages
+          );
+          const renderBand = (
+            bandKey: 'header' | 'footer',
+            bandState: typeof resolvedHf.header
+          ) => {
+            if (!bandState.visible) return null;
+            const rect = getHeaderFooterBandRectMm(page, bandKey);
+            const { style } = bandState;
+            const hasFill = Boolean(style.fillColor && style.fillColor !== 'transparent');
             return (
               <div
-                key={el.id}
-                className="absolute overflow-hidden"
+                key={bandKey}
+                className="absolute z-[4] flex items-center justify-between gap-2 pointer-events-none select-none px-1.5"
                 style={{
-                  left: `${leftPx}px`,
-                  top: `${topPx}px`,
-                  width: `${wPx}px`,
-                  height: `${hPx}px`,
-                  transform: `rotate(${el.angle ?? 0}deg)`,
-                  opacity: el.opacity ?? 1,
-                  borderRadius: `${radii.tl * pxPerMm}px ${radii.tr * pxPerMm}px ${radii.br * pxPerMm}px ${radii.bl * pxPerMm}px`,
+                  left: `${rect.xMm * pxPerMm}px`,
+                  top: `${rect.yMm * pxPerMm}px`,
+                  width: `${rect.widthMm * pxPerMm}px`,
+                  height: `${rect.heightMm * pxPerMm}px`,
+                  color: style.color || '#000000',
+                  fontFamily: style.fontFamily || 'Arial, Helvetica, sans-serif',
+                  fontWeight: style.bold ? 700 : 500,
+                  fontStyle: style.italic ? 'italic' : 'normal',
+                  fontSize: `${(style.fontSizePt ?? 9) * ptToPx}px`,
+                  backgroundColor: hasFill ? style.fillColor : 'transparent',
                   border:
-                    el.border?.enabled && el.border.widthMm > 0
-                      ? `${Math.max(1, el.border.widthMm * pxPerMm)}px ${el.border.style} ${el.border.color}`
+                    style.borderEnabled && !style.bottomBorderOnly
+                      ? `${Math.max(1, 0.35 * pxPerMm)}px solid ${style.borderColor || '#000000'}`
                       : undefined,
-                  boxShadow: el.shadow?.enabled
-                    ? `${el.shadow.offsetXMm * pxPerMm}px ${el.shadow.offsetYMm * pxPerMm}px ${el.shadow.blurMm * pxPerMm}px ${el.shadow.color}`
+                  borderBottom:
+                    style.borderEnabled && style.bottomBorderOnly && bandKey === 'header'
+                      ? `${Math.max(1, 0.35 * pxPerMm)}px solid ${style.borderColor || '#000000'}`
+                      : undefined,
+                  borderTop:
+                    style.borderEnabled && style.bottomBorderOnly && bandKey === 'footer'
+                      ? `${Math.max(1, 0.35 * pxPerMm)}px solid ${style.borderColor || '#000000'}`
+                      : undefined,
+                  borderRadius: style.cornerRadiusMm
+                    ? `${style.cornerRadiusMm * pxPerMm}px`
+                    : undefined,
+                  boxShadow: style.shadowEnabled
+                    ? `0 ${0.7 * pxPerMm}px ${1.8 * pxPerMm}px rgba(15,23,42,0.16)`
                     : undefined,
                 }}
               >
-                {src ? (
-                  <CroppedImageVisual element={el} src={src} />
-                ) : (
-                  <div className="w-full h-full bg-slate-100 flex items-center justify-center text-[10px] text-slate-400">
-                    Imagen
-                  </div>
+                <span className="truncate flex-1 text-left">{bandState.leftText}</span>
+                {bandState.centerText && (
+                  <span className="truncate flex-1 text-center">{bandState.centerText}</span>
                 )}
+                <span className="truncate flex-1 text-right">{bandState.rightText}</span>
               </div>
             );
-          }
+          };
+          return (
+            <>
+              {renderBand('header', resolvedHf.header)}
+              {renderBand('footer', resolvedHf.footer)}
+            </>
+          );
+        })()}
 
-          if (isTextElement(el)) {
-            const radii = normalizeCornerRadiiMm(el, el.widthMm, el.heightMm);
-            return (
-              <div
-                key={el.id}
-                className="layco-richtext-content absolute overflow-hidden flex flex-col"
-                style={{
-                  left: `${leftPx}px`,
-                  top: `${topPx}px`,
-                  width: `${wPx}px`,
-                  height: `${hPx}px`,
-                  transform: `rotate(${el.angle ?? 0}deg)`,
-                  opacity: el.opacity ?? 1,
-                  padding: `${(el.paddingMm ?? 2) * pxPerMm}px`,
-                  justifyContent:
-                    el.verticalAlign === 'middle'
-                      ? 'center'
-                      : el.verticalAlign === 'bottom'
-                        ? 'flex-end'
-                        : 'flex-start',
-                  backgroundColor: el.backgroundColor || 'transparent',
-                  borderRadius: `${radii.tl * pxPerMm}px ${radii.tr * pxPerMm}px ${radii.br * pxPerMm}px ${radii.bl * pxPerMm}px`,
-                  border:
-                    el.border?.enabled && el.border.widthMm > 0
-                      ? `${Math.max(1, el.border.widthMm * pxPerMm)}px ${el.border.style} ${el.border.color}`
-                      : undefined,
-                  fontFamily: 'Arial, Helvetica, sans-serif',
-                  fontSize: `${Math.max(4, 12 * ptToPx)}px`,
-                  lineHeight: 1.35,
-                }}
-                dangerouslySetInnerHTML={{ __html: el.html }}
-              />
-            );
-          }
-
-          if (isShapeElement(el)) {
-            return (
-              <div
-                key={el.id}
-                className="absolute"
-                style={{
-                  left: `${leftPx}px`,
-                  top: `${topPx}px`,
-                  width: `${wPx}px`,
-                  height: `${hPx}px`,
-                  transform: `rotate(${el.angle ?? 0}deg)`,
-                  opacity: el.opacity ?? 1,
-                }}
-              >
-                <ShapeCanvasVisual
-                  element={el}
-                  pxPerMm={pxPerMm}
-                  assetUrl={el.imageFill?.assetId ? assetUrls[el.imageFill.assetId] : undefined}
+        {/* Document Rich Text Body with CSS wrap spacer floats */}
+        {page.documentContent?.enabled && page.documentContent.html.trim() && (
+          <div
+            className="layco-richtext-content absolute z-[5] overflow-hidden pointer-events-none"
+            style={{
+              top: `${page.marginsMm.top * pxPerMm}px`,
+              left: `${page.marginsMm.left * pxPerMm}px`,
+              right: `${page.marginsMm.right * pxPerMm}px`,
+              bottom: `${page.marginsMm.bottom * pxPerMm}px`,
+              fontFamily: 'Arial, Helvetica, sans-serif',
+              fontSize: `${11 * ptToPx}px`,
+              lineHeight: 1.35,
+            }}
+          >
+            {extractWrapObstaclesForPage(page).map((obs, idx) => {
+              const printableW = Math.max(10, page.widthMm - page.marginsMm.left - page.marginsMm.right);
+              const isLeft = obs.xMm + obs.widthMm / 2 < printableW / 2;
+              const floatDir = obs.wrapMode === 'top-bottom' ? 'none' : isLeft ? 'left' : 'right';
+              return (
+                <div
+                  key={`wrap-${idx}`}
+                  style={{
+                    float: floatDir,
+                    clear: obs.wrapMode === 'top-bottom' ? 'both' : undefined,
+                    width: obs.wrapMode === 'top-bottom' ? '100%' : `${Math.max(4, obs.widthMm * pxPerMm)}px`,
+                    height: `${Math.max(2, obs.heightMm * pxPerMm)}px`,
+                    marginTop: `${Math.max(0, obs.yMm * pxPerMm)}px`,
+                    marginLeft: floatDir === 'right' ? `${3 * pxPerMm}px` : undefined,
+                    marginRight: floatDir === 'left' ? `${3 * pxPerMm}px` : undefined,
+                  }}
                 />
-              </div>
-            );
-          }
+              );
+            })}
+            <div dangerouslySetInnerHTML={{ __html: page.documentContent.html }} />
+          </div>
+        )}
 
-          if (isIconElement(el)) {
-            const def =
-              el.iconKind === 'svg'
-                ? VECTOR_ICONS.find((i) => i.key === el.iconKey)
-                : null;
-            return (
-              <div
-                key={el.id}
-                className="absolute flex items-center justify-center"
-                style={{
-                  left: `${leftPx}px`,
-                  top: `${topPx}px`,
-                  width: `${wPx}px`,
-                  height: `${hPx}px`,
-                  transform: `rotate(${el.angle ?? 0}deg)`,
-                  opacity: el.opacity ?? 1,
-                  color: el.fill?.color || el.color,
-                }}
-              >
-                {el.iconKind === 'svg' && def ? (
-                  <svg
-                    viewBox={def.viewBox ?? '0 0 24 24'}
-                    className="w-full h-full"
-                    fill="none"
-                    stroke={el.fill?.color || el.color || '#6D28D9'}
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  >
-                    {def.paths.map((d, i) => (
-                      <path key={i} d={d} />
-                    ))}
-                  </svg>
-                ) : (
-                  <span style={{ fontSize: `${Math.max(8, Math.min(wPx, hPx) * 0.78)}px` }}>
-                    {el.iconKey}
-                  </span>
-                )}
-              </div>
-            );
-          }
+        {/* Foreground Elements */}
+        <div className="absolute inset-0 z-10 pointer-events-none">
+          {page.elements.map((el) => {
+            if (el.visible === false) return null;
+            if (isImageElement(el) && el.wrapMode === 'behind') return null;
 
-          if (isDrawingElement(el)) {
-            return (
-              <div
-                key={el.id}
-                className="absolute"
-                style={{
-                  left: `${leftPx}px`,
-                  top: `${topPx}px`,
-                  width: `${wPx}px`,
-                  height: `${hPx}px`,
-                  transform: `rotate(${el.angle ?? 0}deg)`,
-                  opacity: el.opacity ?? 1,
-                }}
-              >
-                <DrawingCanvasVisual element={el} pxPerMm={pxPerMm} />
-              </div>
-            );
-          }
+            const leftPx = (el.centerXMm - el.widthMm / 2) * pxPerMm;
+            const topPx = (el.centerYMm - el.heightMm / 2) * pxPerMm;
+            const wPx = el.widthMm * pxPerMm;
+            const hPx = el.heightMm * pxPerMm;
 
-          return null;
-        })}
+            if (isImageElement(el)) {
+              const src = assetUrls[el.assetId];
+              const radii = normalizeCornerRadiiMm(el, el.widthMm, el.heightMm);
+              return (
+                <div
+                  key={el.id}
+                  className="absolute overflow-hidden"
+                  style={{
+                    left: `${leftPx}px`,
+                    top: `${topPx}px`,
+                    width: `${wPx}px`,
+                    height: `${hPx}px`,
+                    transform: `rotate(${el.angle ?? 0}deg)`,
+                    opacity: el.opacity ?? 1,
+                    borderRadius: `${radii.tl * pxPerMm}px ${radii.tr * pxPerMm}px ${radii.br * pxPerMm}px ${radii.bl * pxPerMm}px`,
+                    border:
+                      el.border?.enabled && el.border.widthMm > 0
+                        ? `${Math.max(1, el.border.widthMm * pxPerMm)}px ${el.border.style} ${el.border.color}`
+                        : undefined,
+                    boxShadow: el.shadow?.enabled
+                      ? `${el.shadow.offsetXMm * pxPerMm}px ${el.shadow.offsetYMm * pxPerMm}px ${el.shadow.blurMm * pxPerMm}px ${el.shadow.color}`
+                      : undefined,
+                  }}
+                >
+                  {src ? (
+                    <CroppedImageVisual element={el} src={src} />
+                  ) : (
+                    <div className="w-full h-full bg-slate-100 flex items-center justify-center text-sm text-slate-400">
+                      Foto
+                    </div>
+                  )}
+                </div>
+              );
+            }
+
+            if (isTextElement(el)) {
+              const radii = normalizeCornerRadiiMm(el, el.widthMm, el.heightMm);
+              return (
+                <div
+                  key={el.id}
+                  className="layco-richtext-content absolute overflow-hidden flex flex-col"
+                  style={{
+                    left: `${leftPx}px`,
+                    top: `${topPx}px`,
+                    width: `${wPx}px`,
+                    height: `${hPx}px`,
+                    transform: `rotate(${el.angle ?? 0}deg)`,
+                    opacity: el.opacity ?? 1,
+                    padding: `${(el.paddingMm ?? 2) * pxPerMm}px`,
+                    justifyContent:
+                      el.verticalAlign === 'middle'
+                        ? 'center'
+                        : el.verticalAlign === 'bottom'
+                          ? 'flex-end'
+                          : 'flex-start',
+                    backgroundColor: el.backgroundColor || 'transparent',
+                    borderRadius: `${radii.tl * pxPerMm}px ${radii.tr * pxPerMm}px ${radii.br * pxPerMm}px ${radii.bl * pxPerMm}px`,
+                    border:
+                      el.border?.enabled && el.border.widthMm > 0
+                        ? `${Math.max(1, el.border.widthMm * pxPerMm)}px ${el.border.style} ${el.border.color}`
+                        : undefined,
+                    fontFamily: 'Arial, Helvetica, sans-serif',
+                    fontSize: `${12 * ptToPx}px`,
+                    lineHeight: 1.35,
+                  }}
+                  dangerouslySetInnerHTML={{ __html: el.html }}
+                />
+              );
+            }
+
+            if (isShapeElement(el)) {
+              return (
+                <div
+                  key={el.id}
+                  className="absolute"
+                  style={{
+                    left: `${leftPx}px`,
+                    top: `${topPx}px`,
+                    width: `${wPx}px`,
+                    height: `${hPx}px`,
+                    transform: `rotate(${el.angle ?? 0}deg)`,
+                    opacity: el.opacity ?? 1,
+                  }}
+                >
+                  <ShapeCanvasVisual
+                    element={el}
+                    pxPerMm={pxPerMm}
+                    assetUrl={el.imageFill?.assetId ? assetUrls[el.imageFill.assetId] : undefined}
+                  />
+                </div>
+              );
+            }
+
+            if (isIconElement(el)) {
+              const def =
+                el.iconKind === 'svg'
+                  ? VECTOR_ICONS.find((i) => i.key === el.iconKey)
+                  : null;
+              return (
+                <div
+                  key={el.id}
+                  className="absolute flex items-center justify-center"
+                  style={{
+                    left: `${leftPx}px`,
+                    top: `${topPx}px`,
+                    width: `${wPx}px`,
+                    height: `${hPx}px`,
+                    transform: `rotate(${el.angle ?? 0}deg)`,
+                    opacity: el.opacity ?? 1,
+                    color: el.fill?.color || el.color,
+                  }}
+                >
+                  {el.iconKind === 'svg' && def ? (
+                    <svg
+                      viewBox={def.viewBox ?? '0 0 24 24'}
+                      className="w-full h-full"
+                      fill="none"
+                      stroke={el.fill?.color || el.color || '#6D28D9'}
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    >
+                      {def.paths.map((d, i) => (
+                        <path key={i} d={d} />
+                      ))}
+                    </svg>
+                  ) : (
+                    <span style={{ fontSize: `${Math.max(8, Math.min(wPx, hPx) * 0.78)}px` }}>
+                      {el.iconKey}
+                    </span>
+                  )}
+                </div>
+              );
+            }
+
+            if (isDrawingElement(el)) {
+              return (
+                <div
+                  key={el.id}
+                  className="absolute"
+                  style={{
+                    left: `${leftPx}px`,
+                    top: `${topPx}px`,
+                    width: `${wPx}px`,
+                    height: `${hPx}px`,
+                    transform: `rotate(${el.angle ?? 0}deg)`,
+                    opacity: el.opacity ?? 1,
+                  }}
+                >
+                  <DrawingCanvasVisual element={el} pxPerMm={pxPerMm} />
+                </div>
+              );
+            }
+
+            return null;
+          })}
+        </div>
       </div>
     </div>
   );
 };
+
+export const PageSheetRenderer = React.memo(PageSheetRendererBase);

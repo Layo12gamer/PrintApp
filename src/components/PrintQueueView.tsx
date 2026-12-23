@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowLeft,
   CheckCircle2,
   Clock,
   ExternalLink,
@@ -18,6 +19,7 @@ interface PrintQueueViewProps {
   onUpdateJob: (job: PrintJob) => Promise<void>;
   onDeleteJob: (jobId: string) => Promise<void>;
   onOpenProject: (projectId: string) => void;
+  onBack?: () => void;
 }
 
 type QueueFilter = 'all' | 'pending' | 'completed' | 'interrupted';
@@ -28,6 +30,7 @@ export const PrintQueueView: React.FC<PrintQueueViewProps> = ({
   onUpdateJob,
   onDeleteJob,
   onOpenProject,
+  onBack,
 }) => {
   const [filter, setFilter] = useState<QueueFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -127,13 +130,26 @@ export const PrintQueueView: React.FC<PrintQueueViewProps> = ({
   return (
     <div className="flex-1 overflow-y-auto p-6 max-w-6xl mx-auto w-full">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-slate-200 dark:border-slate-800">
-        <div>
-          <h1 className="text-xl font-semibold text-slate-900 dark:text-white">
-            Cola de impresión e historial
-          </h1>
-          <p className="text-sm text-slate-500 dark:text-slate-400 mt-0.5">
-            Supervisa trabajos enviados, confirma páginas impresas físicamente y reanuda trabajos interrumpidos.
-          </p>
+        <div className="flex items-start gap-3">
+          {onBack && (
+            <button
+              type="button"
+              onClick={onBack}
+              className="mt-0.5 inline-flex items-center gap-1.5 h-9 px-3 rounded-xl layco-neutral-btn text-xs font-semibold cursor-pointer shrink-0"
+              title="Volver a Inicio"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              Inicio
+            </button>
+          )}
+          <div>
+            <h1 className="text-xl font-semibold text-slate-900 dark:text-white">
+              Cola de impresión e historial
+            </h1>
+            <p className="text-sm text-slate-500 dark:text-slate-400 mt-0.5">
+              Supervisa trabajos enviados, confirma páginas impresas físicamente y reanuda trabajos interrumpidos.
+            </p>
+          </div>
         </div>
 
         <div className="flex items-center gap-3">

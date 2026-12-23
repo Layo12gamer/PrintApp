@@ -1,4 +1,4 @@
-# Print App (v7.5.1)
+# Print App (v7.5.25)
 
 **Print App** es un editor de documentos, herramienta de maquetación y centro de impresión local desarrollado por **layCO Software**.
 
@@ -12,9 +12,41 @@
 
 **Windows:** el flujo de publicación automática (`release-windows.yml`) genera el instalador `.exe` y el manifiesto `latest.yml` en **GitHub Releases** cuando se sube la versión a `main` o se ejecuta el workflow manualmente. Descarga únicamente los archivos desde la sección **Assets** de una publicación oficial.
 
-## Novedades recientes (v3.0 → v7.5.1)
+## Novedades recientes (v3.0 → v7.5.25)
 
-### Versión 7.5.1 (actual)
+### Versión 7.5.25 (actual)
+- **Currículums en Carta y selector Masculino/Femenino:** todas las plantillas de CV usan tamaño **Carta** (`215.9 × 279.4 mm`) y adaptan automáticamente textos, estado civil y ejemplos al cambiar entre Masculino y Femenino.
+- **Impresión más fiel y rápida:** detección explícita de papel (`Carta`, `A4`, `Legal`), presets de 1 clic (**Original 1:1**, **Carta B/N**, **Carta Color**) y tema consistente en el Centro de Impresión.
+- **Wiki por saltos mayores y pruebas interactivas:** las versiones se agrupan en etapas completas (`4.0.0 → 5.0.0`, `5.0.0 → 6.0.0`, `6.0.0 → 7.0.0`, `7.0.0 → 8.0.0`) con laboratorio interactivo en vivo para probar funciones ahí mismo, tema personalizado aplicado en toda la ventana y notas humanas en cada cambio.
+- **Actualizador e Inicio mejorados:** stepper visual de estado, comparación de versiones, notas desplegables de cada release y superficies unificadas en Inicio.
+
+### Versión 7.5.20
+- **Plantillas unificadas desde la barra lateral:** pulsar **Plantillas** en el panel izquierdo abre exactamente la misma galería completa que el botón normal, con vista previa real, búsqueda y asistentes guiados.
+- **Color de botones independiente del fondo:** nueva tarjeta en **Configuración → Apariencia y Tema** para elegir si los botones siguen el acento o usan su propio color (sólido o degradado, muestras rápidas incluyendo Negro Puro y contraste automático de texto).
+- **Interfaz y notas más cercanas:** pulido visual del Inicio y actualización del registro de cambios con comentarios conversacionales del creador.
+
+### Versión 7.5.15
+- **Asistente de CV ultrafluido y paso final con 4 acciones:** desacopla la escritura en campos de la vista previa (con botón **Aplicar cambios** y actualización automática al cambiar de paso) e incorpora la pantalla final **Finalizar** con **Vista previa**, **Entrar a editar manual**, **Imprimir** y **Guardar**.
+- **Repositorio de CV integrado:** activable en Configuración con carpeta dedicada, autoguardado por nombre de persona, buscador en la barra lateral de Inicio, acciones de editar/imprimir/guardar y **CV Clásico Banda Azul** como plantilla predeterminada.
+- **Calculadora de precios activable:** tarifas base configurables (**15** color / **10** blanco y negro / **+5** por bloque de puntos), pesos ajustables por tamaño/imágenes/color/ediciones, monedas personalizadas, simulador y tarjeta en el Centro de Impresión.
+- **Interfaz más limpia y Obsidian refinado:** eliminación de la barra superior redundante fuera del editor, corrección del cierre accidental de cuestionarios y bordes sutiles luminosos en paneles y tarjetas del tema Obsidian.
+
+### Versión 7.5.10
+- **Degradados de fondo visibles y personalizables:** **Obsidian** incorpora degradado negro y morado claramente perceptible por defecto, con 7 presets ambientales, colores personalizados e intensidad configurable (también reflejada con un tinte muy suave en **Diurno**).
+- **Plantillas mucho más rápidas:** apertura instantánea mediante caché de páginas, `PageSheetRenderer` memoizado y carga progresiva por viewport.
+- **CV Clásico Banda Azul fiel y cuestionario interactivo:** constructor modular unificado con marco doble azul exacto, tipografías fieles, sin elementos extra; si no subes foto no se añade recuadro y el encabezado se centra automáticamente.
+- **Física UI y cierres suaves:** transiciones suaves al abrir/cerrar modales, rebote elástico *boing* al soltar, inclinación 3D sutil con el mouse y zona de prueba interactiva en Configuración.
+- **Actualizador e instalador Windows reforzado:** paquetes diferenciales NSIS, progreso en tiempo real, botón **Instalar y reiniciar**, preferencias persistentes y conservación íntegra de tus documentos locales.
+
+### Versión 7.5.5
+- **Temas Obsidian y Diurno (Daylight):** degradados coherentes en toda la interfaz y estados neutros más legibles (el modo claro pasa a llamarse **Diurno / Daylight**).
+- **Configuración reorganizada y barra lateral limpia:** nueva vista de **Configuración** en 7 pestañas (incluyendo **Atajos y Ayuda** y un único probador de cursores), retirando el botón **Ayuda** de la barra lateral izquierda.
+- **Lienzo sin parpadeos y vista limpia sin márgenes:** reconciliación incremental de objetos en `EditorCanvas`, miniaturas con debounce y ocultación completa del borde del área editable cuando los márgenes están desactivados.
+- **Plantillas a escala real, CV guiado y más diseños:** miniaturas renderizadas a 96 DPI con escalado uniforme, 7 nuevas plantillas (incluyendo **CV Clásico con banda**, Carta de Renuncia, Acta, Recibo, Diploma e Invitación) y **cuestionario guiado de 4 pasos** para rellenar currículums sin romper el formato.
+- **Foto de Identidad (Frente y Reverso):** asistente interactivo de 3 pasos para recortar, rotar, ajustar brillo/contraste y colocar ambos lados de una identificación al mismo tamaño físico exacto para imprimir.
+- **Importación PDF/DOCX mejorada:** texto base `#000000`, inferencia de alineación y separación de columnas en PDF, lectura resiliente por página y selector de páginas con vista previa proporcional e indicadores de texto/imágenes.
+
+### Versión 7.5.1
 - **Propiedades remasterizadas, fuentes con vista previa y degradados:** buscador de tipografías con vista previa real (también en el menú contextual), tinta base negra (`#000000`) por defecto y degradados en letras corregidos.
 - **Firmas cursivas, vista Plantilla / Normal y 7 plantillas de texto:** nuevas fuentes de firma manuscrita (`Great Vibes`, `Caveat`, `Dancing Script`), edición separada entre datos estructurados y formato normal en bloques compuestos, y 7 nuevos presets.
 - **Encabezado, Pie y 36 numeradores:** nueva configuración en **Diseño** y **Propiedades** con 8 estilos automáticos de encabezado, 36 formatos de numeración, ubicación única por defecto (opción dual explícita), *"No contar esta hoja"*, número único y reglas de primera/pares/impares.
@@ -73,7 +105,7 @@ Las funciones de **Helper IA** requieren configurar `GEMINI_API_KEY` en el entor
 
 **[Descargar la última versión para Windows](https://github.com/Layo12gamer/PrintApp/releases/latest)**
 
-Consulta [todas las versiones](https://github.com/Layo12gamer/PrintApp/releases). La publicación del instalador `v7.5.1` en GitHub Releases se genera mediante GitHub Actions tras subir los cambios de `package.json` (`7.5.1`) a la rama `main`.
+Consulta [todas las versiones](https://github.com/Layo12gamer/PrintApp/releases). La publicación del instalador `v7.5.25` en GitHub Releases se genera mediante GitHub Actions tras subir los cambios de `package.json` (`7.5.25`) a la rama `main`.
 
 ## Desarrollo
 

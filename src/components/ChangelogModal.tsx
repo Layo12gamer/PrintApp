@@ -1,15 +1,19 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { User as FirebaseUser } from 'firebase/auth';
 import {
   ArrowBigDown,
   ArrowBigUp,
   BookOpen,
+  Calculator,
   CheckCircle2,
   Code2,
   ExternalLink,
+  FileText,
   Layers,
   LogIn,
   LogOut,
+  Palette,
+  Play,
   Printer,
   Quote,
   Search,
@@ -24,9 +28,13 @@ import {
   PHILOSOPHY_PILLARS,
   PRINT_APP_LINKS,
   UX_PILLARS,
+  WIKI_MAJOR_ERAS,
   WIKI_MODULE_MATRIX,
   WIKI_RELEASES,
+  getReleaseMajorEra,
   type WikiChangeCategory,
+  type WikiDemoId,
+  type WikiMajorEraId,
 } from '../lib/changelogWikiData';
 import {
   castChangelogVote,
@@ -58,9 +66,9 @@ const CATEGORY_LABELS: Record<WikiChangeCategory, string> = {
 };
 
 const CATEGORY_STYLES: Record<WikiChangeCategory, string> = {
-  added: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
-  improved: 'bg-sky-500/15 text-sky-300 border-sky-500/30',
-  fixed: 'bg-amber-500/15 text-amber-300 border-amber-500/30',
+  added: 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 border-emerald-500/30',
+  improved: 'bg-sky-500/12 text-sky-700 dark:text-sky-300 border-sky-500/30',
+  fixed: 'bg-amber-500/12 text-amber-700 dark:text-amber-300 border-amber-500/30',
 };
 
 function VoteRail({
@@ -89,7 +97,7 @@ function VoteRail({
       className={
         orientation === 'vertical'
           ? 'flex flex-col items-center gap-0.5 pt-0.5 shrink-0 w-10 select-none'
-          : 'inline-flex items-center gap-1 rounded-lg border border-[#252531] bg-[#0B0B0F] px-1.5 py-0.5 select-none'
+          : 'inline-flex items-center gap-1 rounded-lg border border-[var(--layco-border)] bg-black/[0.03] dark:bg-white/[0.04] px-1.5 py-0.5 select-none'
       }
     >
       <button
@@ -99,14 +107,9 @@ function VoteRail({
         title="Me gusta / Voto positivo"
         className={`p-1 rounded-lg transition cursor-pointer disabled:opacity-50 ${
           userVote === 1
-            ? 'text-white shadow-sm'
-            : 'text-slate-400 hover:text-white hover:bg-white/10'
+            ? 'layco-accent-btn shadow-sm'
+            : 'text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/10'
         }`}
-        style={
-          userVote === 1
-            ? { background: 'var(--layco-accent-bg, #6D28D9)' }
-            : undefined
-        }
       >
         <ArrowBigUp className={`w-4 h-4 ${userVote === 1 ? 'fill-current' : ''}`} />
       </button>
@@ -115,8 +118,8 @@ function VoteRail({
           userVote === 1
             ? 'layco-accent-text'
             : userVote === -1
-              ? 'text-rose-400'
-              : 'text-slate-200'
+              ? 'text-rose-500 dark:text-rose-400'
+              : 'text-slate-700 dark:text-zinc-200'
         }`}
       >
         {score}
@@ -128,8 +131,8 @@ function VoteRail({
         title="Voto negativo"
         className={`p-1 rounded-lg transition cursor-pointer disabled:opacity-50 ${
           userVote === -1
-            ? 'bg-rose-500/20 text-rose-400'
-            : 'text-slate-400 hover:text-rose-300 hover:bg-white/10'
+            ? 'bg-rose-500/20 text-rose-500 dark:text-rose-400'
+            : 'text-slate-500 dark:text-zinc-400 hover:text-rose-500 dark:hover:text-rose-300 hover:bg-black/5 dark:hover:bg-white/10'
         }`}
       >
         <ArrowBigDown className={`w-4 h-4 ${userVote === -1 ? 'fill-current' : ''}`} />
@@ -145,9 +148,9 @@ function FeatureDemoStrip({
 }) {
   if (type === 'print') {
     return (
-      <div className="rounded-xl bg-gradient-to-r from-[#121218] via-[#191922] to-[#0B0B0F] border border-[#252531] p-3.5 flex items-center justify-between gap-4">
+      <div className="rounded-xl layco-card-grad border border-[var(--layco-border)] p-3.5 flex items-center justify-between gap-4">
         <div className="flex items-center gap-3 min-w-0">
-          <div className="w-10 h-12 rounded-lg bg-white p-1.5 shadow-md shrink-0 flex flex-col justify-between">
+          <div className="w-10 h-12 rounded-lg bg-white p-1.5 shadow-sm border border-slate-200/80 shrink-0 flex flex-col justify-between">
             <div
               className="h-1.5 w-6 rounded-xs"
               style={{ background: 'var(--layco-accent-bg, #6D28D9)' }}
@@ -156,15 +159,15 @@ function FeatureDemoStrip({
             <div className="h-1 w-4 rounded-xs bg-slate-300" />
           </div>
           <div className="min-w-0">
-            <p className="text-xs font-semibold text-white truncate">
+            <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">
               Lienzo directo &amp; Impresión 1:1
             </p>
-            <p className="text-[11px] text-slate-400 truncate">
-              Recorte directo en hoja · Texto fijo en su página · Formas sin estirarse
+            <p className="text-[11px] text-slate-600 dark:text-zinc-400 truncate">
+              Recorte directo en hoja · Texto fijo en su página · Papel Carta y A4 exactos
             </p>
           </div>
         </div>
-        <div className="flex items-center gap-1.5 text-[11px] font-mono text-emerald-400 shrink-0">
+        <div className="flex items-center gap-1.5 text-[11px] font-mono text-emerald-600 dark:text-emerald-400 shrink-0">
           <Printer className="w-3.5 h-3.5" />
           <span>1:1</span>
         </div>
@@ -181,22 +184,22 @@ function FeatureDemoStrip({
       'linear-gradient(135deg,#18181B,#4C1D95)',
     ];
     return (
-      <div className="rounded-xl bg-gradient-to-r from-[#121218] via-[#191922] to-[#0B0B0F] border border-[#252531] p-3.5 flex items-center justify-between gap-4 flex-wrap">
+      <div className="rounded-xl layco-card-grad border border-[var(--layco-border)] p-3.5 flex items-center justify-between gap-4 flex-wrap">
         <div className="flex items-center gap-2">
           {swatches.map((bg) => (
             <span
               key={bg}
-              className="w-7 h-7 rounded-lg border border-white/15 shadow-sm"
+              className="w-7 h-7 rounded-lg border border-black/10 dark:border-white/15 shadow-sm"
               style={{ background: bg }}
             />
           ))}
         </div>
         <div className="text-right">
-          <p className="text-xs font-semibold text-white">
-            Obsidian + Degradados + Gotero
+          <p className="text-xs font-semibold text-slate-900 dark:text-white">
+            Obsidian, Diurno y botones propios
           </p>
-          <p className="text-[11px] text-slate-400">
-            El color de acento transforma todo el estudio
+          <p className="text-[11px] text-slate-600 dark:text-zinc-400">
+            Tu tema personal transforma toda la aplicación
           </p>
         </div>
       </div>
@@ -205,26 +208,26 @@ function FeatureDemoStrip({
 
   if (type === 'grid') {
     return (
-      <div className="rounded-xl bg-gradient-to-r from-[#121218] via-[#191922] to-[#0B0B0F] border border-[#252531] p-3.5 flex items-center justify-between gap-4">
+      <div className="rounded-xl layco-card-grad border border-[var(--layco-border)] p-3.5 flex items-center justify-between gap-4">
         <div className="grid grid-cols-3 gap-1 w-20 shrink-0">
           {[0, 1, 2, 3, 4, 5].map((i) => (
             <div
               key={i}
-              className="h-4 rounded-[3px] border border-[#2F2F3E]"
+              className="h-4 rounded-[3px] border border-[var(--layco-border)]"
               style={{
                 background:
                   i === 0
                     ? 'var(--layco-accent-bg, #6D28D9)'
-                    : 'rgba(255,255,255,0.06)',
+                    : 'rgba(125,125,140,0.14)',
               }}
             />
           ))}
         </div>
         <div className="text-right min-w-0">
-          <p className="text-xs font-semibold text-white">
+          <p className="text-xs font-semibold text-slate-900 dark:text-white">
             Tarjetas CR80 &amp; Plantillas rápidas
           </p>
-          <p className="text-[11px] text-slate-400">
+          <p className="text-[11px] text-slate-600 dark:text-zinc-400">
             Campos y fondo · Imagen sólida · Edición única o grupal
           </p>
         </div>
@@ -233,22 +236,383 @@ function FeatureDemoStrip({
   }
 
   return (
-    <div className="rounded-xl bg-gradient-to-r from-[#121218] via-[#191922] to-[#0B0B0F] border border-[#252531] p-3.5 flex items-center justify-between gap-4 flex-wrap">
-      <div className="flex items-center gap-2 text-xs text-slate-200 font-medium">
+    <div className="rounded-xl layco-card-grad border border-[var(--layco-border)] p-3.5 flex items-center justify-between gap-4 flex-wrap">
+      <div className="flex items-center gap-2 text-xs text-slate-700 dark:text-zinc-200 font-medium">
         <Sparkles className="w-4 h-4 layco-accent-text shrink-0" />
         <span>Control · Automatización · Precisión · Libertad creativa</span>
       </div>
-      <span className="text-[11px] font-mono text-slate-400">layCO</span>
+      <span className="text-[11px] font-mono text-slate-500 dark:text-zinc-400">layCO</span>
     </div>
   );
 }
+
+function hexLuminance(hex: string): number {
+  const clean = hex.replace('#', '');
+  if (clean.length !== 6) return 0;
+  const r = parseInt(clean.slice(0, 2), 16) / 255;
+  const g = parseInt(clean.slice(2, 4), 16) / 255;
+  const b = parseInt(clean.slice(4, 6), 16) / 255;
+  const f = (c: number) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+  return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+}
+
+const DEMO_BUTTON_SWATCHES = [
+  { name: 'Violeta', c1: '#6D28D9', c2: '#9333EA' },
+  { name: 'Amarillo', c1: '#EAB308', c2: '#FACC15' },
+  { name: 'Naranja', c1: '#EA580C', c2: '#F97316' },
+  { name: 'Esmeralda', c1: '#059669', c2: '#10B981' },
+  { name: 'Negro Puro', c1: '#0A0A0D', c2: '#27272A' },
+];
+
+const InteractiveWikiLab: React.FC<{
+  activeDemo: WikiDemoId;
+  onSelectDemo: (id: WikiDemoId) => void;
+}> = ({ activeDemo, onSelectDemo }) => {
+  // CV gender + Carta vs A4 demo state
+  const [cvGender, setCvGender] = useState<'masculino' | 'femenino'>('masculino');
+  // Print paper demo state
+  const [paper, setPaper] = useState<'Carta' | 'A4' | 'Legal'>('Carta');
+  const [orient, setOrient] = useState<'vertical' | 'horizontal'>('vertical');
+  const [printColor, setPrintColor] = useState<'color' | 'bw'>('color');
+  // Button color demo state
+  const [btnIdx, setBtnIdx] = useState(0);
+  const [btnGrad, setBtnGrad] = useState(true);
+  // Pricing demo state
+  const [pColor, setPColor] = useState<'color' | 'bw'>('color');
+  const [pImages, setPImages] = useState(2);
+  const [pEdits, setPEdits] = useState(1);
+  const [pCopies, setPCopies] = useState(2);
+
+  const selectedSwatch = DEMO_BUTTON_SWATCHES[btnIdx] ?? DEMO_BUTTON_SWATCHES[0];
+  const avgLum = btnGrad
+    ? (hexLuminance(selectedSwatch.c1) + hexLuminance(selectedSwatch.c2)) / 2
+    : hexLuminance(selectedSwatch.c1);
+  const btnText = avgLum > 0.45 ? '#09090B' : '#FFFFFF';
+  const btnBg = btnGrad
+    ? `linear-gradient(135deg, ${selectedSwatch.c1}, ${selectedSwatch.c2})`
+    : selectedSwatch.c1;
+
+  const baseUnit = pColor === 'color' ? 15 : 10;
+  const pts = pImages + pEdits;
+  const extraSteps = Math.floor(pts / 2) * 5;
+  const perPage = baseUnit + extraSteps;
+  const totalQuote = perPage * pCopies;
+
+  const paperDims = {
+    Carta: { w: 215.9, h: 279.4, label: '215.9 × 279.4 mm' },
+    A4: { w: 210, h: 297, label: '210 × 297 mm' },
+    Legal: { w: 215.9, h: 355.6, label: '215.9 × 355.6 mm' },
+  }[paper];
+  const sheetW = orient === 'vertical' ? paperDims.w : paperDims.h;
+  const sheetH = orient === 'vertical' ? paperDims.h : paperDims.w;
+  const scale = 88 / Math.max(sheetW, sheetH);
+
+  const tabs: Array<{ id: WikiDemoId; label: string; icon: React.FC<{ className?: string }> }> = [
+    { id: 'cv-gender', label: 'CV Carta y género', icon: FileText },
+    { id: 'print-paper', label: 'Papel e impresión', icon: Printer },
+    { id: 'buttons', label: 'Color de botones', icon: Palette },
+    { id: 'pricing', label: 'Calculadora rápida', icon: Calculator },
+  ];
+
+  return (
+    <section className="rounded-2xl layco-card-grad border border-[var(--layco-border)] p-4 sm:p-5 space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+            <Play className="w-3.5 h-3.5 layco-accent-text" />
+            Pruébalo aquí mismo
+          </h3>
+          <p className="text-[11.5px] text-slate-600 dark:text-zinc-400">
+            Experimenta cómo se sienten las funciones principales sin salir de la wiki.
+          </p>
+        </div>
+
+        <div className="flex items-center gap-1 p-1 rounded-xl bg-black/[0.04] dark:bg-white/[0.05] border border-[var(--layco-border)] flex-wrap">
+          {tabs.map((tab) => {
+            const Icon = tab.icon;
+            const active = activeDemo === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => onSelectDemo(tab.id)}
+                className={`inline-flex items-center gap-1.5 h-7 px-2.5 rounded-lg text-[11px] font-semibold transition cursor-pointer whitespace-nowrap ${
+                  active
+                    ? 'layco-accent-btn shadow-xs'
+                    : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                <Icon className="w-3 h-3" />
+                <span>{tab.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* DEMO 1: CV Gender + Carta vs A4 */}
+      {activeDemo === 'cv-gender' && (
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-center pt-1">
+          <div className="md:col-span-5 space-y-3">
+            <div className="flex items-center gap-1 p-1 rounded-xl bg-black/[0.04] dark:bg-white/[0.05] border border-[var(--layco-border)] w-fit">
+              <button
+                type="button"
+                onClick={() => setCvGender('masculino')}
+                className={`h-8 px-3 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                  cvGender === 'masculino' ? 'layco-accent-btn' : 'text-slate-600 dark:text-zinc-400'
+                }`}
+              >
+                Masculino
+              </button>
+              <button
+                type="button"
+                onClick={() => setCvGender('femenino')}
+                className={`h-8 px-3 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                  cvGender === 'femenino' ? 'layco-accent-btn' : 'text-slate-600 dark:text-zinc-400'
+                }`}
+              >
+                Femenino
+              </button>
+            </div>
+            <p className="text-xs text-slate-600 dark:text-zinc-300 leading-relaxed">
+              Al alternar entre Masculino y Femenino se actualizan automáticamente estado civil, nacionalidad, profesión de ejemplo y etiquetas del formulario. Todos los CVs quedan fijados en tamaño <strong>Carta (215.9 × 279.4 mm)</strong>.
+            </p>
+            <div className="flex items-center gap-4 text-[11px] font-mono text-slate-500 dark:text-zinc-400">
+              <span>Carta: 215.9 × 279.4 mm</span>
+              <span aria-hidden="true">·</span>
+              <span>A4: 210 × 297 mm</span>
+            </div>
+          </div>
+
+          <div className="md:col-span-7 flex items-center justify-center gap-5 py-2">
+            {/* Live mini Carta CV */}
+            <div className="w-[152px] h-[196px] rounded-lg bg-white text-slate-900 shadow-md border border-slate-200 p-3 flex flex-col justify-between relative">
+              <div>
+                <div className="h-1.5 w-full rounded-xs bg-[#0D67AC] mb-2" />
+                <div className="text-[11px] font-bold leading-tight text-slate-900">
+                  {cvGender === 'masculino' ? 'Carlos Méndez' : 'Sofía Méndez'}
+                </div>
+                <div className="text-[9.5px] text-[#0D67AC] font-medium">
+                  {cvGender === 'masculino' ? 'Diseñador y técnico' : 'Diseñadora y técnica'}
+                </div>
+                <div className="mt-2.5 space-y-1 text-[8.5px] text-slate-600">
+                  <div>Estado civil: <strong>{cvGender === 'masculino' ? 'Soltero' : 'Soltera'}</strong></div>
+                  <div>Nacionalidad: <strong>{cvGender === 'masculino' ? 'Dominicano' : 'Dominicana'}</strong></div>
+                  <div>Objetivo: {cvGender === 'masculino' ? 'Comprometido con la calidad.' : 'Comprometida con la calidad.'}</div>
+                </div>
+              </div>
+              <div className="pt-1.5 border-t border-slate-200 flex items-center justify-between text-[8px] font-mono text-slate-500">
+                <span>Carta</span>
+                <span>216×279 mm</span>
+              </div>
+            </div>
+
+            {/* Subtle A4 outline comparison */}
+            <div className="hidden sm:flex flex-col items-center gap-1.5">
+              <div className="w-[116px] h-[164px] rounded-lg border-2 border-dashed border-slate-400/50 dark:border-zinc-500/50 flex items-center justify-center text-center px-2">
+                <div className="text-[9.5px] text-slate-500 dark:text-zinc-400 leading-snug">
+                  <div className="font-mono font-semibold">Antes: A4</div>
+                  <div>Más alta y angosta</div>
+                  <div className="mt-1 opacity-75">210 × 297 mm</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* DEMO 2: Print Paper & Orientation */}
+      {activeDemo === 'print-paper' && (
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-center pt-1">
+          <div className="md:col-span-6 space-y-3">
+            <div className="flex flex-wrap items-center gap-2">
+              {(['Carta', 'A4', 'Legal'] as const).map((p) => (
+                <button
+                  key={p}
+                  type="button"
+                  onClick={() => setPaper(p)}
+                  className={`h-8 px-3 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                    paper === p ? 'layco-accent-btn' : 'layco-neutral-btn'
+                  }`}
+                >
+                  {p}
+                </button>
+              ))}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setOrient((o) => (o === 'vertical' ? 'horizontal' : 'vertical'))}
+                className="h-8 px-3 rounded-lg layco-neutral-btn text-xs font-semibold cursor-pointer"
+              >
+                Orientación: {orient === 'vertical' ? 'Vertical' : 'Horizontal'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setPrintColor((c) => (c === 'color' ? 'bw' : 'color'))}
+                className="h-8 px-3 rounded-lg layco-neutral-btn text-xs font-semibold cursor-pointer"
+              >
+                Tinta: {printColor === 'color' ? 'Color' : 'Blanco y negro'}
+              </button>
+            </div>
+            <p className="text-[11.5px] font-mono text-slate-600 dark:text-zinc-300">
+              @page seleccionado: <strong>{paper}</strong> · {paperDims.label} · {orient}
+            </p>
+          </div>
+          <div className="md:col-span-6 flex items-center justify-center min-h-[120px]">
+            <div
+              className="rounded-md bg-white border border-slate-300 shadow-md p-2 flex flex-col justify-between transition-all duration-200"
+              style={{
+                width: `${Math.round(sheetW * scale)}px`,
+                height: `${Math.round(sheetH * scale)}px`,
+              }}
+            >
+              <div
+                className="h-2 w-2/3 rounded-xs"
+                style={{
+                  background:
+                    printColor === 'color' ? 'var(--layco-accent-bg, #6D28D9)' : '#3F3F46',
+                }}
+              />
+              <div
+                className="flex-1 my-1.5 rounded-xs"
+                style={{
+                  background:
+                    printColor === 'color'
+                      ? 'linear-gradient(135deg, rgba(14,165,233,0.35), rgba(168,85,247,0.35))'
+                      : 'linear-gradient(135deg, #E4E4E7, #A1A1AA)',
+                }}
+              />
+              <div className="h-1 w-1/2 rounded-xs bg-slate-300" />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* DEMO 3: Button Color & Auto Contrast */}
+      {activeDemo === 'buttons' && (
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-center pt-1">
+          <div className="md:col-span-7 space-y-3">
+            <div className="flex flex-wrap items-center gap-2">
+              {DEMO_BUTTON_SWATCHES.map((sw, idx) => (
+                <button
+                  key={sw.name}
+                  type="button"
+                  onClick={() => setBtnIdx(idx)}
+                  className={`inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border text-[11px] font-semibold cursor-pointer transition ${
+                    btnIdx === idx
+                      ? 'border-[var(--layco-accent)] bg-black/[0.06] dark:bg-white/[0.1] text-slate-900 dark:text-white'
+                      : 'border-[var(--layco-border)] text-slate-600 dark:text-zinc-400'
+                  }`}
+                >
+                  <span
+                    className="w-3.5 h-3.5 rounded-full border border-black/15"
+                    style={{
+                      background: btnGrad ? `linear-gradient(135deg, ${sw.c1}, ${sw.c2})` : sw.c1,
+                    }}
+                  />
+                  <span>{sw.name}</span>
+                </button>
+              ))}
+            </div>
+            <label className="inline-flex items-center gap-2 text-xs text-slate-600 dark:text-zinc-300 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={btnGrad}
+                onChange={(e) => setBtnGrad(e.target.checked)}
+                className="accent-[var(--layco-accent)]"
+              />
+              <span>Usar degradado en los botones</span>
+            </label>
+          </div>
+          <div className="md:col-span-5 flex flex-col items-center justify-center gap-2.5 py-2">
+            <button
+              type="button"
+              className="h-10 px-5 rounded-xl text-xs font-bold shadow-md transition-transform active:scale-95 cursor-pointer"
+              style={{ background: btnBg, color: btnText }}
+            >
+              Botón principal de prueba
+            </button>
+            <span className="text-[11px] font-mono text-slate-500 dark:text-zinc-400">
+              Texto automático: {btnText === '#09090B' ? 'Oscuro (alto contraste)' : 'Blanco nítido'}
+            </span>
+          </div>
+        </div>
+      )}
+
+      {/* DEMO 4: Live Pricing Calculator */}
+      {activeDemo === 'pricing' && (
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-center pt-1">
+          <div className="md:col-span-8 grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div className="space-y-1">
+              <label className="text-[11px] text-slate-500 dark:text-zinc-400 block">Tipo</label>
+              <button
+                type="button"
+                onClick={() => setPColor((c) => (c === 'color' ? 'bw' : 'color'))}
+                className="w-full h-9 px-2.5 rounded-lg layco-neutral-btn text-xs font-semibold cursor-pointer"
+              >
+                {pColor === 'color' ? 'Color (15)' : 'B/N (10)'}
+              </button>
+            </div>
+            <div className="space-y-1">
+              <label className="text-[11px] text-slate-500 dark:text-zinc-400 block">Imágenes</label>
+              <input
+                type="number"
+                min={0}
+                max={20}
+                value={pImages}
+                onChange={(e) => setPImages(Math.max(0, Number(e.target.value) || 0))}
+                className="w-full h-9 px-2.5 rounded-lg border border-[var(--layco-border)] bg-white/80 dark:bg-black/25 text-xs font-mono text-slate-900 dark:text-white"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="text-[11px] text-slate-500 dark:text-zinc-400 block">Ediciones</label>
+              <input
+                type="number"
+                min={0}
+                max={20}
+                value={pEdits}
+                onChange={(e) => setPEdits(Math.max(0, Number(e.target.value) || 0))}
+                className="w-full h-9 px-2.5 rounded-lg border border-[var(--layco-border)] bg-white/80 dark:bg-black/25 text-xs font-mono text-slate-900 dark:text-white"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="text-[11px] text-slate-500 dark:text-zinc-400 block">Copias</label>
+              <input
+                type="number"
+                min={1}
+                max={99}
+                value={pCopies}
+                onChange={(e) => setPCopies(Math.max(1, Number(e.target.value) || 1))}
+                className="w-full h-9 px-2.5 rounded-lg border border-[var(--layco-border)] bg-white/80 dark:bg-black/25 text-xs font-mono text-slate-900 dark:text-white"
+              />
+            </div>
+          </div>
+          <div className="md:col-span-4 rounded-xl border border-[var(--layco-accent-border)] bg-[var(--layco-accent-soft)] p-3.5 text-right">
+            <div className="text-[11px] text-slate-600 dark:text-zinc-300">
+              Estimado ({perPage} × {pCopies})
+            </div>
+            <div className="text-2xl font-mono font-extrabold layco-accent-text tabular-nums">
+              ${totalQuote.toFixed(0)}
+            </div>
+            <div className="text-[10.5px] text-slate-500 dark:text-zinc-400">
+              Base {baseUnit} + {extraSteps} por puntos (+5)
+            </div>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+};
 
 export const ChangelogModal: React.FC<ChangelogModalProps> = ({ onClose }) => {
   const [activeTab, setActiveTab] = useState<MainTab>('actualizaciones');
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>('all');
-  const [selectedVersion, setSelectedVersion] = useState<string>('all');
+  const [selectedEra, setSelectedEra] = useState<'all' | WikiMajorEraId>('7-8');
+  const [activeDemo, setActiveDemo] = useState<WikiDemoId>('cv-gender');
   const [showMatrix, setShowMatrix] = useState(false);
+  const labRef = useRef<HTMLDivElement | null>(null);
 
   const [user, setUser] = useState<FirebaseUser | null>(null);
   const [authLoading, setAuthLoading] = useState(false);
@@ -335,33 +699,46 @@ export const ChangelogModal: React.FC<ChangelogModalProps> = ({ onClose }) => {
     }
   };
 
-  const filteredReleases = useMemo(() => {
+  const jumpToDemo = (demoId: WikiDemoId) => {
+    setActiveDemo(demoId);
+    setTimeout(() => {
+      labRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 40);
+  };
+
+  const filteredEras = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return WIKI_RELEASES.filter((rel) =>
-      selectedVersion === 'all' ? true : rel.version === selectedVersion
+    return WIKI_MAJOR_ERAS.filter((era) =>
+      selectedEra === 'all' ? true : era.id === selectedEra
     )
-      .map((rel) => {
-        const changes = rel.changes.filter((ch) => {
-          if (categoryFilter !== 'all' && ch.category !== categoryFilter) {
-            return false;
-          }
-          if (!q) return true;
-          return (
-            ch.title.toLowerCase().includes(q) ||
-            ch.module.toLowerCase().includes(q) ||
-            ch.impact.toLowerCase().includes(q) ||
-            ch.mechanism.toLowerCase().includes(q)
-          );
-        });
-        const matchesRelease =
-          !q ||
-          rel.version.toLowerCase().includes(q) ||
-          rel.codename.toLowerCase().includes(q) ||
-          rel.summary.toLowerCase().includes(q);
-        return { ...rel, changes, keep: matchesRelease || changes.length > 0 };
+      .map((era) => {
+        const releases = WIKI_RELEASES.filter((rel) => getReleaseMajorEra(rel.version) === era.id)
+          .map((rel) => {
+            const changes = rel.changes.filter((ch) => {
+              if (categoryFilter !== 'all' && ch.category !== categoryFilter) {
+                return false;
+              }
+              if (!q) return true;
+              return (
+                ch.title.toLowerCase().includes(q) ||
+                ch.module.toLowerCase().includes(q) ||
+                ch.impact.toLowerCase().includes(q) ||
+                (ch.whyForYou ?? '').toLowerCase().includes(q) ||
+                ch.mechanism.toLowerCase().includes(q)
+              );
+            });
+            const matchesRelease =
+              !q ||
+              rel.version.toLowerCase().includes(q) ||
+              rel.codename.toLowerCase().includes(q) ||
+              rel.summary.toLowerCase().includes(q);
+            return { ...rel, changes, keep: matchesRelease || changes.length > 0 };
+          })
+          .filter((r) => r.keep);
+        return { ...era, releases };
       })
-      .filter((r) => r.keep);
-  }, [searchQuery, categoryFilter, selectedVersion]);
+      .filter((e) => e.releases.length > 0);
+  }, [searchQuery, categoryFilter, selectedEra]);
 
   const totalKarma = useMemo(() => {
     return LAYO_SOCIAL_POSTS.reduce((acc, p) => {
@@ -373,45 +750,45 @@ export const ChangelogModal: React.FC<ChangelogModalProps> = ({ onClose }) => {
   return (
     <div
       data-no-context-menu="true"
-      className="fixed inset-0 z-[120] bg-black/80 backdrop-blur-md flex items-center justify-center p-2 sm:p-4"
+      className="fixed inset-0 z-[120] bg-black/80 backdrop-blur-md flex items-center justify-center p-2 sm:p-4 layco-modal-backdrop"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-6xl h-[92vh] rounded-2xl bg-[#050507] border border-[#252531] shadow-[0_32px_90px_rgba(0,0,0,0.85)] flex flex-col overflow-hidden text-slate-100">
+      <div className="w-full max-w-6xl h-[92vh] rounded-2xl layco-modal-panel layco-panel border border-[var(--layco-border)] shadow-[0_32px_90px_rgba(0,0,0,0.45)] flex flex-col overflow-hidden text-slate-900 dark:text-zinc-100">
         {/* Top Chrome Bar */}
-        <div className="shrink-0 bg-[#0B0B0F] border-b border-[#252531] px-4 py-2.5 flex items-center justify-between gap-3 flex-wrap">
+        <div className="shrink-0 layco-header-grad border-b border-[var(--layco-border)] px-4 py-2.5 flex items-center justify-between gap-3 flex-wrap">
           <div className="flex items-center gap-3 min-w-0">
             <img
               src={LAYCO_LOGO_URL}
               alt="layCO"
-              className="w-7 h-7 rounded-lg object-contain bg-white/95 p-0.5 shrink-0"
+              className="w-7 h-7 rounded-lg object-contain bg-white p-0.5 border border-black/10 shrink-0"
             />
             <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <h2 className="text-sm font-bold tracking-tight text-white truncate">
+                <h2 className="text-sm font-bold tracking-tight text-slate-900 dark:text-white truncate">
                   Print App · Información y Actualizaciones
                 </h2>
-                <span className="hidden sm:inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-mono border layco-pill-active">
-                  v7.5.1
+                <span className="hidden sm:inline text-[11px] font-mono layco-accent-text font-semibold">
+                  · v7.5.25
                 </span>
               </div>
-              <p className="text-[11px] text-slate-400 truncate">
-                La aplicación, su creador y el registro oficial de cambios
+              <p className="text-[11px] text-slate-600 dark:text-zinc-400 truncate">
+                La aplicación, su creador y el registro cercano de cambios
               </p>
             </div>
           </div>
 
           <div className="flex items-center gap-2 flex-wrap">
             {/* Primary 3-Section Switcher */}
-            <div className="flex items-center p-1 rounded-xl bg-[#050507] border border-[#252531]">
+            <div className="flex items-center p-1 rounded-xl bg-black/[0.04] dark:bg-white/[0.05] border border-[var(--layco-border)]">
               <button
                 type="button"
                 onClick={() => setActiveTab('app')}
                 className={`inline-flex items-center gap-1.5 h-7 px-3 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
                   activeTab === 'app'
                     ? 'layco-accent-btn shadow-xs'
-                    : 'text-slate-400 hover:text-white'
+                    : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
                 <Sparkles className="w-3.5 h-3.5" />
@@ -423,7 +800,7 @@ export const ChangelogModal: React.FC<ChangelogModalProps> = ({ onClose }) => {
                 className={`inline-flex items-center gap-1.5 h-7 px-3 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
                   activeTab === 'layo'
                     ? 'layco-accent-btn shadow-xs'
-                    : 'text-slate-400 hover:text-white'
+                    : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
                 <User className="w-3.5 h-3.5" />
@@ -435,7 +812,7 @@ export const ChangelogModal: React.FC<ChangelogModalProps> = ({ onClose }) => {
                 className={`inline-flex items-center gap-1.5 h-7 px-3 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
                   activeTab === 'actualizaciones'
                     ? 'layco-accent-btn shadow-xs'
-                    : 'text-slate-400 hover:text-white'
+                    : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
                 <BookOpen className="w-3.5 h-3.5" />
@@ -445,23 +822,22 @@ export const ChangelogModal: React.FC<ChangelogModalProps> = ({ onClose }) => {
 
             {/* Google Account Auth */}
             {user ? (
-              <div className="flex items-center gap-2 pl-2 pr-1.5 py-1 rounded-xl bg-[#121218] border border-[#252531]">
+              <div className="flex items-center gap-2 pl-2 pr-1.5 py-1 rounded-xl layco-neutral-btn">
                 {user.photoURL ? (
                   <img
                     src={user.photoURL}
                     alt={user.displayName || 'Cuenta Google'}
-                    className="w-6 h-6 rounded-full object-cover border border-white/15"
+                    className="w-6 h-6 rounded-full object-cover border border-black/10 dark:border-white/15"
                     referrerPolicy="no-referrer"
                   />
                 ) : (
                   <div
-                    className="w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-bold text-white"
-                    style={{ background: 'var(--layco-accent-bg, #6D28D9)' }}
+                    className="w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-bold layco-accent-btn"
                   >
                     {(user.displayName || user.email || 'U')[0].toUpperCase()}
                   </div>
                 )}
-                <span className="hidden md:inline text-[11px] font-medium text-slate-200 max-w-[110px] truncate">
+                <span className="hidden md:inline text-[11px] font-medium max-w-[110px] truncate">
                   {user.displayName || user.email}
                 </span>
                 <button
@@ -469,7 +845,7 @@ export const ChangelogModal: React.FC<ChangelogModalProps> = ({ onClose }) => {
                   disabled={authLoading}
                   onClick={() => void handleSignOut()}
                   title="Cerrar sesión"
-                  className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 cursor-pointer disabled:opacity-50"
+                  className="p-1 rounded-lg opacity-75 hover:opacity-100 hover:bg-black/10 dark:hover:bg-white/10 cursor-pointer disabled:opacity-50"
                 >
                   <LogOut className="w-3.5 h-3.5" />
                 </button>
@@ -479,7 +855,7 @@ export const ChangelogModal: React.FC<ChangelogModalProps> = ({ onClose }) => {
                 type="button"
                 disabled={authLoading}
                 onClick={() => void handleSignIn()}
-                className="inline-flex items-center gap-1.5 h-9 px-3 rounded-xl bg-[#121218] hover:bg-[#191922] border border-[#252531] text-xs font-semibold text-white transition cursor-pointer disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 h-9 px-3 rounded-xl layco-neutral-btn text-xs font-semibold transition cursor-pointer disabled:opacity-50 whitespace-nowrap"
               >
                 <LogIn className="w-3.5 h-3.5 layco-accent-text" />
                 <span className="hidden sm:inline">Entrar con Google</span>
@@ -489,7 +865,7 @@ export const ChangelogModal: React.FC<ChangelogModalProps> = ({ onClose }) => {
             <button
               type="button"
               onClick={onClose}
-              className="h-9 w-9 rounded-xl bg-[#121218] hover:bg-[#191922] border border-[#252531] flex items-center justify-center text-slate-400 hover:text-white transition cursor-pointer"
+              className="h-9 w-9 rounded-xl layco-neutral-btn flex items-center justify-center cursor-pointer"
               title="Cerrar (Esc)"
             >
               <X className="w-4 h-4" />
@@ -502,56 +878,56 @@ export const ChangelogModal: React.FC<ChangelogModalProps> = ({ onClose }) => {
           <div
             className={`shrink-0 px-4 py-1.5 text-xs font-medium text-center border-b ${
               statusNotice.tone === 'error'
-                ? 'bg-rose-500/15 border-rose-500/30 text-rose-200'
-                : 'bg-[#121218] border-[#252531] text-slate-200'
+                ? 'bg-rose-500/15 border-rose-500/30 text-rose-700 dark:text-rose-200'
+                : 'layco-card-grad border-[var(--layco-border)] text-slate-800 dark:text-zinc-200'
             }`}
           >
             {statusNotice.text}
           </div>
         )}
 
-        {/* Scrollable Content */}
-        <div className="flex-1 overflow-y-auto bg-[#050507]">
+        {/* Scrollable Content — inherits user's active theme & gradient! */}
+        <div className="flex-1 overflow-y-auto layco-shell-bg">
           {/* Shared Seamless Hero Banner */}
-          <div className="relative h-52 sm:h-60 md:h-64 w-full overflow-hidden bg-[#050507]">
+          <div className="relative h-52 sm:h-60 md:h-64 w-full overflow-hidden">
             <img
               src={HERO_BANNER_URL}
               alt="Print App Banner"
-              className="absolute inset-0 w-full h-full object-cover object-center opacity-90"
+              className="absolute inset-0 w-full h-full object-cover object-center opacity-85"
               style={{
                 maskImage:
-                  'linear-gradient(to bottom, rgba(0,0,0,0.98) 0%, rgba(0,0,0,0.92) 60%, rgba(0,0,0,0) 100%)',
+                  'linear-gradient(to bottom, rgba(0,0,0,0.96) 0%, rgba(0,0,0,0.82) 58%, rgba(0,0,0,0) 100%)',
                 WebkitMaskImage:
-                  'linear-gradient(to bottom, rgba(0,0,0,0.98) 0%, rgba(0,0,0,0.92) 60%, rgba(0,0,0,0) 100%)',
+                  'linear-gradient(to bottom, rgba(0,0,0,0.96) 0%, rgba(0,0,0,0.82) 58%, rgba(0,0,0,0) 100%)',
               }}
             />
-            {/* Multi-stop soft radial/linear gradient blends (no sharp cutoffs) */}
+            {/* Multi-stop theme-aware scrim blend */}
             <div
               className="absolute inset-0 pointer-events-none"
               style={{
                 background:
-                  'linear-gradient(to top, #050507 0%, rgba(5,5,7,0.75) 38%, rgba(5,5,7,0.18) 72%, rgba(5,5,7,0.12) 100%)',
+                  'linear-gradient(to top, rgba(0,0,0,0.72) 0%, rgba(0,0,0,0.34) 48%, rgba(0,0,0,0.12) 100%)',
               }}
             />
             <div
               className="absolute inset-0 pointer-events-none"
               style={{
                 background:
-                  'radial-gradient(ellipse at 20% 100%, var(--layco-accent-soft, rgba(109,40,217,0.28)) 0%, transparent 62%)',
+                  'radial-gradient(ellipse at 18% 95%, var(--layco-accent-soft, rgba(109,40,217,0.32)) 0%, transparent 62%)',
               }}
             />
 
             <div className="relative z-10 h-full max-w-5xl mx-auto px-5 pb-6 flex flex-col justify-end">
               <div className="flex items-end justify-between gap-4 flex-wrap">
                 <div className="space-y-1.5">
-                  <div className="inline-flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-slate-200/90">
-                    <Sparkles className="w-3.5 h-3.5 layco-accent-text" />
+                  <div className="inline-flex items-center gap-2 text-[11px] font-semibold tracking-wide text-white/90">
+                    <Sparkles className="w-3.5 h-3.5" />
                     <span>
                       {activeTab === 'app'
-                        ? 'Sobre Print App · Filosofía y arquitectura'
+                        ? 'Sobre Print App · Filosofía y propósito'
                         : activeTab === 'actualizaciones'
-                          ? 'Registro oficial de versiones y mejoras'
-                          : 'Perfil del creador · Feed layCO'}
+                          ? 'Registro cercano de versiones y mejoras'
+                          : 'Espacio del creador · layCO'}
                     </span>
                   </div>
                   <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white drop-shadow-sm">
@@ -559,14 +935,14 @@ export const ChangelogModal: React.FC<ChangelogModalProps> = ({ onClose }) => {
                       ? `${CREATOR_PROFILE.name} · ${CREATOR_PROFILE.brand}`
                       : activeTab === 'app'
                         ? 'Print App · Estudio layCO'
-                        : 'Actualizaciones · v7.5.1'}
+                        : 'Actualizaciones · v7.5.25'}
                   </h1>
-                  <p className="text-xs sm:text-sm text-slate-300 max-w-2xl">
+                  <p className="text-xs sm:text-sm text-white/85 max-w-2xl">
                     {activeTab === 'layo'
                       ? CREATOR_PROFILE.role
                       : activeTab === 'app'
                         ? 'Todo lo necesario para diseñar, redactar, ajustar al milímetro e imprimir desde una sola aplicación.'
-                        : 'Consulta cada mejora, corrección y función incorporada en Print App, y vota por tus favoritas.'}
+                        : 'Aquí te cuento qué cambié en cada versión y por qué pensé que te vendría bien.'}
                   </p>
                 </div>
 
@@ -575,17 +951,17 @@ export const ChangelogModal: React.FC<ChangelogModalProps> = ({ onClose }) => {
                     href={PRINT_APP_LINKS.repo}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-xl bg-[#0B0B0F]/85 hover:bg-[#191922] border border-[#252531] text-xs font-semibold text-white backdrop-blur-md transition"
+                    className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-xl bg-black/45 hover:bg-black/65 border border-white/20 text-xs font-semibold text-white backdrop-blur-md transition whitespace-nowrap"
                   >
                     <Code2 className="w-3.5 h-3.5" />
                     <span>GitHub</span>
-                    <ExternalLink className="w-3 h-3 text-slate-400" />
+                    <ExternalLink className="w-3 h-3 text-white/75" />
                   </a>
                   <a
                     href={PRINT_APP_LINKS.releases}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-xl layco-accent-btn text-xs font-semibold shadow-md transition hover:brightness-110"
+                    className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-xl layco-accent-btn text-xs font-semibold shadow-md transition whitespace-nowrap"
                   >
                     <span>Releases escritorio</span>
                     <ExternalLink className="w-3 h-3" />
@@ -597,27 +973,24 @@ export const ChangelogModal: React.FC<ChangelogModalProps> = ({ onClose }) => {
 
           {/* TAB 1: LA APP */}
           {activeTab === 'app' && (
-            <div className="max-w-5xl mx-auto px-5 pb-12 space-y-8 -mt-1">
+            <div className="max-w-5xl mx-auto px-5 py-6 pb-12 space-y-6">
               {/* Origin Quote & Philosophy Strip */}
-              <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-                <div className="lg:col-span-2 rounded-2xl bg-gradient-to-br from-[#0B0B0F] via-[#121218] to-[#0B0B0F] border border-[#252531] p-5 space-y-3">
-                  <div className="flex items-center gap-2 text-xs font-semibold layco-accent-text uppercase tracking-wider">
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 items-stretch">
+                <div className="lg:col-span-2 rounded-2xl layco-card-grad border border-[var(--layco-border)] p-5 space-y-3">
+                  <div className="flex items-center gap-2 text-xs font-semibold layco-accent-text">
                     <Quote className="w-3.5 h-3.5" />
                     <span>Origen del proyecto</span>
                   </div>
-                  <p className="text-base sm:text-lg font-medium text-white leading-relaxed">
+                  <p className="text-base sm:text-lg font-medium text-slate-900 dark:text-white leading-relaxed">
                     «{CREATOR_PROFILE.quoteMain}»
                   </p>
-                  <p className="text-xs text-slate-400 leading-relaxed">
-                    Print App (layCO) evoluciona como aplicación web y de escritorio para
-                    ofrecer edición de documentos, acomodo milimétrico de imágenes, plantillas
-                    listas e impresión fiel en un único espacio. Para consultar el estado de
-                    la versión de escritorio para Windows, visita{' '}
+                  <p className="text-xs text-slate-600 dark:text-zinc-300 leading-relaxed">
+                    Print App (layCO) evoluciona pensando en quien necesita resolver documentos, currículums, tarjetas e impresiones todos los días sin pelear con cinco programas distintos. Consulta las publicaciones de Windows en{' '}
                     <a
                       href={PRINT_APP_LINKS.releases}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="underline layco-accent-text hover:brightness-125"
+                      className="underline layco-accent-text hover:brightness-110"
                     >
                       GitHub Releases
                     </a>
@@ -626,7 +999,7 @@ export const ChangelogModal: React.FC<ChangelogModalProps> = ({ onClose }) => {
                 </div>
 
                 {/* Blended layCO brand card */}
-                <div className="rounded-2xl bg-gradient-to-br from-[#0B0B0F] to-[#121218] border border-[#252531] p-5 flex flex-col items-center justify-center text-center relative overflow-hidden">
+                <div className="rounded-2xl layco-card-grad border border-[var(--layco-border)] p-5 flex flex-col items-center justify-center text-center relative overflow-hidden">
                   <div
                     className="absolute inset-0 pointer-events-none opacity-60"
                     style={{
@@ -635,13 +1008,7 @@ export const ChangelogModal: React.FC<ChangelogModalProps> = ({ onClose }) => {
                     }}
                   />
                   <div className="relative z-10 flex flex-col items-center gap-3">
-                    <div
-                      className="w-24 h-24 rounded-2xl bg-white/95 p-2 shadow-xl flex items-center justify-center"
-                      style={{
-                        maskImage:
-                          'radial-gradient(circle, rgba(0,0,0,1) 62%, rgba(0,0,0,0.88) 100%)',
-                      }}
-                    >
+                    <div className="w-24 h-24 rounded-2xl bg-white p-2 shadow-lg border border-black/5 flex items-center justify-center">
                       <img
                         src={LAYCO_LOGO_URL}
                         alt="layCO Logo"
@@ -649,8 +1016,8 @@ export const ChangelogModal: React.FC<ChangelogModalProps> = ({ onClose }) => {
                       />
                     </div>
                     <div>
-                      <p className="text-sm font-bold text-white">Ecosistema layCO</p>
-                      <p className="text-[11px] text-slate-400 mt-0.5">
+                      <p className="text-sm font-bold text-slate-900 dark:text-white">Ecosistema layCO</p>
+                      <p className="text-[11px] text-slate-600 dark:text-zinc-400 mt-0.5">
                         «{CREATOR_PROFILE.quoteIdeas}»
                       </p>
                     </div>
@@ -662,7 +1029,7 @@ export const ChangelogModal: React.FC<ChangelogModalProps> = ({ onClose }) => {
               <div className="space-y-4">
                 <div className="flex items-center gap-2">
                   <Layers className="w-4 h-4 layco-accent-text" />
-                  <h3 className="text-sm font-bold text-white">
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">
                     Pilares de filosofía y experiencia de uso
                   </h3>
                 </div>
@@ -670,10 +1037,10 @@ export const ChangelogModal: React.FC<ChangelogModalProps> = ({ onClose }) => {
                   {PHILOSOPHY_PILLARS.map((pillar) => (
                     <div
                       key={pillar.title}
-                      className="rounded-xl bg-[#0B0B0F] border border-[#252531] hover:border-[var(--layco-accent-border,#6D28D9)] transition p-4 space-y-1.5"
+                      className="rounded-xl layco-card-grad border border-[var(--layco-border)] hover:border-[var(--layco-accent-border)] transition p-4 space-y-1.5"
                     >
-                      <p className="text-xs font-bold text-white">{pillar.title}</p>
-                      <p className="text-[11px] text-slate-400 leading-relaxed">
+                      <p className="text-xs font-bold text-slate-900 dark:text-white">{pillar.title}</p>
+                      <p className="text-[11px] text-slate-600 dark:text-zinc-400 leading-relaxed">
                         {pillar.description}
                       </p>
                     </div>
@@ -683,13 +1050,13 @@ export const ChangelogModal: React.FC<ChangelogModalProps> = ({ onClose }) => {
                   {UX_PILLARS.map((pillar) => (
                     <div
                       key={pillar.title}
-                      className="rounded-xl bg-gradient-to-br from-[#121218] to-[#0B0B0F] border border-[#252531] p-4 space-y-1"
+                      className="rounded-xl layco-card-grad border border-[var(--layco-border)] p-4 space-y-1"
                     >
                       <div className="flex items-center gap-2">
                         <CheckCircle2 className="w-3.5 h-3.5 layco-accent-text shrink-0" />
-                        <p className="text-xs font-bold text-white">{pillar.title}</p>
+                        <p className="text-xs font-bold text-slate-900 dark:text-white">{pillar.title}</p>
                       </div>
-                      <p className="text-[11px] text-slate-400 leading-relaxed">
+                      <p className="text-[11px] text-slate-600 dark:text-zinc-400 leading-relaxed">
                         {pillar.description}
                       </p>
                     </div>
@@ -697,13 +1064,13 @@ export const ChangelogModal: React.FC<ChangelogModalProps> = ({ onClose }) => {
                 </div>
               </div>
 
-              <div className="rounded-2xl bg-[#0B0B0F] border border-[#252531] p-5 flex items-center justify-between gap-4 flex-wrap">
+              <div className="rounded-2xl layco-card-grad border border-[var(--layco-border)] p-5 flex items-center justify-between gap-4 flex-wrap">
                 <div className="space-y-1">
-                  <p className="text-sm font-bold text-white">
+                  <p className="text-sm font-bold text-slate-900 dark:text-white">
                     Explora el historial completo de mejoras
                   </p>
-                  <p className="text-xs text-slate-400">
-                    Versión actual: <strong className="text-white font-mono">v7.5.1</strong> · Todos tus proyectos se guardan localmente en tu equipo.
+                  <p className="text-xs text-slate-600 dark:text-zinc-400">
+                    Versión actual: <strong className="text-slate-900 dark:text-white font-mono">v7.5.25</strong> · Todos tus proyectos se guardan localmente en tu equipo.
                   </p>
                 </div>
                 <button
@@ -717,19 +1084,64 @@ export const ChangelogModal: React.FC<ChangelogModalProps> = ({ onClose }) => {
             </div>
           )}
 
-          {/* TAB 3: ACTUALIZACIONES */}
+          {/* TAB 3: ACTUALIZACIONES (Grouped by Major Version Eras + Interactive Lab) */}
           {activeTab === 'actualizaciones' && (
-            <div className="max-w-5xl mx-auto px-5 pb-12 space-y-6 -mt-1">
-              {/* Filter & Search Bar for Wiki Releases */}
-              <div className="rounded-2xl bg-[#0B0B0F] border border-[#252531] p-3 flex flex-wrap items-center justify-between gap-2.5">
+            <div className="max-w-5xl mx-auto px-5 py-6 pb-12 space-y-5">
+              {/* Major Era Selector Tabs (e.g. 4.0.0 → 5.0.0 in one single unified group!) */}
+              <div className="rounded-2xl layco-card-grad border border-[var(--layco-border)] p-3.5 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-xs font-bold text-slate-900 dark:text-white">
+                    Explorar por etapa mayor
+                  </div>
+                  <div className="text-[11px] text-slate-500 dark:text-zinc-400">
+                    Todas las versiones intermedias reunidas dentro de cada salto
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedEra('all')}
+                    className={`h-8 px-3 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
+                      selectedEra === 'all' ? 'layco-accent-btn' : 'layco-neutral-btn'
+                    }`}
+                  >
+                    Todas las etapas
+                  </button>
+                  {WIKI_MAJOR_ERAS.map((era) => {
+                    const count = WIKI_RELEASES.filter(
+                      (r) => getReleaseMajorEra(r.version) === era.id
+                    ).length;
+                    const active = selectedEra === era.id;
+                    return (
+                      <button
+                        key={era.id}
+                        type="button"
+                        onClick={() => {
+                          setSelectedEra(era.id);
+                          if (era.demoId) setActiveDemo(era.demoId);
+                        }}
+                        className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
+                          active ? 'layco-accent-btn shadow-xs' : 'layco-neutral-btn'
+                        }`}
+                      >
+                        <span className="font-mono">{era.rangeLabel}</span>
+                        <span className="opacity-70 text-[10.5px] font-normal">({count})</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Filter & Search Bar */}
+              <div className="rounded-2xl layco-card-grad border border-[var(--layco-border)] p-3 flex flex-wrap items-center justify-between gap-2.5">
                 <div className="relative flex-1 min-w-[200px]">
-                  <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <Search className="w-3.5 h-3.5 text-slate-400 dark:text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
                   <input
                     type="text"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Buscar en la wiki (ej. recorte, color, impresión, tarjetas)..."
-                    className="w-full h-9 pl-9 pr-3 rounded-xl bg-[#050507] border border-[#252531] text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-[var(--layco-accent,#6D28D9)]"
+                    placeholder="Buscar novedades (ej. carta, botones, impresión, CV, Helper)..."
+                    className="w-full h-9 pl-9 pr-3 rounded-xl bg-white/85 dark:bg-black/25 border border-[var(--layco-border)] text-xs text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:outline-none focus:border-[var(--layco-accent)]"
                   />
                 </div>
 
@@ -740,10 +1152,10 @@ export const ChangelogModal: React.FC<ChangelogModalProps> = ({ onClose }) => {
                         key={cat}
                         type="button"
                         onClick={() => setCategoryFilter(cat)}
-                        className={`h-8 px-2.5 rounded-lg text-[11px] font-semibold border transition cursor-pointer ${
+                        className={`h-8 px-2.5 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
                           categoryFilter === cat
                             ? 'layco-pill-active'
-                            : 'bg-[#121218] border-[#252531] text-slate-400 hover:text-white'
+                            : 'layco-neutral-btn'
                         }`}
                       >
                         {cat === 'all' ? 'Todo' : CATEGORY_LABELS[cat]}
@@ -751,26 +1163,13 @@ export const ChangelogModal: React.FC<ChangelogModalProps> = ({ onClose }) => {
                     )
                   )}
 
-                  <select
-                    value={selectedVersion}
-                    onChange={(e) => setSelectedVersion(e.target.value)}
-                    className="h-8 px-2.5 rounded-lg bg-[#121218] border border-[#252531] text-[11px] text-slate-200 focus:outline-none cursor-pointer"
-                  >
-                    <option value="all">Todas las versiones</option>
-                    {WIKI_RELEASES.map((r) => (
-                      <option key={r.version} value={r.version}>
-                        v{r.version}
-                      </option>
-                    ))}
-                  </select>
-
                   <button
                     type="button"
                     onClick={() => setShowMatrix((v) => !v)}
-                    className={`inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg text-[11px] font-semibold border transition cursor-pointer ${
+                    className={`inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
                       showMatrix
                         ? 'layco-pill-active'
-                        : 'bg-[#121218] border-[#252531] text-slate-300 hover:text-white'
+                        : 'layco-neutral-btn'
                     }`}
                   >
                     <Table2 className="w-3.5 h-3.5" />
@@ -779,35 +1178,42 @@ export const ChangelogModal: React.FC<ChangelogModalProps> = ({ onClose }) => {
                 </div>
               </div>
 
-              {/* Optional Module Comparison Matrix */}
+              {/* Interactive Live Try-It Lab */}
+              <div ref={labRef}>
+                <InteractiveWikiLab activeDemo={activeDemo} onSelectDemo={setActiveDemo} />
+              </div>
+
+              {/* Major-Era Comparison Matrix */}
               {showMatrix && (
-                <div className="rounded-2xl bg-[#0B0B0F] border border-[#252531] overflow-hidden">
-                  <div className="px-4 py-3 border-b border-[#252531] flex items-center justify-between">
-                    <h4 className="text-xs font-bold text-white">
-                      Matriz histórica de evolución por módulo
+                <div className="rounded-2xl layco-card-grad border border-[var(--layco-border)] overflow-hidden">
+                  <div className="px-4 py-3 border-b border-[var(--layco-border)]">
+                    <h4 className="text-xs font-bold text-slate-900 dark:text-white">
+                      Comparativa por salto mayor de versión
                     </h4>
                   </div>
                   <div className="overflow-x-auto">
                     <table className="w-full text-left text-xs">
-                      <thead className="bg-[#121218] text-slate-400">
+                      <thead className="bg-black/[0.03] dark:bg-white/[0.04] text-slate-600 dark:text-zinc-400">
                         <tr>
-                          <th className="px-4 py-2.5 font-semibold">Módulo</th>
-                          <th className="px-4 py-2.5 font-semibold">v3.0</th>
-                          <th className="px-4 py-2.5 font-semibold">v4.0</th>
-                          <th className="px-4 py-2.5 font-semibold">v4.5</th>
-                          <th className="px-4 py-2.5 font-semibold">v5.5+</th>
+                          <th className="px-4 py-2.5 font-semibold">Área</th>
+                          <th className="px-4 py-2.5 font-semibold font-mono whitespace-nowrap">3.0 → 4.0</th>
+                          <th className="px-4 py-2.5 font-semibold font-mono whitespace-nowrap">4.0 → 5.0</th>
+                          <th className="px-4 py-2.5 font-semibold font-mono whitespace-nowrap">5.0 → 6.0</th>
+                          <th className="px-4 py-2.5 font-semibold font-mono whitespace-nowrap">6.0 → 7.0</th>
+                          <th className="px-4 py-2.5 font-semibold font-mono whitespace-nowrap layco-accent-text">7.0 → 8.0</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-[#252531]/70">
+                      <tbody className="divide-y divide-[var(--layco-border)]">
                         {WIKI_MODULE_MATRIX.map((row) => (
-                          <tr key={row.module} className="hover:bg-white/[0.02]">
-                            <td className="px-4 py-2.5 font-semibold text-white whitespace-nowrap">
+                          <tr key={row.module} className="hover:bg-black/[0.02] dark:hover:bg-white/[0.03]">
+                            <td className="px-4 py-2.5 font-semibold text-slate-900 dark:text-white whitespace-nowrap">
                               {row.module}
                             </td>
-                            <td className="px-4 py-2.5 text-slate-400">{row.v30}</td>
-                            <td className="px-4 py-2.5 text-slate-400">{row.v40}</td>
-                            <td className="px-4 py-2.5 text-slate-300">{row.v45}</td>
-                            <td className="px-4 py-2.5 text-slate-200">{row.v55}</td>
+                            <td className="px-4 py-2.5 text-slate-600 dark:text-zinc-400">{row.v34}</td>
+                            <td className="px-4 py-2.5 text-slate-600 dark:text-zinc-400">{row.v45}</td>
+                            <td className="px-4 py-2.5 text-slate-700 dark:text-zinc-300">{row.v56}</td>
+                            <td className="px-4 py-2.5 text-slate-800 dark:text-zinc-200">{row.v67}</td>
+                            <td className="px-4 py-2.5 text-slate-900 dark:text-white font-medium">{row.v78}</td>
                           </tr>
                         ))}
                       </tbody>
@@ -816,91 +1222,165 @@ export const ChangelogModal: React.FC<ChangelogModalProps> = ({ onClose }) => {
                 </div>
               )}
 
-              {/* Wiki Release Post Cards */}
-              <div className="space-y-4">
-                {filteredReleases.map((rel) => {
-                  const releaseVoteId = `release-${rel.version.replace(/[^a-zA-Z0-9.-]/g, '-')}`;
-                  const baseVotes =
-                    rel.version === '7.5.1'
-                      ? 214
-                      : rel.version === '7.0.0'
-                        ? 192
-                        : rel.version === '6.5.0'
-                          ? 168
-                          : 64;
+              {/* Grouped Major-Era Chapters containing all publications */}
+              <div className="space-y-8">
+                {filteredEras.map((era) => {
+                  const totalChanges = era.releases.reduce((acc, r) => acc + r.changes.length, 0);
                   return (
-                    <article
-                      key={rel.version}
-                      className="rounded-2xl bg-[#0B0B0F] border border-[#252531] p-5 space-y-4"
-                    >
-                      <div className="flex items-start justify-between gap-4 flex-wrap">
-                        <div className="space-y-1">
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <span className="text-sm font-mono font-bold text-white">
-                              v{rel.version}
-                            </span>
-                            <span className="text-xs font-semibold layco-accent-text">
-                              {rel.codename}
-                            </span>
-                            <span className="text-[11px] text-slate-500 font-mono">
-                              · {rel.date}
-                            </span>
-                            <span
-                              className={`px-2 py-0.5 rounded-md text-[10px] font-semibold border ${
-                                rel.status === 'Actual'
-                                  ? 'layco-pill-active'
-                                  : 'bg-[#121218] border-[#252531] text-slate-400'
-                              }`}
-                            >
-                              {rel.status}
-                            </span>
+                    <section key={era.id} className="space-y-4">
+                      {/* Era Chapter Heading */}
+                      <div className="flex flex-wrap items-end justify-between gap-3 pb-2 border-b border-[var(--layco-border)]">
+                        <div className="space-y-1 max-w-3xl">
+                          <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-zinc-400">
+                            <span className="font-mono font-bold layco-accent-text">{era.rangeLabel}</span>
+                            <span aria-hidden="true">·</span>
+                            <span>{era.subtitle}</span>
+                            <span aria-hidden="true">·</span>
+                            <span>{era.releases.length} {era.releases.length === 1 ? 'publicación' : 'publicaciones'}</span>
+                            <span aria-hidden="true">·</span>
+                            <span>{totalChanges} mejoras</span>
                           </div>
-                          <p className="text-xs sm:text-sm text-slate-300 leading-relaxed max-w-3xl">
-                            {rel.summary}
+                          <h3 className="text-lg font-bold text-slate-900 dark:text-white">
+                            {era.title}
+                          </h3>
+                          <p className="text-xs text-slate-600 dark:text-zinc-300 leading-relaxed">
+                            {era.summary}
                           </p>
                         </div>
-
-                        <VoteRail
-                          itemId={releaseVoteId}
-                          seedUpVotes={baseVotes}
-                          counts={voteCounts[releaseVoteId]}
-                          userVote={userVotes[releaseVoteId] ?? 0}
-                          busy={votingItemId === releaseVoteId}
-                          onVote={(id, v) => void handleVote(id, v)}
-                          orientation="horizontal"
-                        />
+                        {era.demoId && (
+                          <button
+                            type="button"
+                            onClick={() => jumpToDemo(era.demoId!)}
+                            className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg layco-neutral-btn text-xs font-semibold cursor-pointer whitespace-nowrap"
+                          >
+                            <Play className="w-3 h-3 layco-accent-text" />
+                            <span>Probar esta etapa</span>
+                          </button>
+                        )}
                       </div>
 
-                      {rel.changes.length > 0 && (
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
-                          {rel.changes.map((ch, idx) => (
-                            <div
-                              key={`${rel.version}-${idx}`}
-                              className="rounded-xl bg-[#121218] border border-[#252531]/90 p-3.5 space-y-1.5"
+                      {/* All releases inside this major era */}
+                      <div className="space-y-4">
+                        {era.releases.map((rel) => {
+                          const releaseVoteId = `release-${rel.version.replace(/[^a-zA-Z0-9.-]/g, '-')}`;
+                          const baseVotes =
+                            rel.version === '7.5.25'
+                              ? 256
+                              : rel.version === '7.5.20'
+                                ? 238
+                                : rel.version === '7.5.15'
+                                  ? 214
+                                  : rel.version === '7.0.0'
+                                    ? 192
+                                    : rel.version === '6.5.0'
+                                      ? 168
+                                      : 64;
+                          return (
+                            <article
+                              key={rel.version}
+                              className="rounded-2xl layco-card-grad border border-[var(--layco-border)] p-5 sm:p-6 space-y-4"
                             >
-                              <div className="flex items-center gap-2 flex-wrap">
-                                <span
-                                  className={`px-2 py-0.5 rounded-md text-[10px] font-semibold border ${CATEGORY_STYLES[ch.category]}`}
-                                >
-                                  {CATEGORY_LABELS[ch.category]}
-                                </span>
-                                <span className="text-[10px] font-mono text-slate-400">
-                                  {ch.module}
-                                </span>
+                              <div className="flex items-start justify-between gap-4 flex-wrap">
+                                <div className="space-y-1.5 max-w-3xl">
+                                  <div className="flex items-center gap-2 flex-wrap text-xs">
+                                    <span className="text-base font-mono font-bold text-slate-900 dark:text-white">
+                                      v{rel.version}
+                                    </span>
+                                    <span aria-hidden="true" className="text-slate-400 dark:text-zinc-600">·</span>
+                                    <span className="font-semibold layco-accent-text">
+                                      {rel.codename}
+                                    </span>
+                                    <span aria-hidden="true" className="text-slate-400 dark:text-zinc-600">·</span>
+                                    <span className="text-[11px] text-slate-500 dark:text-zinc-400 font-mono">
+                                      {rel.date}
+                                    </span>
+                                    {rel.status === 'Actual' && (
+                                      <>
+                                        <span aria-hidden="true" className="text-slate-400 dark:text-zinc-600">·</span>
+                                        <span className="text-[11px] font-semibold layco-accent-text">
+                                          Versión actual
+                                        </span>
+                                      </>
+                                    )}
+                                  </div>
+                                  {rel.creatorNote && (
+                                    <div className="mt-2 rounded-xl border border-[var(--layco-accent-border)] bg-[var(--layco-accent-soft)] px-4 py-3 text-xs sm:text-[13px] text-slate-800 dark:text-zinc-100 leading-relaxed">
+                                      <div className="text-[11px] font-semibold layco-accent-text mb-1">
+                                        Un mensaje directo de Layo
+                                      </div>
+                                      <p className="italic">“{rel.creatorNote}”</p>
+                                    </div>
+                                  )}
+                                  <p className="text-xs sm:text-sm text-slate-600 dark:text-zinc-300 leading-relaxed pt-1">
+                                    {rel.summary}
+                                  </p>
+                                </div>
+
+                                <VoteRail
+                                  itemId={releaseVoteId}
+                                  seedUpVotes={baseVotes}
+                                  counts={voteCounts[releaseVoteId]}
+                                  userVote={userVotes[releaseVoteId] ?? 0}
+                                  busy={votingItemId === releaseVoteId}
+                                  onVote={(id, v) => void handleVote(id, v)}
+                                  orientation="horizontal"
+                                />
                               </div>
-                              <p className="text-xs font-semibold text-white">{ch.title}</p>
-                              <p className="text-[11px] text-slate-400 leading-relaxed">
-                                {ch.impact}
-                              </p>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </article>
+
+                              {rel.changes.length > 0 && (
+                                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
+                                  {rel.changes.map((ch, idx) => (
+                                    <div
+                                      key={`${rel.version}-${idx}`}
+                                      className="rounded-xl bg-black/[0.025] dark:bg-black/25 border border-[var(--layco-border)] p-4 flex flex-col justify-between gap-2.5"
+                                    >
+                                      <div className="space-y-2">
+                                        <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-zinc-400">
+                                          <div className="flex items-center gap-2 min-w-0">
+                                            <span
+                                              className={`px-2 py-0.5 rounded-md text-[10px] font-semibold border shrink-0 ${CATEGORY_STYLES[ch.category]}`}
+                                            >
+                                              {CATEGORY_LABELS[ch.category]}
+                                            </span>
+                                            <span aria-hidden="true">·</span>
+                                            <span className="font-medium truncate">{ch.module}</span>
+                                          </div>
+                                          {ch.demoId && (
+                                            <button
+                                              type="button"
+                                              onClick={() => jumpToDemo(ch.demoId!)}
+                                              className="inline-flex items-center gap-1 text-[11px] font-semibold layco-accent-text hover:underline cursor-pointer shrink-0"
+                                            >
+                                              <Play className="w-3 h-3" />
+                                              <span>Probar</span>
+                                            </button>
+                                          )}
+                                        </div>
+                                        <p className="text-xs sm:text-[13px] font-bold text-slate-900 dark:text-white leading-snug">
+                                          {ch.title}
+                                        </p>
+                                        <p className="text-[11.5px] text-slate-700 dark:text-zinc-300 leading-relaxed">
+                                          {ch.whyForYou ? `«${ch.whyForYou}»` : ch.impact}
+                                        </p>
+                                      </div>
+                                      {ch.whyForYou && (
+                                        <p className="text-[11px] text-slate-500 dark:text-zinc-400 leading-relaxed pt-1.5 border-t border-[var(--layco-border)]">
+                                          {ch.impact}
+                                        </p>
+                                      )}
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
+                            </article>
+                          );
+                        })}
+                      </div>
+                    </section>
                   );
                 })}
-                {filteredReleases.length === 0 && (
-                  <div className="rounded-2xl bg-[#0B0B0F] border border-[#252531] p-8 text-center text-xs text-slate-400">
+                {filteredEras.length === 0 && (
+                  <div className="rounded-2xl layco-card-grad border border-[var(--layco-border)] p-8 text-center text-xs text-slate-500 dark:text-zinc-400">
                     No se encontraron resultados para «{searchQuery}».
                   </div>
                 )}
@@ -908,15 +1388,45 @@ export const ChangelogModal: React.FC<ChangelogModalProps> = ({ onClose }) => {
             </div>
           )}
 
-          {/* TAB 2: SOBRE LAYO (X + Reddit Social Profile Feed, Votes Only — ZERO Comments) */}
+          {/* TAB 2: SOBRE LAYO (Reorganized, Fully Theme-Aware Personal Space & Feed) */}
           {activeTab === 'layo' && (
-            <div className="max-w-5xl mx-auto px-5 pb-12 -mt-1">
+            <div className="max-w-5xl mx-auto px-5 py-6 pb-12 space-y-6">
+              {/* Clean Welcome Strip inside Sobre Layo */}
+              <div className="rounded-2xl layco-card-grad border border-[var(--layco-border)] p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                <div className="space-y-1 max-w-2xl">
+                  <p className="text-[11px] font-semibold layco-accent-text">
+                    Hola, gracias por usar Print App
+                  </p>
+                  <h2 className="text-lg font-bold text-slate-900 dark:text-white">
+                    Un espacio más personal sobre quién hace esta app y por qué
+                  </h2>
+                  <p className="text-xs text-slate-600 dark:text-zinc-300 leading-relaxed">
+                    Cada función que agrego nace de cosas reales que veo cuando la gente edita documentos, prepara currículums o imprime trabajos con prisa. Aquí comparto notas, avances y lo que voy aprendiendo en el camino.
+                  </p>
+                </div>
+                <div className="flex items-center gap-4 shrink-0">
+                  <div className="text-right">
+                    <p className="text-xl font-mono font-bold text-slate-900 dark:text-white tabular-nums">
+                      {totalKarma}
+                    </p>
+                    <p className="text-[11px] text-slate-500 dark:text-zinc-400">Votos de la comunidad</p>
+                  </div>
+                  <div className="h-8 w-px bg-[var(--layco-border)]" />
+                  <div className="text-right">
+                    <p className="text-xl font-mono font-bold text-slate-900 dark:text-white tabular-nums">
+                      {LAYO_SOCIAL_POSTS.length}
+                    </p>
+                    <p className="text-[11px] text-slate-500 dark:text-zinc-400">Publicaciones</p>
+                  </div>
+                </div>
+              </div>
+
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-                {/* Left Sidebar: X/Reddit Creator Profile Card */}
+                {/* Left Sidebar: Organized Creator Profile Card */}
                 <aside className="lg:col-span-4 space-y-4 lg:sticky lg:top-4">
-                  <div className="rounded-2xl bg-[#0B0B0F] border border-[#252531] overflow-hidden">
+                  <div className="rounded-2xl layco-card-grad border border-[var(--layco-border)] overflow-hidden">
                     {/* Blended Top Backdrop with Service Art */}
-                    <div className="relative h-28 bg-[#121218] overflow-hidden">
+                    <div className="relative h-28 bg-black/[0.04] dark:bg-black/30 overflow-hidden">
                       <img
                         src={CREATOR_SERVICE_ART_URL}
                         alt="LAYO a tu servicio cuando quieras"
@@ -928,90 +1438,70 @@ export const ChangelogModal: React.FC<ChangelogModalProps> = ({ onClose }) => {
                             'linear-gradient(to bottom, rgba(0,0,0,0.95) 20%, rgba(0,0,0,0) 100%)',
                         }}
                       />
-                      <div
-                        className="absolute inset-0 pointer-events-none"
-                        style={{
-                          background:
-                            'linear-gradient(to top, #0B0B0F 0%, rgba(11,11,15,0.2) 70%, transparent 100%)',
-                        }}
-                      />
                     </div>
 
-                    <div className="px-4 pb-4 -mt-10 relative z-10 space-y-3">
+                    <div className="px-4 pb-5 -mt-10 relative z-10 space-y-4">
                       <div className="flex items-end justify-between gap-2">
-                        <div className="w-20 h-20 rounded-2xl bg-white p-0.5 shadow-xl border-2 border-[#0B0B0F] overflow-hidden shrink-0">
+                        <div className="w-20 h-20 rounded-2xl bg-white p-0.5 shadow-lg border border-[var(--layco-border)] overflow-hidden shrink-0">
                           <img
                             src={CREATOR_AVATAR_URL}
                             alt="layo avatar"
                             className="w-full h-full object-cover rounded-[14px]"
                           />
                         </div>
-                        <span className="px-2.5 py-1 rounded-lg text-[10px] font-semibold border layco-pill-active">
+                        <span className="text-[11px] font-semibold layco-accent-text pb-1">
                           Fundador · {CREATOR_PROFILE.age} años
                         </span>
                       </div>
 
-                      <div>
-                        <div className="flex items-center gap-1.5">
-                          <h3 className="text-base font-extrabold text-white">
+                      <div className="space-y-0.5">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <h3 className="text-base font-extrabold text-slate-900 dark:text-white">
                             {CREATOR_PROFILE.name}
                           </h3>
                           <span className="text-[11px] font-mono layco-accent-text">
-                            {CREATOR_PROFILE.brand}
+                            · {CREATOR_PROFILE.brand}
                           </span>
                         </div>
-                        <p className="text-[11px] font-mono text-slate-400">
+                        <p className="text-[11px] font-mono text-slate-500 dark:text-zinc-400">
                           {CREATOR_PROFILE.handle} · {CREATOR_PROFILE.redditHandle}
                         </p>
                       </div>
 
-                      <p className="text-xs text-slate-300 leading-relaxed">
+                      <p className="text-xs text-slate-700 dark:text-zinc-300 leading-relaxed">
                         {CREATOR_PROFILE.bio}
                       </p>
 
-                      {/* Karma & Posts stats (Votes only, zero comments) */}
-                      <div className="grid grid-cols-2 gap-2 pt-1">
-                        <div className="rounded-xl bg-[#121218] border border-[#252531] px-3 py-2">
-                          <p className="text-sm font-mono font-bold text-white tabular-nums">
-                            {totalKarma}
-                          </p>
-                          <p className="text-[10px] text-slate-400">Votos acumulados</p>
-                        </div>
-                        <div className="rounded-xl bg-[#121218] border border-[#252531] px-3 py-2">
-                          <p className="text-sm font-mono font-bold text-white tabular-nums">
-                            {LAYO_SOCIAL_POSTS.length}
-                          </p>
-                          <p className="text-[10px] text-slate-400">Publicaciones</p>
-                        </div>
-                      </div>
-
-                      {/* Quotes */}
-                      <div className="space-y-2 pt-1 border-t border-[#252531]">
-                        <p className="text-[11px] italic text-slate-300 leading-relaxed">
+                      {/* Organized Creator Quotes */}
+                      <div className="space-y-2.5 pt-3 border-t border-[var(--layco-border)]">
+                        <p className="text-[11px] font-semibold text-slate-500 dark:text-zinc-400">
+                          Lo que me mueve
+                        </p>
+                        <p className="text-[11.5px] italic text-slate-700 dark:text-zinc-200 leading-relaxed">
                           «{CREATOR_PROFILE.quoteLearning}»
                         </p>
-                        <p className="text-[11px] italic text-slate-400 leading-relaxed">
+                        <p className="text-[11.5px] italic text-slate-600 dark:text-zinc-400 leading-relaxed">
                           «{CREATOR_PROFILE.quoteIdeas}»
                         </p>
                       </div>
 
-                      {/* Direct GitHub CTA */}
+                      {/* Direct Links */}
                       <div className="pt-2 flex flex-col gap-2">
                         <a
                           href={PRINT_APP_LINKS.repo}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="w-full h-9 rounded-xl bg-[#121218] hover:bg-[#191922] border border-[#252531] text-xs font-semibold text-white flex items-center justify-center gap-2 transition"
+                          className="w-full h-9 rounded-xl layco-neutral-btn text-xs font-semibold flex items-center justify-center gap-2 transition"
                         >
                           <Code2 className="w-3.5 h-3.5" />
                           <span>Repositorio GitHub</span>
-                          <ExternalLink className="w-3 h-3 text-slate-400" />
+                          <ExternalLink className="w-3 h-3 opacity-60" />
                         </a>
                         <a
                           href={PRINT_APP_LINKS.releases}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="w-full h-9 rounded-xl layco-accent-btn text-xs font-semibold flex items-center justify-center gap-2 transition hover:brightness-110"
+                          className="w-full h-9 rounded-xl layco-accent-btn text-xs font-semibold flex items-center justify-center gap-2 transition"
                         >
                           <span>Versiones de escritorio</span>
                           <ExternalLink className="w-3 h-3" />
@@ -1021,12 +1511,12 @@ export const ChangelogModal: React.FC<ChangelogModalProps> = ({ onClose }) => {
                   </div>
                 </aside>
 
-                {/* Right Feed: Reddit/X Upvotable Posts (Strictly Likes/Votes Only) */}
-                <section className="lg:col-span-8 space-y-3">
+                {/* Right Feed: Organized Upvotable Creator Posts */}
+                <section className="lg:col-span-8 space-y-3.5">
                   {!user && (
-                    <div className="rounded-xl bg-[#121218] border border-[#252531] px-4 py-2.5 flex items-center justify-between gap-3 flex-wrap">
-                      <p className="text-xs text-slate-300">
-                        Inicia sesión con tu cuenta de Google para votar en cada publicación y guardar tu voto.
+                    <div className="rounded-xl layco-card-grad border border-[var(--layco-border)] px-4 py-3 flex items-center justify-between gap-3 flex-wrap">
+                      <p className="text-xs text-slate-700 dark:text-zinc-300">
+                        Inicia sesión con tu cuenta de Google para votar por las publicaciones y mejoras que más te gustan.
                       </p>
                       <button
                         type="button"
@@ -1043,7 +1533,7 @@ export const ChangelogModal: React.FC<ChangelogModalProps> = ({ onClose }) => {
                   {LAYO_SOCIAL_POSTS.map((post) => (
                     <article
                       key={post.id}
-                      className="rounded-2xl bg-[#0B0B0F] border border-[#252531] hover:border-[#343446] transition p-4 flex gap-3.5"
+                      className="rounded-2xl layco-card-grad border border-[var(--layco-border)] hover:border-[var(--layco-accent-border)] transition p-4 sm:p-5 flex gap-3.5"
                     >
                       <VoteRail
                         itemId={post.id}
@@ -1058,64 +1548,52 @@ export const ChangelogModal: React.FC<ChangelogModalProps> = ({ onClose }) => {
                       <div className="flex-1 min-w-0 space-y-2.5">
                         {/* Author Header */}
                         <div className="flex items-center justify-between gap-2 flex-wrap">
-                          <div className="flex items-center gap-2 min-w-0">
+                          <div className="flex items-center gap-2 min-w-0 text-xs">
                             <img
                               src={CREATOR_AVATAR_URL}
                               alt="layo"
-                              className="w-6 h-6 rounded-full object-cover bg-white border border-white/15 shrink-0"
+                              className="w-6 h-6 rounded-full object-cover bg-white border border-black/10 dark:border-white/15 shrink-0"
                             />
-                            <span className="text-xs font-bold text-white">
+                            <span className="font-bold text-slate-900 dark:text-white">
                               {CREATOR_PROFILE.name}
                             </span>
-                            <span className="text-[11px] font-mono text-slate-400">
-                              {CREATOR_PROFILE.handle} · {post.date}
+                            <span aria-hidden="true" className="text-slate-400 dark:text-zinc-600">·</span>
+                            <span className="text-[11px] font-mono text-slate-500 dark:text-zinc-400">
+                              {post.date}
                             </span>
                           </div>
-                          <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold border bg-[#121218] border-[#252531] text-slate-300">
+                          <span className="text-[11px] font-medium layco-accent-text">
                             {post.tag}
                           </span>
                         </div>
 
-                        <h4 className="text-sm sm:text-base font-bold text-white leading-snug">
+                        <h4 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white leading-snug">
                           {post.title}
                         </h4>
-                        <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+                        <p className="text-xs sm:text-sm text-slate-700 dark:text-zinc-300 leading-relaxed">
                           {post.body}
                         </p>
 
                         {post.quote && (
-                          <blockquote className="rounded-xl bg-[#121218] border-l-2 border-[var(--layco-accent,#6D28D9)] px-3.5 py-2.5 text-xs italic text-slate-200">
+                          <blockquote className="rounded-xl bg-[var(--layco-accent-soft)] border border-[var(--layco-accent-border)] px-3.5 py-2.5 text-xs italic text-slate-800 dark:text-zinc-100">
                             «{post.quote}»
                           </blockquote>
                         )}
 
                         {post.hasServiceArt && (
-                          <div className="relative rounded-2xl overflow-hidden bg-white/95 p-2 border border-[#252531]">
+                          <div className="relative rounded-2xl overflow-hidden bg-white p-2 border border-[var(--layco-border)]">
                             <img
                               src={CREATOR_SERVICE_ART_URL}
                               alt="LAYO a tu servicio cuando quieras"
                               className="w-full max-h-64 object-contain mx-auto"
-                              style={{
-                                maskImage:
-                                  'radial-gradient(ellipse at center, rgba(0,0,0,1) 66%, rgba(0,0,0,0.88) 100%)',
-                                WebkitMaskImage:
-                                  'radial-gradient(ellipse at center, rgba(0,0,0,1) 66%, rgba(0,0,0,0.88) 100%)',
-                              }}
-                            />
-                            <div
-                              className="absolute inset-0 pointer-events-none"
-                              style={{
-                                background:
-                                  'linear-gradient(to top, rgba(11,11,15,0.28) 0%, transparent 32%)',
-                              }}
                             />
                           </div>
                         )}
 
                         {post.hasLogo && (
-                          <div className="rounded-2xl bg-gradient-to-r from-[#121218] via-[#191922] to-[#121218] border border-[#252531] p-4 flex items-center justify-between gap-4 flex-wrap">
+                          <div className="rounded-2xl bg-black/[0.025] dark:bg-black/25 border border-[var(--layco-border)] p-4 flex items-center justify-between gap-4 flex-wrap">
                             <div className="flex items-center gap-3.5">
-                              <div className="w-16 h-16 rounded-2xl bg-white p-1.5 shadow-lg shrink-0">
+                              <div className="w-16 h-16 rounded-2xl bg-white p-1.5 shadow-md border border-black/5 shrink-0">
                                 <img
                                   src={LAYCO_LOGO_URL}
                                   alt="layCO"
@@ -1123,10 +1601,10 @@ export const ChangelogModal: React.FC<ChangelogModalProps> = ({ onClose }) => {
                                 />
                               </div>
                               <div>
-                                <p className="text-sm font-bold text-white">
+                                <p className="text-sm font-bold text-slate-900 dark:text-white">
                                   Print App · GitHub Oficial
                                 </p>
-                                <p className="text-xs text-slate-400">
+                                <p className="text-xs text-slate-600 dark:text-zinc-400">
                                   Web y evolución de escritorio para Windows
                                 </p>
                               </div>
@@ -1136,7 +1614,7 @@ export const ChangelogModal: React.FC<ChangelogModalProps> = ({ onClose }) => {
                                 href={PRINT_APP_LINKS.releases}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-xl layco-accent-btn text-xs font-semibold transition hover:brightness-110"
+                                className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-xl layco-accent-btn text-xs font-semibold transition"
                               >
                                 <span>Ir a Releases</span>
                                 <ExternalLink className="w-3.5 h-3.5" />

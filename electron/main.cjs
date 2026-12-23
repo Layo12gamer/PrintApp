@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, shell } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, shell } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs/promises');
 const os = require('node:os');
@@ -41,33 +41,81 @@ function startLocalAppServer() {
   });
 }
 
+let updaterPrefs = { autoCheck: true, autoDownload: true };
+
+async function loadUpdaterPrefs() {
+  try {
+    const raw = await fs.readFile(path.join(app.getPath('userData'), 'updater-prefs.json'), 'utf8');
+    const parsed = JSON.parse(raw);
+    updaterPrefs = {
+      autoCheck: parsed.autoCheck !== false,
+      autoDownload: parsed.autoDownload !== false,
+    };
+  } catch {
+    updaterPrefs = { autoCheck: true, autoDownload: true };
+  }
+  return updaterPrefs;
+}
+
+async function saveUpdaterPrefs(patch = {}) {
+  updaterPrefs = {
+    autoCheck: typeof patch.autoCheck === 'boolean' ? patch.autoCheck : updaterPrefs.autoCheck,
+    autoDownload: typeof patch.autoDownload === 'boolean' ? patch.autoDownload : updaterPrefs.autoDownload,
+  };
+  autoUpdater.autoDownload = updaterPrefs.autoDownload;
+  try {
+    await fs.mkdir(app.getPath('userData'), { recursive: true });
+    await fs.writeFile(
+      path.join(app.getPath('userData'), 'updater-prefs.json'),
+      JSON.stringify(updaterPrefs, null, 2),
+      'utf8'
+    );
+  } catch {
+    // Non-fatal preference save error
+  }
+  return updaterPrefs;
+}
+
 function configureUpdater() {
   if (!app.isPackaged || updateCheckStarted) return;
   updateCheckStarted = true;
-  autoUpdater.autoDownload = true;
+  autoUpdater.autoDownload = updaterPrefs.autoDownload;
   autoUpdater.autoInstallOnAppQuit = true;
   autoUpdater.allowDowngrade = false;
+  autoUpdater.allowPrerelease = false;
   autoUpdater.on('checking-for-update', () => sendUpdateStatus({ state: 'checking' }));
-  autoUpdater.on('update-available', info => sendUpdateStatus({ state: 'available', version: info.version }));
-  autoUpdater.on('update-not-available', info => sendUpdateStatus({ state: 'current', version: info.version }));
-  autoUpdater.on('download-progress', progress => sendUpdateStatus({
+  autoUpdater.on('update-available', (info) => sendUpdateStatus({
+    state: 'available',
+    version: info.version,
+    releaseName: info.releaseName,
+    releaseNotes: typeof info.releaseNotes === 'string' ? info.releaseNotes : undefined,
+    autoDownload: autoUpdater.autoDownload,
+  }));
+  autoUpdater.on('update-not-available', (info) => sendUpdateStatus({
+    state: 'current',
+    version: info.version,
+  }));
+  autoUpdater.on('download-progress', (progress) => sendUpdateStatus({
     state: 'downloading',
     percent: Math.round(progress.percent),
     transferred: progress.transferred,
-    total: progress.total
+    total: progress.total,
+    bytesPerSecond: progress.bytesPerSecond,
   }));
-  autoUpdater.on('update-downloaded', info => sendUpdateStatus({
+  autoUpdater.on('update-downloaded', (info) => sendUpdateStatus({
     state: 'downloaded',
     version: info.version,
-    message: 'La actualización se instalará al cerrar Print App.'
+    message: 'Actualización lista. Puedes instalar y reiniciar ahora o al cerrar Print App.',
   }));
-  autoUpdater.on('error', error => sendUpdateStatus({
+  autoUpdater.on('error', (error) => sendUpdateStatus({
     state: 'error',
-    message: error && error.message ? error.message : 'No se pudo comprobar la actualización.'
+    message: error && error.message ? error.message : 'No se pudo comprobar la actualización.',
   }));
-  autoUpdater.checkForUpdatesAndNotify().catch(error => {
-    sendUpdateStatus({ state: 'error', message: error.message });
-  });
+  if (updaterPrefs.autoCheck) {
+    autoUpdater.checkForUpdates().catch((error) => {
+      sendUpdateStatus({ state: 'error', message: error.message });
+    });
+  }
 }
 
 async function printPdfSilently(pdfBytes, jobTitle, printOptions = {}) {
@@ -155,7 +203,7 @@ async function createWindow() {
     minWidth: 980,
     minHeight: 680,
     show: false,
-    backgroundColor: '#F7F7FC',
+    backgroundColor: '#07050D',
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
@@ -188,7 +236,7 @@ ipcMain.handle('printapp:print-pdf', async (_event, bytes, jobTitle, printOption
   }
 });
 ipcMain.handle('printapp:check-for-updates', async () => {
-  if (!app.isPackaged) return { state: 'development', message: 'Las actualizaciones están disponibles en la versión instalada.' };
+  if (!app.isPackaged) return { state: 'development', message: 'Las actualizaciones automáticas están disponibles en el instalador de Windows.' };
   try {
     const result = await autoUpdater.checkForUpdates();
     return { state: result ? 'checking' : 'unknown', version: result?.updateInfo?.version };
@@ -196,9 +244,68 @@ ipcMain.handle('printapp:check-for-updates', async () => {
     return { state: 'error', message: error.message };
   }
 });
+ipcMain.handle('printapp:download-update', async () => {
+  if (!app.isPackaged) return { state: 'development', message: 'Disponible solo en la aplicación instalada.' };
+  try {
+    await autoUpdater.downloadUpdate();
+    return { state: 'downloading' };
+  } catch (error) {
+    return { state: 'error', message: error instanceof Error ? error.message : 'No se pudo iniciar la descarga.' };
+  }
+});
+ipcMain.handle('printapp:install-update', () => {
+  if (!app.isPackaged) return { ok: false, message: 'Disponible solo en la aplicación instalada.' };
+  try {
+    if (localServer) localServer.close();
+    setImmediate(() => autoUpdater.quitAndInstall(false, true));
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, message: error instanceof Error ? error.message : 'No se pudo iniciar la instalación.' };
+  }
+});
+ipcMain.handle('printapp:set-updater-prefs', async (_event, prefs) => {
+  return await saveUpdaterPrefs(prefs);
+});
+ipcMain.handle('printapp:open-releases', async () => {
+  await shell.openExternal('https://github.com/Layo12gamer/PrintApp/releases/latest');
+});
+ipcMain.handle('printapp:select-cv-repo-folder', async () => {
+  const result = await dialog.showOpenDialog(mainWindow || undefined, {
+    title: 'Seleccionar carpeta para el Repositorio de CV',
+    properties: ['openDirectory', 'createDirectory']
+  });
+  if (result.canceled || !result.filePaths?.[0]) {
+    return { canceled: true };
+  }
+  return { canceled: false, folderPath: result.filePaths[0] };
+});
+ipcMain.handle('printapp:save-file-to-folder', async (_event, folderPath, fileName, bytes) => {
+  try {
+    if (typeof folderPath !== 'string' || !folderPath.trim()) {
+      return { ok: false, message: 'Carpeta no válida.' };
+    }
+    const safeName = path.basename(String(fileName || 'CV.pdf')).replace(/[<>:"/\\|?*\x00-\x1F]/g, '').trim() || 'CV.pdf';
+    await fs.mkdir(folderPath, { recursive: true });
+    const targetPath = path.join(folderPath, safeName);
+    await fs.writeFile(targetPath, Buffer.from(bytes));
+    return { ok: true, filePath: targetPath };
+  } catch (error) {
+    return { ok: false, message: error instanceof Error ? error.message : 'No se pudo guardar el archivo.' };
+  }
+});
+ipcMain.handle('printapp:open-folder', async (_event, folderPath) => {
+  try {
+    if (typeof folderPath !== 'string' || !folderPath.trim()) return { ok: false };
+    const errMsg = await shell.openPath(folderPath);
+    return { ok: !errMsg, message: errMsg || undefined };
+  } catch (error) {
+    return { ok: false, message: error instanceof Error ? error.message : 'No se pudo abrir la carpeta.' };
+  }
+});
 
 app.whenReady().then(async () => {
   try {
+    await loadUpdaterPrefs();
     await startLocalAppServer();
     await createWindow();
     configureUpdater();

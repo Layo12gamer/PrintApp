@@ -9,6 +9,7 @@ import type {
   SavedTemplate,
 } from '../types/print';
 import { DEFAULT_CURSOR_CONFIG } from './cursors';
+import { DEFAULT_PRICING_CONFIG } from './pricingCalculator';
 
 interface ProjectVersionRecord extends ProjectVersionSnapshot {
   projectId: string;
@@ -176,6 +177,29 @@ export const DEFAULT_SETTINGS: AppSettings = {
   accentType: 'gradient',
   accentColor: '#6D28D9',
   accentGradientTo: '#7C3AED',
+  buttonColorMode: 'follow-accent',
+  buttonColorType: 'gradient',
+  buttonColor: '#6D28D9',
+  buttonColorTo: '#9333EA',
+  bgGradientPreset: 'obsidian-purple',
+  bgGradientFrom: '#0A0614',
+  bgGradientTo: '#241046',
+  bgGradientIntensity: 0.78,
+  smoothTransitionsEnabled: true,
+  boingDropEnabled: true,
+  mouseSwayEnabled: true,
+  uiDensity: 'comfortable',
+  uiCornerStyle: 'rounded',
+  autoCheckUpdates: true,
+  autoDownloadUpdates: true,
+  cvRepoEnabled: false,
+  cvRepoFolderPath: '',
+  cvRepoAutoSave: true,
+  cvRepoSavePdf: true,
+  cvRepoSaveBackup: true,
+  cvRepoNamePattern: 'cv-nombre',
+  pricingCalculatorEnabled: false,
+  pricingConfig: DEFAULT_PRICING_CONFIG,
   recentColors: ['#6D28D9', '#8B5CF6', '#EC4899', '#F59E0B', '#10B981', '#0F172A', '#FFFFFF'],
   favoriteColors: ['#6D28D9', '#7C3AED', '#A78BFA', '#0F172A', '#DC2626', '#16A34A'],
   customPalettes: [

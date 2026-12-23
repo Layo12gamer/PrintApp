@@ -67,11 +67,37 @@ export interface LaycoDesktopBridge {
 }
 
 
+export interface DesktopUpdateStatus {
+  state: string;
+  version?: string;
+  releaseName?: string;
+  releaseNotes?: string;
+  percent?: number;
+  transferred?: number;
+  total?: number;
+  bytesPerSecond?: number;
+  autoDownload?: boolean;
+  message?: string;
+  checkedAt?: number;
+  releaseDate?: string;
+}
+
 export interface PrintAppDesktopBridge extends LaycoDesktopBridge {
   getVersion: () => Promise<string>;
   checkForUpdates: () => Promise<{ state: string; version?: string; message?: string }>;
+  downloadUpdate?: () => Promise<{ state: string; message?: string }>;
+  installUpdate?: () => Promise<{ ok: boolean; message?: string }>;
+  setUpdaterPrefs?: (prefs: { autoCheck?: boolean; autoDownload?: boolean }) => Promise<{ autoCheck: boolean; autoDownload: boolean }>;
+  openReleasesPage?: () => Promise<void>;
+  selectCvRepoFolder?: () => Promise<{ canceled: boolean; folderPath?: string }>;
+  saveFileToFolder?: (
+    folderPath: string,
+    fileName: string,
+    bytes: Uint8Array
+  ) => Promise<{ ok: boolean; filePath?: string; message?: string }>;
+  openFolder?: (folderPath: string) => Promise<{ ok: boolean; message?: string }>;
   onUpdateStatus: (
-    callback: (payload: { state: string; version?: string; percent?: number; message?: string }) => void
+    callback: (payload: DesktopUpdateStatus) => void
   ) => () => void;
 }
 
@@ -607,8 +633,21 @@ export async function triggerFastDirectDomPrint(options: {
     }
   }
 
+  const isClose = (a: number, b: number) => Math.abs(a - b) < 1.2;
+  const pageDir = first.widthMm > first.heightMm ? 'landscape' : 'portrait';
+  const shortSide = Math.min(first.widthMm, first.heightMm);
+  const longSide = Math.max(first.widthMm, first.heightMm);
+  let cssPageSize = `${first.widthMm}mm ${first.heightMm}mm`;
+  if (isClose(shortSide, 215.9) && isClose(longSide, 279.4)) {
+    cssPageSize = `letter ${pageDir}`;
+  } else if (isClose(shortSide, 210) && isClose(longSide, 297)) {
+    cssPageSize = `A4 ${pageDir}`;
+  } else if (isClose(shortSide, 215.9) && isClose(longSide, 355.6)) {
+    cssPageSize = `legal ${pageDir}`;
+  }
+
   const htmlDoc = `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8" /><title>${escapeHtmlAttr(project.name)}</title><style>
-@page { size: ${first.widthMm}mm ${first.heightMm}mm; margin: 0mm !important; }
+@page { size: ${cssPageSize}; margin: 0mm !important; }
 * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
 html, body { margin: 0; padding: 0; background: #fff; ${colorMode === 'grayscale' ? 'filter: grayscale(100%);' : ''} }
 .print-sheet { position: relative; overflow: hidden; page-break-after: always; break-after: page; }

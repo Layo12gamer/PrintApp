@@ -16,15 +16,21 @@ win:
       arch:
         - x64
   executableName: Print App
+  artifactName: Print-App-Setup-${version}-${arch}.${ext}
 nsis:
   oneClick: false
   perMachine: false
+  allowElevation: true
   allowToChangeInstallationDirectory: true
   createDesktopShortcut: true
   createStartMenuShortcut: true
+  runAfterFinish: true
+  differentialPackage: true
   shortcutName: Print App
   deleteAppDataOnUninstall: false
+  uninstallDisplayName: Print App (layCO Software)
 publish:
   provider: github
   owner: Layo12gamer
   repo: PrintApp
+  releaseType: release

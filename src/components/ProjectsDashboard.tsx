@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
@@ -6,31 +6,40 @@ import {
   Copy,
   Download,
   FileClock,
+  FileEdit,
   FileInput,
   FilePlus2,
   FileText,
   FolderKanban,
   FolderOpen,
-  HelpCircle,
+  FolderSync,
   Home,
   LayoutGrid,
+  List,
   Moon,
   Play,
   Plus,
   Printer,
+  Save,
   Search,
   Settings,
+  Sparkles,
   Sun,
   Trash2,
   Upload,
+  X,
 } from 'lucide-react';
 import { fromMm } from '../lib/paperFormats';
+import { getAssetObjectUrl } from '../lib/imageUtils';
+import { isCvProject } from '../lib/cvRepository';
 import {
   STARTER_PROJECT_TEMPLATES,
   type StarterProjectTemplate,
   type TemplateCustomizationOptions,
 } from '../lib/projectTemplates';
+import { CvQuestionnaireModal } from './CvQuestionnaireModal';
 import type {
+  PageDocument,
   PaperOrientation,
   PaperPresetId,
   PrintJob,
@@ -38,11 +47,72 @@ import type {
   SavedTemplate,
 } from '../types/print';
 import {
-  HeroPrinterIllustration,
+  CreateDocsMiniArt,
+  ImportTrayMiniArt,
   LaycoCrownBadge,
   PrintAppBrandLogo,
+  RotatingHubIllustration,
 } from './icons/PrintAppIcons';
 import { NewProjectTemplateModal } from './NewProjectTemplateModal';
+
+const CV_REPO_VIEW_KEY = 'layco_cv_repo_view_v1';
+const UPDATE_BANNER_DISMISSED_KEY = 'layco_update_banner_dismissed_v7525';
+
+const CvPhotoAvatar: React.FC<{ project: PrintProject; size?: 'sm' | 'md' }> = ({
+  project,
+  size = 'sm',
+}) => {
+  const [url, setUrl] = useState<string | null>(null);
+  const photoAssetId = project.cvQuestionnaireData?.data?.photoAssetId;
+
+  useEffect(() => {
+    if (!photoAssetId) {
+      setUrl(null);
+      return;
+    }
+    let active = true;
+    void getAssetObjectUrl(photoAssetId).then((res) => {
+      if (active) setUrl(res || null);
+    });
+    return () => {
+      active = false;
+    };
+  }, [photoAssetId]);
+
+  const displayName = (project.clientName ?? project.name).replace(/^CV[:—\-\s]+/i, '').trim();
+  const initials = displayName
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((w) => w[0]?.toUpperCase() || '')
+    .join('') || 'CV';
+  const dim = size === 'md' ? 'w-12 h-12 rounded-xl text-sm' : 'w-11 h-11 rounded-xl text-xs';
+
+  if (url) {
+    return (
+      <img
+        src={url}
+        alt={displayName || project.name}
+        className={`${dim} object-cover border border-[var(--layco-border)] shadow-xs shrink-0`}
+      />
+    );
+  }
+  if (project.pages[0]?.thumbnailDataUrl) {
+    return (
+      <img
+        src={project.pages[0].thumbnailDataUrl}
+        alt={project.name}
+        className={`${dim} object-cover object-top bg-white border border-[var(--layco-border)] shadow-xs shrink-0`}
+      />
+    );
+  }
+  return (
+    <div
+      className={`${dim} layco-accent-soft-bg layco-accent-text font-bold flex items-center justify-center border border-[var(--layco-accent-border)] shrink-0`}
+    >
+      {initials}
+    </div>
+  );
+};
 
 interface ProjectsDashboardProps {
   projects: PrintProject[];
@@ -61,6 +131,9 @@ interface ProjectsDashboardProps {
     customWidthMm?: number;
     customHeightMm?: number;
     customization?: TemplateCustomizationOptions;
+    customPages?: PageDocument[];
+    postAction?: 'edit' | 'print' | 'save';
+    cvQuestionnaireData?: PrintProject['cvQuestionnaireData'];
   }) => void;
   onOpenProject: (projectId: string) => void;
   onDuplicateProject: (projectId: string) => void;
@@ -75,9 +148,25 @@ interface ProjectsDashboardProps {
   onOpenSettings: () => void;
   onOpenHelp: () => void;
   onOpenChangelog: () => void;
+  cvRepoEnabled?: boolean;
+  cvRepoFolderPath?: string;
+  initialSection?: HomeSubSection;
+  onOpenCvRepoSettings?: () => void;
+  onPrintProject?: (projectId: string) => void;
+  onSaveCvToRepo?: (project: PrintProject) => Promise<void> | void;
+  onUpdateCvProject?: (
+    projectId: string,
+    payload: {
+      name: string;
+      clientName?: string;
+      pages: PageDocument[];
+      postAction?: 'edit' | 'print' | 'save';
+      cvQuestionnaireData?: PrintProject['cvQuestionnaireData'];
+    }
+  ) => Promise<void> | void;
 }
 
-type HomeSubSection = 'inicio' | 'proyectos' | 'plantillas';
+type HomeSubSection = 'inicio' | 'proyectos' | 'plantillas' | 'cv-repo';
 
 export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
   projects,
@@ -97,15 +186,75 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
   onResumeJob,
   onOpenQueue,
   onOpenSettings,
-  onOpenHelp,
   onOpenChangelog,
+  cvRepoEnabled = false,
+  cvRepoFolderPath = '',
+  initialSection = 'inicio',
+  onOpenCvRepoSettings,
+  onPrintProject,
+  onSaveCvToRepo,
+  onUpdateCvProject,
 }) => {
-  const [section, setSection] = useState<HomeSubSection>('inicio');
+  const [section, setSection] = useState<HomeSubSection>(
+    initialSection === 'plantillas' ? 'inicio' : initialSection
+  );
   const [searchQuery, setSearchQuery] = useState('');
+  const [cvSearchQuery, setCvSearchQuery] = useState('');
+  const [cvViewMode, setCvViewMode] = useState<'grid' | 'list'>(() => {
+    try {
+      return localStorage.getItem(CV_REPO_VIEW_KEY) === 'list' ? 'list' : 'grid';
+    } catch {
+      return 'grid';
+    }
+  });
+  const [showUpdateBanner, setShowUpdateBanner] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(UPDATE_BANNER_DISMISSED_KEY) !== '1';
+    } catch {
+      return true;
+    }
+  });
+  const [quickCvModalName, setQuickCvModalName] = useState<string | null>(null);
+  const [editingCvProject, setEditingCvProject] = useState<PrintProject | null>(null);
   const [templateModalSection, setTemplateModalSection] = useState<
     'templates' | 'blank' | 'import' | 'custom' | 'recent' | 'projects' | null
-  >(null);
+  >(initialSection === 'plantillas' ? 'templates' : null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+
+  const toggleCvViewMode = (mode: 'grid' | 'list') => {
+    setCvViewMode(mode);
+    try {
+      localStorage.setItem(CV_REPO_VIEW_KEY, mode);
+    } catch {
+      // ignore
+    }
+  };
+
+  const dismissUpdateBanner = () => {
+    setShowUpdateBanner(false);
+    try {
+      localStorage.setItem(UPDATE_BANNER_DISMISSED_KEY, '1');
+    } catch {
+      // ignore
+    }
+  };
+
+  const cvProjects = useMemo(() => projects.filter(isCvProject), [projects]);
+  const filteredCvProjects = useMemo(() => {
+    const q = cvSearchQuery.trim().toLowerCase();
+    if (!q) return cvProjects;
+    return cvProjects.filter(
+      (p) =>
+        p.name.toLowerCase().includes(q) ||
+        (p.clientName ?? '').toLowerCase().includes(q)
+    );
+  }, [cvProjects, cvSearchQuery]);
+  const defaultCvTemplate = useMemo(
+    () =>
+      STARTER_PROJECT_TEMPLATES.find((t) => t.id === 'cv-clasico-banda') ??
+      STARTER_PROJECT_TEMPLATES[0],
+    []
+  );
 
   const importInputRef = useRef<HTMLInputElement | null>(null);
   const pdfImportInputRef = useRef<HTMLInputElement | null>(null);
@@ -139,9 +288,9 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
   };
 
   return (
-    <div className="flex-1 flex min-h-0 bg-gradient-to-br from-[#FAF9FF] via-[#F5F3FC] to-[#FFFDF8] dark:from-[#050507] dark:via-[#050507] dark:to-[#08080C]">
+    <div className="flex-1 flex min-h-0 layco-shell-bg">
       {/* Left Vertical Navigation Rail */}
-      <aside className="w-56 bg-gradient-to-b from-white via-[#FCFBFD] to-[#F7F4FF] dark:from-[#0B0B0F] dark:via-[#0B0B0F] dark:to-[#07070A] border-r border-[#EDE9FE]/70 dark:border-[#252531] flex flex-col justify-between p-3 shrink-0 hidden md:flex select-none">
+      <aside className="w-56 layco-panel border-r flex flex-col justify-between p-3 shrink-0 hidden md:flex select-none">
         <div className="space-y-4">
           <div className="flex items-center gap-2.5 px-2 pt-1">
             <PrintAppBrandLogo size={30} />
@@ -157,16 +306,25 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
               { id: 'plantillas', label: 'Plantillas', icon: LayoutGrid },
             ].map((item) => {
               const Icon = item.icon;
-              const active = section === item.id;
+              const active =
+                item.id === 'plantillas'
+                  ? templateModalSection === 'templates'
+                  : section === item.id && templateModalSection !== 'templates';
               return (
                 <button
                   key={item.id}
                   type="button"
-                  onClick={() => setSection(item.id as HomeSubSection)}
-                  className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-medium transition-colors cursor-pointer ${
+                  onClick={() => {
+                    if (item.id === 'plantillas') {
+                      setTemplateModalSection('templates');
+                    } else {
+                      setSection(item.id as HomeSubSection);
+                    }
+                  }}
+                  className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-medium transition-all cursor-pointer ${
                     active
                       ? 'layco-pill-active font-semibold'
-                      : 'text-slate-600 dark:text-zinc-300 hover:bg-[#F5F3FF] dark:hover:bg-[#191922]'
+                      : 'text-slate-700 dark:text-zinc-300 border border-transparent hover:bg-slate-100/90 dark:hover:bg-white/5 hover:border-[var(--layco-border)]'
                   }`}
                 >
                   <Icon className="w-4 h-4 shrink-0" />
@@ -175,10 +333,30 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
               );
             })}
 
+            {cvRepoEnabled && (
+              <button
+                type="button"
+                onClick={() => setSection('cv-repo')}
+                className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-xs font-medium transition-all cursor-pointer ${
+                  section === 'cv-repo' && templateModalSection !== 'templates'
+                    ? 'layco-pill-active font-semibold'
+                    : 'text-slate-700 dark:text-zinc-300 border border-transparent hover:bg-slate-100/90 dark:hover:bg-white/5 hover:border-[var(--layco-border)]'
+                }`}
+              >
+                <span className="flex items-center gap-3 min-w-0">
+                  <FolderSync className="w-4 h-4 shrink-0 layco-accent-text" />
+                  <span className="truncate">Repositorio de CV</span>
+                </span>
+                <span className="px-1.5 py-0.5 rounded-full bg-black/5 dark:bg-white/10 font-mono text-[10px]">
+                  {cvProjects.length}
+                </span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={onOpenQueue}
-              className="w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-xs font-medium text-slate-600 dark:text-zinc-300 hover:bg-[#F5F3FF] dark:hover:bg-[#191922] transition-colors cursor-pointer"
+              className="w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-xs font-medium text-slate-700 dark:text-zinc-300 border border-transparent hover:bg-slate-100/90 dark:hover:bg-white/5 hover:border-[var(--layco-border)] transition-all cursor-pointer"
             >
               <span className="flex items-center gap-3">
                 <Printer className="w-4 h-4 shrink-0" />
@@ -194,7 +372,7 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
             <button
               type="button"
               onClick={onOpenSettings}
-              className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-medium text-slate-600 dark:text-zinc-300 hover:bg-[#F5F3FF] dark:hover:bg-[#191922] transition-colors cursor-pointer"
+              className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-medium text-slate-700 dark:text-zinc-300 border border-transparent hover:bg-slate-100/90 dark:hover:bg-white/5 hover:border-[var(--layco-border)] transition-all cursor-pointer"
             >
               <Settings className="w-4 h-4 shrink-0" />
               <span>Configuración</span>
@@ -202,24 +380,15 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
 
             <button
               type="button"
-              onClick={onOpenHelp}
-              className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-medium text-slate-600 dark:text-zinc-300 hover:bg-[#F5F3FF] dark:hover:bg-[#191922] transition-colors cursor-pointer"
-            >
-              <HelpCircle className="w-4 h-4 shrink-0" />
-              <span>Ayuda</span>
-            </button>
-
-            <button
-              type="button"
               onClick={onOpenChangelog}
-              className="w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-xs font-medium text-slate-600 dark:text-zinc-300 hover:bg-[#F5F3FF] dark:hover:bg-[#191922] transition-colors cursor-pointer"
+              className="w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-xs font-medium text-slate-700 dark:text-zinc-300 border border-transparent hover:bg-slate-100/90 dark:hover:bg-white/5 hover:border-[var(--layco-border)] transition-all cursor-pointer"
             >
               <span className="flex items-center gap-3">
                 <FileClock className="w-4 h-4 shrink-0 layco-accent-text" />
                 <span>Changelog</span>
               </span>
               <span className="px-1.5 py-0.5 rounded-full layco-pill-active font-mono text-[10px]">
-                v7.5.1
+                v7.5.25
               </span>
             </button>
           </nav>
@@ -229,19 +398,25 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
         <button
           type="button"
           onClick={onToggleTheme}
-          className="flex items-center gap-2.5 px-3 py-2.5 rounded-xl border border-[#EDE9FE] dark:border-[#252531] bg-[#FAF9FE] dark:bg-[#121218] text-xs font-medium text-slate-700 dark:text-zinc-200 hover:border-[var(--layco-accent)] transition-colors cursor-pointer"
+          className="flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl layco-neutral-btn text-xs font-semibold cursor-pointer"
+          title={themeMode === 'dark' ? 'Cambiar a tema Diurno (Daylight)' : 'Cambiar a tema Obsidian'}
         >
-          {themeMode === 'dark' ? (
-            <>
-              <Moon className="w-4 h-4 layco-accent-text" />
-              <span>Modo obsidiana</span>
-            </>
-          ) : (
-            <>
-              <Sun className="w-4 h-4 layco-accent-text" />
-              <span>Modo claro</span>
-            </>
-          )}
+          <span className="flex items-center gap-2.5">
+            {themeMode === 'dark' ? (
+              <>
+                <Moon className="w-4 h-4 layco-accent-text" />
+                <span>Obsidian</span>
+              </>
+            ) : (
+              <>
+                <Sun className="w-4 h-4 layco-accent-text" />
+                <span>Diurno</span>
+              </>
+            )}
+          </span>
+          <span className="text-[10px] font-medium text-slate-500 dark:text-zinc-400">
+            {themeMode === 'dark' ? 'Oscuro' : 'Daylight'}
+          </span>
         </button>
       </aside>
 
@@ -283,10 +458,10 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
                 <div className="flex items-center gap-3.5">
                   <PrintAppBrandLogo size={46} />
                   <div>
-                    <h1 className="text-2xl font-bold text-[#1E1B4B] dark:text-white tracking-tight">
+                    <h1 className="text-2xl font-bold text-slate-900 dark:text-white tracking-tight">
                       Print App
                     </h1>
-                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                    <p className="text-xs text-slate-500 dark:text-zinc-400">
                       Tu editor documental y centro de impresión
                     </p>
                   </div>
@@ -294,10 +469,51 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
                 <LaycoCrownBadge />
               </div>
 
-              {/* Hero Card */}
-              <div className="relative overflow-hidden rounded-2xl border border-[#EDE9FE]/80 dark:border-[#252531] bg-gradient-to-br from-[#F3EFFF] via-white to-[#FFF7E6]/90 dark:from-[#121218] dark:via-[#0B0B0F] dark:to-[#07070A] p-6 sm:p-8 flex flex-col md:flex-row items-center justify-between gap-6 shadow-sm">
+              {/* Friendly latest update announcement */}
+              {showUpdateBanner && (
+                <div className="layco-card-grad border border-[var(--layco-border)] rounded-2xl px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 layco-reveal">
+                  <div className="flex items-start gap-3 min-w-0">
+                    <span className="w-8 h-8 rounded-xl layco-accent-soft-bg layco-accent-text flex items-center justify-center shrink-0 mt-0.5">
+                      <Sparkles className="w-4 h-4" />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-xs font-bold text-slate-900 dark:text-white">
+                          Novedades de la versión 7.5.25
+                        </span>
+                        <span className="text-[11px] text-slate-500 dark:text-zinc-400">
+                          · Nota del creador
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-600 dark:text-zinc-300 mt-0.5 leading-relaxed">
+                        Ahora los currículums siempre salen en tamaño Carta con cambio rápido entre Masculino y Femenino, tu tema se aplica también en Actualizaciones y Sobre Layo, y la wiki agrupa las versiones por saltos mayores (como 4.0.0 → 5.0.0) con pruebas interactivas.
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={onOpenChangelog}
+                      className="h-8 px-3 rounded-lg layco-neutral-btn text-xs font-semibold cursor-pointer whitespace-nowrap"
+                    >
+                      Leer más
+                    </button>
+                    <button
+                      type="button"
+                      onClick={dismissUpdateBanner}
+                      title="Ocultar anuncio"
+                      className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Hero Card with rotating studio illustrations */}
+              <div className="relative overflow-hidden rounded-2xl border layco-card-grad p-6 sm:p-8 flex flex-col md:flex-row items-center justify-between gap-6">
                 <div className="space-y-4 max-w-lg">
-                  <h2 className="text-2xl sm:text-3xl font-bold text-[#1E1B4B] dark:text-white leading-tight">
+                  <h2 className="text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white leading-tight text-balance">
                     Crea, edita e imprime tus ideas fácilmente
                   </h2>
                   <p className="text-sm text-slate-600 dark:text-zinc-300">
@@ -322,7 +538,7 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
                     <button
                       type="button"
                       onClick={() => setTemplateModalSection('templates')}
-                      className="inline-flex items-center gap-2 h-10 px-4 rounded-xl border border-[#DDD6FE] dark:border-[#252531] bg-white dark:bg-[#121218] text-xs font-semibold layco-accent-text hover:bg-[#F5F3FF] dark:hover:bg-[#191922] cursor-pointer"
+                      className="inline-flex items-center gap-2 h-10 px-4 rounded-xl layco-neutral-btn text-xs font-semibold layco-accent-text cursor-pointer"
                     >
                       <LayoutGrid className="w-4 h-4" />
                       <span>Plantillas</span>
@@ -331,7 +547,7 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
                       <button
                         type="button"
                         onClick={() => onOpenProject(projects[0].id)}
-                        className="inline-flex items-center gap-2 h-10 px-4 rounded-xl border border-[#DDD6FE] dark:border-[#252531] bg-white dark:bg-[#121218] text-xs font-semibold text-slate-700 dark:text-zinc-200 hover:bg-[#F5F3FF] dark:hover:bg-[#191922] cursor-pointer"
+                        className="inline-flex items-center gap-2 h-10 px-4 rounded-xl layco-neutral-btn text-xs font-semibold cursor-pointer"
                       >
                         <FolderOpen className="w-4 h-4" />
                         <span>Continuar último</span>
@@ -340,7 +556,7 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
                   </div>
                 </div>
 
-                <HeroPrinterIllustration className="w-56 sm:w-64 h-auto shrink-0" />
+                <RotatingHubIllustration />
               </div>
 
               {/* Hidden PDF & DOCX direct file inputs for dashboard */}
@@ -373,7 +589,8 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
                   {/* Crear nuevo */}
                   <div className="lg:col-span-7 space-y-3">
                     <div className="flex items-center justify-between">
-                      <h3 className="text-sm font-bold text-[#1E1B4B] dark:text-white">
+                      <h3 className="inline-flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-white">
+                        <CreateDocsMiniArt className="w-6 h-5 layco-accent-text shrink-0" />
                         Crear nuevo documento
                       </h3>
                       <button
@@ -410,14 +627,15 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
                           <button
                             key={card.title}
                             type="button"
+                            data-layco-tilt=""
                             onClick={card.onClick}
-                            className="p-4 rounded-2xl border border-[#EDE9FE]/80 dark:border-[#252531] bg-gradient-to-b from-white to-[#FAF8FF] dark:from-[#0E0E13] dark:to-[#0B0B0F] hover:border-[var(--layco-accent)] hover:shadow-md transition-all flex flex-col items-start text-left gap-3 cursor-pointer"
+                            className="p-4 rounded-2xl border layco-card-grad hover:border-[var(--layco-accent)] transition-all flex flex-col items-start text-left gap-3 cursor-pointer"
                           >
-                            <div className="w-10 h-10 rounded-xl layco-accent-soft-bg layco-accent-text flex items-center justify-center shadow-2xs">
+                            <div className="w-10 h-10 rounded-xl layco-accent-soft-bg layco-accent-text flex items-center justify-center">
                               <Icon className="w-5 h-5" />
                             </div>
                             <div>
-                              <p className="text-xs font-bold text-[#1E1B4B] dark:text-white">
+                              <p className="text-xs font-bold text-slate-900 dark:text-white">
                                 {card.title}
                               </p>
                               <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5">
@@ -433,7 +651,8 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
                   {/* Importar */}
                   <div className="lg:col-span-5 space-y-3">
                     <div className="flex items-center justify-between">
-                      <h3 className="text-sm font-bold text-[#1E1B4B] dark:text-white">
+                      <h3 className="inline-flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-white">
+                        <ImportTrayMiniArt className="w-6 h-5 layco-accent-text shrink-0" />
                         Importar archivo o respaldo
                       </h3>
                       <button
@@ -471,13 +690,13 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
                             key={card.title}
                             type="button"
                             onClick={card.onClick}
-                            className="p-4 rounded-2xl border border-dashed border-[#DDD6FE] dark:border-[#2C2C3B] bg-white/80 dark:bg-[#0D0D12] hover:border-[var(--layco-accent)] hover:bg-[#FAF9FE] dark:hover:bg-[#14141D] transition-all flex flex-col items-center text-center gap-2.5 cursor-pointer"
+                            className="p-4 rounded-2xl border border-dashed border-[var(--layco-border)] layco-card-grad hover:border-[var(--layco-accent)] transition-all flex flex-col items-center text-center gap-2.5 cursor-pointer"
                           >
-                            <div className="w-10 h-10 rounded-xl bg-slate-100 dark:bg-[#181822] text-slate-700 dark:text-zinc-200 flex items-center justify-center">
+                            <div className="w-10 h-10 rounded-xl bg-black/[0.04] dark:bg-white/[0.07] text-slate-700 dark:text-zinc-200 flex items-center justify-center">
                               <Icon className="w-4.5 h-4.5" />
                             </div>
                             <div>
-                              <p className="text-xs font-bold text-[#1E1B4B] dark:text-white">
+                              <p className="text-xs font-bold text-slate-900 dark:text-white">
                                 {card.title}
                               </p>
                               <p className="text-[10px] text-slate-500 dark:text-zinc-400 mt-0.5">
@@ -492,14 +711,14 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
                 </div>
 
                 {/* Plantillas listas con contenido */}
-                <div className="pt-2 space-y-3 border-t border-[#EDE9FE]/60 dark:border-[#252531]/80">
+                <div className="pt-2 space-y-3 border-t border-[var(--layco-border)]">
                   <div className="flex items-center justify-between pt-1">
-                    <h3 className="text-sm font-bold text-[#1E1B4B] dark:text-white">
+                    <h3 className="text-sm font-bold text-slate-900 dark:text-white">
                       Plantillas profesionales listas para editar
                     </h3>
                     <button
                       type="button"
-                      onClick={() => setSection('plantillas')}
+                      onClick={() => setTemplateModalSection('templates')}
                       className="inline-flex items-center gap-1 text-xs font-semibold layco-accent-text hover:underline cursor-pointer"
                     >
                       <span>Ver catálogo completo</span>
@@ -509,7 +728,7 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
                   <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
                     {STARTER_PROJECT_TEMPLATES.filter((t) =>
                       [
-                        'cv-profesional',
+                        'cv-clasico-banda',
                         'carta-formal',
                         'carta-recomendacion',
                         'cotizacion-servicio',
@@ -521,12 +740,12 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
                         key={tpl.id}
                         type="button"
                         onClick={() => handleLaunchTemplate(tpl)}
-                        className="p-3 rounded-xl border border-[#EDE9FE] dark:border-[#252531] bg-white dark:bg-[#0E0E13] hover:border-[var(--layco-accent)] text-left transition-colors cursor-pointer flex flex-col justify-between gap-1.5"
+                        className="p-3 rounded-xl border border-[var(--layco-border)] layco-card-grad hover:border-[var(--layco-accent)] text-left transition-colors cursor-pointer flex flex-col justify-between gap-1.5"
                       >
                         <span className="text-[10px] font-semibold layco-accent-text">
                           {tpl.badge}
                         </span>
-                        <p className="text-xs font-bold text-[#1E1B4B] dark:text-white leading-snug">
+                        <p className="text-xs font-bold text-slate-900 dark:text-white leading-snug">
                           {tpl.name}
                         </p>
                       </button>
@@ -647,6 +866,285 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
                   </button>
                 ))}
               </div>
+            </div>
+          )}
+
+          {/* Repositorio de CV View */}
+          {section === 'cv-repo' && (
+            <div className="space-y-5 layco-reveal">
+              <div className="layco-card-grad border rounded-2xl p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                <div className="space-y-1 min-w-0">
+                  <div className="flex items-center gap-2">
+                    <span className="w-8 h-8 rounded-xl layco-accent-btn flex items-center justify-center shrink-0">
+                      <FolderSync className="w-4 h-4" />
+                    </span>
+                    <h1 className="text-xl font-bold text-[#1E1B4B] dark:text-white">
+                      Repositorio de CV
+                    </h1>
+                  </div>
+                  <p className="text-xs text-slate-600 dark:text-[#B9ADD6]">
+                    Plantilla predeterminada: <strong>CV Clásico Banda Azul</strong>. Carpeta:{' '}
+                    <span className="font-mono text-[11px]">
+                      {cvRepoFolderPath?.trim() || 'Sin carpeta vinculada (se usa Descargas)'}
+                    </span>
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  {onOpenCvRepoSettings && (
+                    <button
+                      type="button"
+                      onClick={onOpenCvRepoSettings}
+                      className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-xl layco-neutral-btn text-xs font-semibold cursor-pointer"
+                    >
+                      <Settings className="w-3.5 h-3.5" />
+                      Configurar carpeta
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setQuickCvModalName(cvSearchQuery.trim())}
+                    className="inline-flex items-center gap-1.5 h-9 px-4 rounded-xl layco-accent-btn text-xs font-semibold cursor-pointer"
+                  >
+                    <Plus className="w-4 h-4" />
+                    Nuevo CV (Banda Azul)
+                  </button>
+                </div>
+              </div>
+
+              {/* Search bar & View mode toggle (Vista previa / Lista) */}
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="relative flex-1 max-w-md">
+                  <Search className="w-4 h-4 text-slate-400 dark:text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    placeholder="Buscar CV por nombre de persona..."
+                    value={cvSearchQuery}
+                    onChange={(e) => setCvSearchQuery(e.target.value)}
+                    className="w-full h-10 pl-10 pr-4 rounded-xl border border-[var(--layco-card-border,var(--layco-border))] bg-white/90 dark:bg-[var(--layco-surface)] text-xs text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:outline-none focus:border-[var(--layco-accent)] focus:ring-2 focus:ring-[var(--layco-accent-ring)]"
+                  />
+                </div>
+                <div className="flex items-center gap-3">
+                  <span className="text-xs font-medium text-slate-500 dark:text-zinc-400">
+                    {filteredCvProjects.length}{' '}
+                    {filteredCvProjects.length === 1 ? 'documento' : 'documentos'}
+                  </span>
+                  <div className="inline-flex items-center p-0.5 rounded-xl border border-[var(--layco-border)] bg-black/[0.03] dark:bg-white/[0.04]">
+                    <button
+                      type="button"
+                      onClick={() => toggleCvViewMode('grid')}
+                      title="Vista previa en cuadrícula"
+                      className={`inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                        cvViewMode === 'grid'
+                          ? 'layco-pill-active'
+                          : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white'
+                      }`}
+                    >
+                      <LayoutGrid className="w-3.5 h-3.5" />
+                      <span>Vista previa</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => toggleCvViewMode('list')}
+                      title="Vista en lista con foto"
+                      className={`inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                        cvViewMode === 'list'
+                          ? 'layco-pill-active'
+                          : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white'
+                      }`}
+                    >
+                      <List className="w-3.5 h-3.5" />
+                      <span>Lista</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {filteredCvProjects.length === 0 ? (
+                <div className="layco-card-grad border rounded-2xl p-10 text-center space-y-4">
+                  <div className="w-12 h-12 rounded-2xl layco-accent-soft-bg layco-accent-text flex items-center justify-center mx-auto">
+                    <Sparkles className="w-6 h-6" />
+                  </div>
+                  <div className="space-y-1 max-w-md mx-auto">
+                    <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                      {cvSearchQuery.trim()
+                        ? `No se encontró ningún CV para «${cvSearchQuery.trim()}»`
+                        : 'Aún no hay currículums en tu repositorio'}
+                    </h3>
+                    <p className="text-xs text-slate-600 dark:text-zinc-300">
+                      Crea uno paso a paso con la plantilla predeterminada <strong>CV Clásico Banda Azul</strong>. Al finalizar se guardará automáticamente con el nombre de la persona.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setQuickCvModalName(cvSearchQuery.trim())}
+                    className="inline-flex items-center gap-2 h-10 px-5 rounded-xl layco-accent-btn text-xs font-semibold cursor-pointer"
+                  >
+                    <Plus className="w-4 h-4" />
+                    {cvSearchQuery.trim()
+                      ? `Crear CV para «${cvSearchQuery.trim()}»`
+                      : 'Crear primer CV ahora'}
+                  </button>
+                </div>
+              ) : cvViewMode === 'list' ? (
+                <div className="space-y-2.5">
+                  {filteredCvProjects.map((proj) => {
+                    const hasQuestionnaire = Boolean(proj.cvQuestionnaireData);
+                    return (
+                      <div
+                        key={proj.id}
+                        className="layco-card-grad border rounded-2xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => onOpenProject(proj.id)}
+                          className="flex items-center gap-3.5 min-w-0 text-left cursor-pointer flex-1"
+                        >
+                          <CvPhotoAvatar project={proj} size="md" />
+                          <div className="min-w-0">
+                            <h3 className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                              {proj.name}
+                            </h3>
+                            <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5 tabular-nums">
+                              {proj.pages.length} {proj.pages.length === 1 ? 'página' : 'páginas'} ·{' '}
+                              {hasQuestionnaire ? 'Creado en Print App' : 'Documento externo / manual'} ·{' '}
+                              Actualizado {formatDate(proj.updatedAt)}
+                            </p>
+                          </div>
+                        </button>
+
+                        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                          {hasQuestionnaire && onUpdateCvProject && (
+                            <button
+                              type="button"
+                              onClick={() => setEditingCvProject(proj)}
+                              className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg layco-neutral-btn text-xs font-semibold cursor-pointer"
+                              title="Editar los datos desde el cuestionario guiado"
+                            >
+                              <FileEdit className="w-3.5 h-3.5 layco-accent-text" />
+                              Editar cuestionario
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => onOpenProject(proj.id)}
+                            className="h-8 px-3 rounded-lg layco-accent-btn text-xs font-semibold cursor-pointer"
+                          >
+                            Editar
+                          </button>
+                          {onPrintProject && (
+                            <button
+                              type="button"
+                              onClick={() => onPrintProject(proj.id)}
+                              className="inline-flex items-center gap-1 h-8 px-3 rounded-lg layco-neutral-btn text-xs font-semibold cursor-pointer"
+                              title="Imprimir este CV"
+                            >
+                              <Printer className="w-3.5 h-3.5" />
+                              Imprimir
+                            </button>
+                          )}
+                          {onSaveCvToRepo && (
+                            <button
+                              type="button"
+                              onClick={() => void onSaveCvToRepo(proj)}
+                              className="h-8 w-8 rounded-lg layco-neutral-btn flex items-center justify-center cursor-pointer"
+                              title="Guardar copia en carpeta del repositorio"
+                            >
+                              <Save className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                  {filteredCvProjects.map((proj) => {
+                    const firstPage = proj.pages[0];
+                    const hasQuestionnaire = Boolean(proj.cvQuestionnaireData);
+                    return (
+                      <div
+                        key={proj.id}
+                        className="layco-card-grad border rounded-2xl overflow-hidden flex flex-col"
+                      >
+                        <div
+                          onClick={() => onOpenProject(proj.id)}
+                          className="h-44 bg-black/[0.03] dark:bg-black/30 border-b border-[var(--layco-border)] flex items-center justify-center p-4 cursor-pointer"
+                        >
+                          {firstPage?.thumbnailDataUrl ? (
+                            <img
+                              src={firstPage.thumbnailDataUrl}
+                              alt={proj.name}
+                              className="max-h-full max-w-full object-contain bg-white shadow-md border border-slate-200/80 rounded-xs"
+                            />
+                          ) : (
+                            <div className="w-24 h-32 bg-white border border-slate-200 shadow-sm rounded-xs flex items-center justify-center text-[11px] font-semibold text-slate-500">
+                              CV
+                            </div>
+                          )}
+                        </div>
+                        <div className="p-4 flex-1 flex flex-col justify-between gap-3">
+                          <div className="flex items-center gap-3">
+                            <CvPhotoAvatar project={proj} size="sm" />
+                            <div className="min-w-0">
+                              <h3 className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                                {proj.name}
+                              </h3>
+                              <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5">
+                                {hasQuestionnaire ? 'Cuestionario · ' : ''}
+                                {formatDate(proj.updatedAt)}
+                              </p>
+                            </div>
+                          </div>
+                          <div className="pt-2.5 border-t border-[var(--layco-border)] space-y-1.5">
+                            {hasQuestionnaire && onUpdateCvProject && (
+                              <button
+                                type="button"
+                                onClick={() => setEditingCvProject(proj)}
+                                className="w-full inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-lg layco-neutral-btn text-xs font-semibold cursor-pointer"
+                              >
+                                <FileEdit className="w-3.5 h-3.5 layco-accent-text" />
+                                Editar cuestionario
+                              </button>
+                            )}
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => onOpenProject(proj.id)}
+                                className="flex-1 h-8 px-3 rounded-lg layco-accent-btn text-xs font-semibold cursor-pointer"
+                              >
+                                Editar
+                              </button>
+                              {onPrintProject && (
+                                <button
+                                  type="button"
+                                  onClick={() => onPrintProject(proj.id)}
+                                  className="inline-flex items-center gap-1 h-8 px-3 rounded-lg layco-neutral-btn text-xs font-semibold cursor-pointer"
+                                  title="Imprimir este CV"
+                                >
+                                  <Printer className="w-3.5 h-3.5" />
+                                  Imprimir
+                                </button>
+                              )}
+                              {onSaveCvToRepo && (
+                                <button
+                                  type="button"
+                                  onClick={() => void onSaveCvToRepo(proj)}
+                                  className="h-8 w-8 rounded-lg layco-neutral-btn flex items-center justify-center cursor-pointer"
+                                  title="Guardar copia en carpeta del repositorio"
+                                >
+                                  <Save className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           )}
 
@@ -869,6 +1367,59 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
           onImportDocumentFiles={onImportDocumentFiles}
           onImportBackupFile={onImportBackupFile}
           onClose={() => setTemplateModalSection(null)}
+        />
+      )}
+      {/* Direct CV Questionnaire (CV Clásico Banda Azul por defecto) */}
+      {quickCvModalName !== null && (
+        <CvQuestionnaireModal
+          template={defaultCvTemplate}
+          preset="Carta"
+          orientation="vertical"
+          marginMm={10}
+          initialAccent="#0D67AC"
+          initialFullName={quickCvModalName}
+          onCancel={() => setQuickCvModalName(null)}
+          onConfirm={(name, pages, personFullName, action, savedQuestionnaire) => {
+            setQuickCvModalName(null);
+            onCreateProject({
+              name,
+              clientName: personFullName ? `CV: ${personFullName}` : 'CV',
+              preset: 'Carta',
+              orientation: 'vertical',
+              marginMm: 10,
+              customPages: pages,
+              postAction: action,
+              cvQuestionnaireData: savedQuestionnaire,
+            });
+          }}
+        />
+      )}
+
+      {/* Reopen in-app CV in Questionnaire Wizard for quick editing */}
+      {editingCvProject && editingCvProject.cvQuestionnaireData && onUpdateCvProject && (
+        <CvQuestionnaireModal
+          template={
+            STARTER_PROJECT_TEMPLATES.find(
+              (t) => t.id === editingCvProject.cvQuestionnaireData?.templateId
+            ) ?? defaultCvTemplate
+          }
+          preset="Carta"
+          orientation={editingCvProject.pages[0]?.orientation ?? 'vertical'}
+          marginMm={editingCvProject.pages[0]?.marginsMm?.top ?? 10}
+          initialAccent={editingCvProject.cvQuestionnaireData.accentColor}
+          initialSavedData={editingCvProject.cvQuestionnaireData.data}
+          onCancel={() => setEditingCvProject(null)}
+          onConfirm={(name, pages, personFullName, action, savedQuestionnaire) => {
+            const targetId = editingCvProject.id;
+            setEditingCvProject(null);
+            void onUpdateCvProject(targetId, {
+              name,
+              clientName: personFullName ? `CV: ${personFullName}` : 'CV',
+              pages,
+              postAction: action,
+              cvQuestionnaireData: savedQuestionnaire,
+            });
+          }}
         />
       )}
     </div>

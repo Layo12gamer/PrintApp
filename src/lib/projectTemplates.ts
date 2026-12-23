@@ -41,40 +41,103 @@ export const STARTER_PROJECT_TEMPLATES: StarterProjectTemplate[] = [
     badge: 'A4 · Libre',
   },
   {
+    id: 'cv-clasico-banda',
+    name: 'CV Clásico Banda Azul',
+    category: 'documentos',
+    description: 'Currículum formal tradicional en tamaño Carta con banda azul superior, franja vertical doble lateral, selector Masculino/Femenino y cuestionario guiado (foto opcional: si no subes foto se centra el encabezado).',
+    paperPreset: 'Carta',
+    orientation: 'vertical',
+    badge: 'CV · Carta',
+  },
+  {
     id: 'cv-profesional',
     name: 'CV Ejecutivo (Con foto)',
     category: 'documentos',
-    description: 'Currículum de dos columnas con retrato profesional, perfil, experiencia y formación en bloques independientes.',
-    paperPreset: 'A4',
+    description: 'Currículum en tamaño Carta de dos columnas con retrato profesional, perfil, experiencia y formación en bloques independientes.',
+    paperPreset: 'Carta',
     orientation: 'vertical',
-    badge: 'CV · Foto',
+    badge: 'CV · Carta · Foto',
   },
   {
     id: 'cv-creativo',
     name: 'CV Creativo (Con foto)',
     category: 'documentos',
-    description: 'Diseño editorial moderno con cabecera oscura, retrato circular y secciones limpias de portafolio y logros.',
-    paperPreset: 'A4',
+    description: 'Diseño editorial moderno en tamaño Carta con cabecera oscura, retrato circular y secciones limpias de portafolio y logros.',
+    paperPreset: 'Carta',
     orientation: 'vertical',
-    badge: 'CV · Creativo',
+    badge: 'CV · Carta · Creativo',
   },
   {
     id: 'cv-minimalista',
     name: 'CV Minimalista (Sin foto)',
     category: 'documentos',
-    description: 'Currículum ejecutivo sin fotografía estilo suizo, optimizado para lectura rápida y sistemas ATS.',
-    paperPreset: 'A4',
+    description: 'Currículum ejecutivo en tamaño Carta sin fotografía estilo suizo, optimizado para lectura rápida y sistemas ATS.',
+    paperPreset: 'Carta',
     orientation: 'vertical',
-    badge: 'CV · Sin foto',
+    badge: 'CV · Carta · Sin foto',
   },
   {
     id: 'cv-directivo',
     name: 'CV Directivo / Tech (Con foto)',
     category: 'documentos',
-    description: 'Plantilla senior con tarjeta de contacto superior, métricas clave y trayectoria en bloques separados.',
+    description: 'Plantilla senior en tamaño Carta con tarjeta de contacto superior, métricas clave y trayectoria en bloques separados.',
+    paperPreset: 'Carta',
+    orientation: 'vertical',
+    badge: 'CV · Carta · Senior',
+  },
+  {
+    id: 'foto-identidad',
+    name: 'Foto de Identidad (Frente y Reverso)',
+    category: 'personal',
+    description: 'Asistente interactivo para subir, recortar y ajustar el frente y reverso de tu identificación al mismo tamaño físico listo para imprimir.',
     paperPreset: 'A4',
     orientation: 'vertical',
-    badge: 'CV · Senior',
+    badge: 'ID · 2 caras',
+  },
+  {
+    id: 'carta-renuncia',
+    name: 'Carta de Renuncia',
+    category: 'documentos',
+    description: 'Formato formal de renuncia voluntaria con fecha de aviso, agradecimientos y espacio de firma.',
+    paperPreset: 'Carta',
+    orientation: 'vertical',
+    badge: 'Formal · Nueva',
+  },
+  {
+    id: 'acta-reunion',
+    name: 'Acta / Minuta de Reunión',
+    category: 'documentos',
+    description: 'Registro estructurado de asistentes, agenda, acuerdos, responsables y fecha de seguimiento.',
+    paperPreset: 'A4',
+    orientation: 'vertical',
+    badge: 'Minuta · Nueva',
+  },
+  {
+    id: 'recibo-pago',
+    name: 'Recibo de Pago',
+    category: 'documentos',
+    description: 'Comprobante comercial numerado con monto, concepto, método de pago y líneas de firma.',
+    paperPreset: 'A4',
+    orientation: 'vertical',
+    badge: 'Recibo · Nuevo',
+  },
+  {
+    id: 'diploma-moderno',
+    name: 'Diploma Moderno',
+    category: 'educativo',
+    description: 'Certificado contemporáneo horizontal con franja lateral acentuada, sello geométrico y firmas.',
+    paperPreset: 'A4',
+    orientation: 'horizontal',
+    badge: 'Diploma · Nuevo',
+  },
+  {
+    id: 'invitacion-evento',
+    name: 'Invitación de Evento',
+    category: 'marketing',
+    description: 'Tarjeta elegante para eventos sociales o corporativos con cabecera degradada y bloque de fecha.',
+    paperPreset: 'A4',
+    orientation: 'vertical',
+    badge: 'Evento · Nuevo',
   },
   {
     id: 'carta-formal',
@@ -237,6 +300,208 @@ export interface TemplateCustomizationOptions {
   primaryTitle?: string;
   subtitleRole?: string;
   contactLine?: string;
+}
+
+export interface CvEntryRow {
+  label: string;
+  value: string;
+}
+
+export type CvGender = 'masculino' | 'femenino';
+
+export interface CvQuestionnaireData {
+  gender?: CvGender;
+  fullName: string;
+  roleTitle: string;
+  address: string;
+  phone: string;
+  email: string;
+  photoAssetId?: string;
+  objective: string;
+  birthDate: string;
+  birthPlace: string;
+  documentId: string;
+  nationality: string;
+  maritalStatus: string;
+  education: CvEntryRow[];
+  experience: CvEntryRow[];
+  skills: string;
+  languages: string;
+  references: CvEntryRow[];
+}
+
+export const DEFAULT_CV_QUESTIONNAIRE: CvQuestionnaireData = {
+  gender: 'masculino',
+  fullName: 'Nombre Completo del Candidato',
+  roleTitle: 'ESPECIALISTA EN SERVICIO Y OPERACIONES',
+  address: 'Calle Ejemplo #123, Sector Centro, Ciudad',
+  phone: '(000) 000-0000',
+  email: 'correo@ejemplo.com',
+  objective:
+    'Aportar mis conocimientos, aptitudes y experiencia para el crecimiento de la institución que requiera mis servicios, alcanzando un desarrollo constante tanto en el plano laboral como profesional.',
+  birthDate: '15 de Enero de 2000',
+  birthPlace: 'Ciudad, País',
+  documentId: '000-0000000-0',
+  nationality: 'Dominicano',
+  maritalStatus: 'Soltero',
+  education: [
+    { label: 'Bachillerato / Secundaria', value: 'Centro Educativo Ejemplo' },
+    { label: 'Técnico en Informática', value: 'Instituto de Formación Ejemplo' },
+  ],
+  experience: [
+    { label: 'Servicio al cliente', value: 'Empresa Ejemplo · 2023 — 2025' },
+  ],
+  skills: 'Atención al cliente, Trabajo en equipo, Ofimática, Organización',
+  languages: 'Español (Nativo), Inglés (Básico)',
+  references: [
+    { label: 'Sr. Referencia 1', value: 'Tel.: (000) 000-0001' },
+    { label: 'Sra. Referencia 2', value: 'Tel.: (000) 000-0002' },
+  ],
+};
+
+const GENDER_WORD_PAIRS: Array<[string, string]> = [
+  ['Soltero', 'Soltera'],
+  ['Casado', 'Casada'],
+  ['Divorciado', 'Divorciada'],
+  ['Viudo', 'Viuda'],
+  ['Separado', 'Separada'],
+  ['Comprometido', 'Comprometida'],
+  ['Dominicano', 'Dominicana'],
+  ['Mexicano', 'Mexicana'],
+  ['Colombiano', 'Colombiana'],
+  ['Venezolano', 'Venezolana'],
+  ['Cubano', 'Cubana'],
+  ['Argentino', 'Argentina'],
+  ['Chileno', 'Chilena'],
+  ['Peruano', 'Peruana'],
+  ['Ecuatoriano', 'Ecuatoriana'],
+  ['Español', 'Española'],
+  ['Puertorriqueño', 'Puertorriqueña'],
+  ['Panameño', 'Panameña'],
+  ['Hondureño', 'Hondureña'],
+  ['Salvadoreño', 'Salvadoreña'],
+  ['Guatemalteco', 'Guatemalteca'],
+  ['Nicaragüense', 'Nicaragüense'],
+  ['Paraguayo', 'Paraguaya'],
+  ['Uruguayo', 'Uruguaya'],
+  ['Boliviano', 'Boliviana'],
+  ['Técnico', 'Técnica'],
+  ['Licenciado', 'Licenciada'],
+  ['Ingeniero', 'Ingeniera'],
+  ['Abogado', 'Abogada'],
+  ['Administrador', 'Administradora'],
+  ['Contador', 'Contadora'],
+  ['Diseñador', 'Diseñadora'],
+  ['Desarrollador', 'Desarrolladora'],
+  ['Programador', 'Programadora'],
+  ['Secretario', 'Secretaria'],
+  ['Vendedor', 'Vendedora'],
+  ['Cajero', 'Cajera'],
+  ['Enfermero', 'Enfermera'],
+  ['Médico', 'Médica'],
+  ['Profesor', 'Profesora'],
+  ['Maestro', 'Maestra'],
+  ['Psicólogo', 'Psicóloga'],
+  ['Arquitecto', 'Arquitecta'],
+  ['Candidato', 'Candidata'],
+  ['Interesado', 'Interesada'],
+  ['Responsable y comprometido', 'Responsable y comprometida'],
+  ['Nativo', 'Nativa'],
+  ['Hijo', 'Hija'],
+];
+
+function applyCasePattern(source: string, target: string): string {
+  if (source === source.toUpperCase() && source.length > 1) return target.toUpperCase();
+  if (source[0] === source[0].toUpperCase()) {
+    return target.charAt(0).toUpperCase() + target.slice(1);
+  }
+  return target.toLowerCase();
+}
+
+export function adaptCvGenderText(value: string, gender: CvGender): string {
+  if (!value) return value;
+  let out = value;
+  // Normalize slash forms first
+  out = out.replace(/\bSoltero\/a\b/gi, (m) =>
+    applyCasePattern(m.slice(0, 7), gender === 'femenino' ? 'Soltera' : 'Soltero')
+  );
+  out = out.replace(/\bCasado\/a\b/gi, (m) =>
+    applyCasePattern(m.slice(0, 6), gender === 'femenino' ? 'Casada' : 'Casado')
+  );
+  out = out.replace(/\bDivorciado\/a\b/gi, (m) =>
+    applyCasePattern(m.slice(0, 10), gender === 'femenino' ? 'Divorciada' : 'Divorciado')
+  );
+  out = out.replace(/\bViudo\/a\b/gi, (m) =>
+    applyCasePattern(m.slice(0, 5), gender === 'femenino' ? 'Viuda' : 'Viudo')
+  );
+  out = out.replace(/\bdel Candidato\b/gi, gender === 'femenino' ? 'de la Candidata' : 'del Candidato');
+  out = out.replace(/\bde la Candidata\b/gi, gender === 'femenino' ? 'de la Candidata' : 'del Candidato');
+
+  for (const [masc, fem] of GENDER_WORD_PAIRS) {
+    if (masc === fem) continue;
+    const from = gender === 'femenino' ? masc : fem;
+    const to = gender === 'femenino' ? fem : masc;
+    const escaped = from.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const regex = new RegExp(`(?<![\\p{L}])${escaped}(?![\\p{L}])`, 'giu');
+    out = out.replace(regex, (match) => applyCasePattern(match, to));
+  }
+  return out;
+}
+
+export function getDefaultCvDataForGender(gender: CvGender): CvQuestionnaireData {
+  if (gender === 'femenino') {
+    return {
+      ...DEFAULT_CV_QUESTIONNAIRE,
+      gender: 'femenino',
+      fullName: 'Nombre Completo de la Candidata',
+      roleTitle: 'ESPECIALISTA EN SERVICIO Y OPERACIONES',
+      nationality: 'Dominicana',
+      maritalStatus: 'Soltera',
+      objective:
+        'Aportar mis conocimientos, aptitudes y experiencia para el crecimiento de la institución que requiera mis servicios, desarrollándome como profesional comprometida, organizada y orientada a resultados.',
+      education: [
+        { label: 'Bachillerato / Secundaria', value: 'Centro Educativo Ejemplo' },
+        { label: 'Técnica en Informática', value: 'Instituto de Formación Ejemplo' },
+      ],
+      experience: [
+        { label: 'Servicio al cliente', value: 'Empresa Ejemplo · 2023 — 2025' },
+      ],
+      languages: 'Español (Nativo), Inglés (Básico)',
+      references: [
+        { label: 'Sra. Referencia 1', value: 'Tel.: (000) 000-0001' },
+        { label: 'Sr. Referencia 2', value: 'Tel.: (000) 000-0002' },
+      ],
+    };
+  }
+  return {
+    ...DEFAULT_CV_QUESTIONNAIRE,
+    gender: 'masculino',
+  };
+}
+
+export function adaptCvDataToGender(
+  data: CvQuestionnaireData,
+  gender: CvGender
+): CvQuestionnaireData {
+  return {
+    ...data,
+    gender,
+    fullName: adaptCvGenderText(data.fullName, gender),
+    roleTitle: adaptCvGenderText(data.roleTitle, gender),
+    objective: adaptCvGenderText(data.objective, gender),
+    nationality: adaptCvGenderText(data.nationality, gender),
+    maritalStatus: adaptCvGenderText(data.maritalStatus, gender),
+    education: data.education.map((r) => ({
+      label: adaptCvGenderText(r.label, gender),
+      value: adaptCvGenderText(r.value, gender),
+    })),
+    experience: data.experience.map((r) => ({
+      label: adaptCvGenderText(r.label, gender),
+      value: adaptCvGenderText(r.value, gender),
+    })),
+    skills: adaptCvGenderText(data.skills, gender),
+    languages: adaptCvGenderText(data.languages, gender),
+  };
 }
 
 function escapeTplHtml(value: string): string {
@@ -1516,6 +1781,288 @@ export function buildPageFromStarterTemplate(
           '<p><span style="color:#64748B;font-size:10pt">Edición 2026 · Documento ejecutivo</span></p>',
       })
     );
+  } else if (templateId === 'cv-clasico-banda') {
+    basePage.title = 'CV Clásico Banda Azul';
+    const previewData: CvQuestionnaireData = {
+      ...DEFAULT_CV_QUESTIONNAIRE,
+      fullName: customTitle || DEFAULT_CV_QUESTIONNAIRE.fullName,
+      roleTitle: '',
+      email: '',
+      phone: customContact || DEFAULT_CV_QUESTIONNAIRE.phone,
+    };
+    elements.push(
+      ...buildClassicBandCvElements({
+        widthMm: w,
+        heightMm: h,
+        primaryColor: accent || '#0D67AC',
+        data: previewData,
+      })
+    );
+  } else if (templateId === 'foto-identidad') {
+    basePage.title = 'Foto de Identidad (Frente y Reverso)';
+    const primaryCol = accent || '#1D4ED8';
+    elements.push(
+      makeShape({
+        name: 'Marco Frente ID',
+        shapeType: 'rounded-rect',
+        centerXMm: w / 2,
+        centerYMm: 84,
+        widthMm: 85.6,
+        heightMm: 53.98,
+        cornerRadiusMm: 3.18,
+        fill: { type: 'solid', color: '#F1F5F9' },
+        stroke: { enabled: true, color: primaryCol, widthMm: 0.45, style: 'dashed' },
+      }),
+      makeText({
+        name: 'Texto Frente ID',
+        centerXMm: w / 2,
+        centerYMm: 84,
+        widthMm: 76,
+        heightMm: 28,
+        verticalAlign: 'middle',
+        html: `<p style="text-align:center"><span style="color:${primaryCol};font-size:10pt;font-weight:700">FRENTE DE IDENTIFICACIÓN</span><br/><span style="color:#475569;font-size:8pt">85.6 × 53.98 mm · Tamaño exacto</span></p>`,
+      }),
+      makeShape({
+        name: 'Marco Reverso ID',
+        shapeType: 'rounded-rect',
+        centerXMm: w / 2,
+        centerYMm: 162,
+        widthMm: 85.6,
+        heightMm: 53.98,
+        cornerRadiusMm: 3.18,
+        fill: { type: 'solid', color: '#F1F5F9' },
+        stroke: { enabled: true, color: '#64748B', widthMm: 0.45, style: 'dashed' },
+      }),
+      makeText({
+        name: 'Texto Reverso ID',
+        centerXMm: w / 2,
+        centerYMm: 162,
+        widthMm: 76,
+        heightMm: 28,
+        verticalAlign: 'middle',
+        html: '<p style="text-align:center"><span style="color:#334155;font-size:10pt;font-weight:700">REVERSO DE IDENTIFICACIÓN</span><br/><span style="color:#475569;font-size:8pt">85.6 × 53.98 mm · Mismo tamaño</span></p>',
+      })
+    );
+  } else if (templateId === 'carta-renuncia') {
+    basePage.title = 'Carta de Renuncia';
+    basePage.marginsMm = { top: 36, right: 24, bottom: 24, left: 24 };
+    const primaryCol = accent || '#1E293B';
+    elements.push(
+      makeShape({
+        name: 'Banda Superior Renuncia',
+        shapeType: 'rect',
+        centerXMm: w / 2,
+        centerYMm: 4,
+        widthMm: w,
+        heightMm: 8,
+        fill: { type: 'solid', color: primaryCol },
+        stroke: { enabled: false, color: 'transparent', widthMm: 0, style: 'solid' },
+      }),
+      makeText({
+        name: 'Título Renuncia',
+        centerXMm: w / 2,
+        centerYMm: 22,
+        widthMm: w - 48,
+        heightMm: 16,
+        html: `<p><span style="color:${primaryCol};font-size:15pt;font-weight:700;letter-spacing:1px">${customTitle || 'CARTA DE RENUNCIA VOLUNTARIA'}</span></p>`,
+      })
+    );
+    basePage.documentContent = {
+      enabled: true,
+      html:
+        '<p style="text-align:right;font-family:Arial,Helvetica,sans-serif;font-size:11pt;color:#475569;margin-bottom:16pt;">Ciudad, a ___ de __________ de 2026</p>' +
+        '<p style="font-family:Arial,Helvetica,sans-serif;font-size:11.5pt;color:#0F172A;line-height:1.45;margin-bottom:14pt;"><strong>Atención: [Nombre del Director / RR.HH.]</strong><br/>[Nombre de la Empresa]<br/>Presente.</p>' +
+        '<p style="font-family:Arial,Helvetica,sans-serif;font-size:11.5pt;color:#1E293B;line-height:1.6;margin-bottom:12pt;text-align:justify;">Por medio de la presente le comunico de manera formal mi decisión de presentar mi <strong>renuncia voluntaria</strong> al cargo de <strong>[Puesto actual]</strong>, la cual tendrá efecto a partir del día <strong>[Último día laboral]</strong>.</p>' +
+        '<p style="font-family:Arial,Helvetica,sans-serif;font-size:11.5pt;color:#1E293B;line-height:1.6;margin-bottom:12pt;text-align:justify;">Agradezco sinceramente la oportunidad, la confianza brindada y el aprendizaje obtenido durante el tiempo que formé parte de esta organización. Durante este periodo de transición, quedo a entera disposición para entregar mis responsabilidades de forma ordenada.</p>' +
+        '<p style="font-family:Arial,Helvetica,sans-serif;font-size:11.5pt;color:#1E293B;line-height:1.6;margin-bottom:32pt;">Sin más por el momento, les deseo el mayor de los éxitos en sus proyectos futuros.</p>' +
+        '<p style="text-align:center;font-family:Arial,Helvetica,sans-serif;font-size:11pt;color:#0F172A;line-height:1.5;">Atentamente,<br/><br/>______________________________<br/><strong>[Nombre completo del empleado]</strong><br/><span style="color:#64748B;font-size:10pt;">Documento: [Número] · Tel.: [Teléfono]</span></p>',
+    };
+  } else if (templateId === 'acta-reunion') {
+    basePage.title = 'Acta de Reunión';
+    const primaryCol = accent || '#0F766E';
+    elements.push(
+      makeShape({
+        name: 'Cabecera Acta',
+        shapeType: 'rounded-rect',
+        centerXMm: w / 2,
+        centerYMm: 26,
+        widthMm: w - 28,
+        heightMm: 26,
+        cornerRadiusMm: 4,
+        fill: { type: 'linear', color: primaryCol, secondaryColor: '#0F172A', angle: 120 },
+        stroke: { enabled: false, color: 'transparent', widthMm: 0, style: 'solid' },
+      }),
+      makeText({
+        name: 'Título Acta',
+        centerXMm: w / 2,
+        centerYMm: 26,
+        widthMm: w - 38,
+        heightMm: 18,
+        verticalAlign: 'middle',
+        html: `<p><span style="color:#FFFFFF;font-size:17pt;font-weight:700">${customTitle || 'ACTA / MINUTA DE REUNIÓN'}</span></p><p><span style="color:#CCFBF1;font-size:9.5pt">${customRole || 'Fecha: ___/___/2026 · Hora: __:__ · Lugar / Enlace: ________'}</span></p>`,
+      }),
+      makeText({
+        name: 'Cuerpo Acta',
+        centerXMm: w / 2,
+        centerYMm: 158,
+        widthMm: w - 28,
+        heightMm: 215,
+        html:
+          `<p><span style="color:${primaryCol};font-size:10pt;font-weight:700;letter-spacing:1px">1. ASISTENTES</span></p>` +
+          '<p style="color:#334155;font-size:9.8pt;margin-bottom:10pt;">• [Nombre 1 — Cargo]<br/>• [Nombre 2 — Cargo]<br/>• [Nombre 3 — Cargo]</p>' +
+          `<p><span style="color:${primaryCol};font-size:10pt;font-weight:700;letter-spacing:1px">2. ORDEN DEL DÍA</span></p>` +
+          '<ol style="color:#334155;font-size:9.8pt;margin-bottom:12pt;"><li>Revisión de avances del periodo anterior.</li><li>Definición de prioridades y entregables clave.</li><li>Asignación de responsables y fechas límite.</li></ol>' +
+          `<p><span style="color:${primaryCol};font-size:10pt;font-weight:700;letter-spacing:1px">3. ACUERDOS Y COMPROMISOS</span></p>` +
+          '<table style="border-collapse:collapse;width:100%;font-size:9.5pt;margin-top:4pt;"><thead><tr style="background:#F1F5F9;"><th style="border:1px solid #CBD5E1;padding:6px;text-align:left;">Acuerdo / Acción</th><th style="border:1px solid #CBD5E1;padding:6px;width:24%;text-align:left;">Responsable</th><th style="border:1px solid #CBD5E1;padding:6px;width:18%;text-align:center;">Fecha</th></tr></thead>' +
+          '<tbody><tr><td style="border:1px solid #E2E8F0;padding:8px;">&nbsp;</td><td style="border:1px solid #E2E8F0;padding:8px;">&nbsp;</td><td style="border:1px solid #E2E8F0;padding:8px;">&nbsp;</td></tr>' +
+          '<tr><td style="border:1px solid #E2E8F0;padding:8px;">&nbsp;</td><td style="border:1px solid #E2E8F0;padding:8px;">&nbsp;</td><td style="border:1px solid #E2E8F0;padding:8px;">&nbsp;</td></tr>' +
+          '<tr><td style="border:1px solid #E2E8F0;padding:8px;">&nbsp;</td><td style="border:1px solid #E2E8F0;padding:8px;">&nbsp;</td><td style="border:1px solid #E2E8F0;padding:8px;">&nbsp;</td></tr></tbody></table>' +
+          '<p style="margin-top:16pt;font-size:9.5pt;color:#475569;"><strong>Próxima reunión:</strong> ___/___/2026 a las __:__ hrs.</p>',
+      })
+    );
+  } else if (templateId === 'recibo-pago') {
+    basePage.title = 'Recibo de Pago';
+    const primaryCol = accent || '#1D4ED8';
+    elements.push(
+      makeShape({
+        name: 'Marco Recibo',
+        shapeType: 'rounded-rect',
+        centerXMm: w / 2,
+        centerYMm: 86,
+        widthMm: w - 24,
+        heightMm: 124,
+        cornerRadiusMm: 5,
+        fill: { type: 'solid', color: '#FFFFFF' },
+        stroke: { enabled: true, color: primaryCol, widthMm: 0.7, style: 'solid' },
+      }),
+      makeShape({
+        name: 'Franja Recibo',
+        shapeType: 'rounded-rect',
+        centerXMm: w / 2,
+        centerYMm: 38,
+        widthMm: w - 24,
+        heightMm: 28,
+        cornerRadiusMm: 4,
+        fill: { type: 'linear', color: primaryCol, secondaryColor: '#0F172A', angle: 135 },
+        stroke: { enabled: false, color: 'transparent', widthMm: 0, style: 'solid' },
+      }),
+      makeText({
+        name: 'Encabezado Recibo',
+        centerXMm: w / 2,
+        centerYMm: 38,
+        widthMm: w - 38,
+        heightMm: 20,
+        verticalAlign: 'middle',
+        html: `<p><span style="color:#FFFFFF;font-size:17pt;font-weight:700">${customTitle || 'RECIBO DE PAGO'}</span> <span style="color:#DBEAFE;font-size:10pt">&nbsp;&nbsp;N.º 0001</span></p><p><span style="color:#E2E8F0;font-size:9pt">${customRole || 'Comprobante comercial de pago recibido'}</span></p>`,
+      }),
+      makeText({
+        name: 'Detalle Recibo',
+        centerXMm: w / 2,
+        centerYMm: 98,
+        widthMm: w - 40,
+        heightMm: 86,
+        html:
+          '<p style="font-size:10.5pt;color:#0F172A;line-height:2;"><strong>Fecha:</strong> ___ / ___ / 2026 &nbsp;&nbsp;&nbsp;&nbsp;&nbsp; <strong>Monto:</strong> $ __________________</p>' +
+          '<p style="font-size:10.5pt;color:#0F172A;line-height:2;"><strong>Recibí de:</strong> ________________________________________________</p>' +
+          '<p style="font-size:10.5pt;color:#0F172A;line-height:2;"><strong>La suma de:</strong> ______________________________________________</p>' +
+          '<p style="font-size:10.5pt;color:#0F172A;line-height:2;"><strong>Por concepto de:</strong> __________________________________________</p>' +
+          '<p style="font-size:10pt;color:#475569;margin-top:6pt;"><strong>Método de pago:</strong> &nbsp;☐ Efectivo &nbsp;&nbsp;☐ Transferencia &nbsp;&nbsp;☐ Tarjeta &nbsp;&nbsp;☐ Cheque</p>' +
+          '<p style="text-align:center;margin-top:26pt;font-size:9.5pt;color:#334155;">__________________________ &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; __________________________<br/>Firma quien entrega &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; Firma quien recibe</p>',
+      })
+    );
+  } else if (templateId === 'diploma-moderno') {
+    basePage.title = 'Diploma Moderno';
+    const primaryCol = accent || '#6D28D9';
+    const secCol = secondary || '#0EA5E9';
+    elements.push(
+      makeShape({
+        name: 'Franja Izquierda Diploma',
+        shapeType: 'rect',
+        centerXMm: 14,
+        centerYMm: h / 2,
+        widthMm: 28,
+        heightMm: h,
+        fill: { type: 'linear', color: primaryCol, secondaryColor: secCol, angle: 180 },
+        stroke: { enabled: false, color: 'transparent', widthMm: 0, style: 'solid' },
+      }),
+      makeShape({
+        name: 'Marco Interior Diploma',
+        shapeType: 'rounded-rect',
+        centerXMm: w / 2 + 12,
+        centerYMm: h / 2,
+        widthMm: w - 48,
+        heightMm: h - 26,
+        cornerRadiusMm: 4,
+        fill: { type: 'solid', color: '#FFFFFF' },
+        stroke: { enabled: true, color: '#CBD5E1', widthMm: 0.6, style: 'solid' },
+      }),
+      makeText({
+        name: 'Contenido Diploma',
+        centerXMm: w / 2 + 12,
+        centerYMm: h / 2 - 4,
+        widthMm: w - 76,
+        heightMm: 120,
+        verticalAlign: 'middle',
+        html:
+          `<p style="text-align:center"><span style="color:${primaryCol};font-size:12pt;font-weight:700;letter-spacing:3px">DIPLOMA DE EXCELENCIA</span></p>` +
+          `<p style="text-align:center;margin-top:10pt"><span style="color:#475569;font-size:11pt">Se otorga el presente reconocimiento a:</span></p>` +
+          `<p style="text-align:center;margin-top:8pt"><span style="color:#0F172A;font-size:32pt;font-weight:700;font-family:'Times New Roman',Georgia,serif">${customTitle || 'Nombre del Participante'}</span></p>` +
+          `<p style="text-align:center;margin-top:10pt"><span style="color:#334155;font-size:12pt">${customRole || 'Por su destacada participación y aprovechamiento en el programa formativo 2026.'}</span></p>` +
+          '<p style="text-align:center;margin-top:26pt;font-size:10pt;color:#475569;">_______________________ &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; _______________________<br/>Dirección General &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; Coordinación Académica</p>',
+      })
+    );
+  } else if (templateId === 'invitacion-evento') {
+    basePage.title = 'Invitación de Evento';
+    const primaryCol = accent || '#9F1239';
+    const secCol = secondary || '#1E1B4B';
+    elements.push(
+      makeShape({
+        name: 'Cabecera Invitación',
+        shapeType: 'rounded-rect',
+        centerXMm: w / 2,
+        centerYMm: 64,
+        widthMm: w - 26,
+        heightMm: 96,
+        cornerRadiusMm: 8,
+        fill: { type: 'linear', color: secCol, secondaryColor: primaryCol, angle: 135 },
+        stroke: { enabled: false, color: 'transparent', widthMm: 0, style: 'solid' },
+      }),
+      makeText({
+        name: 'Titular Invitación',
+        centerXMm: w / 2,
+        centerYMm: 64,
+        widthMm: w - 48,
+        heightMm: 74,
+        verticalAlign: 'middle',
+        html:
+          '<p style="text-align:center"><span style="color:#FDE68A;font-size:10.5pt;font-weight:700;letter-spacing:2.5px">INVITACIÓN EXCLUSIVA</span></p>' +
+          `<p style="text-align:center;margin-top:8pt"><span style="color:#FFFFFF;font-size:29pt;font-weight:700">${customTitle || 'Gala Anual 2026'}</span></p>` +
+          `<p style="text-align:center;margin-top:6pt"><span style="color:#F1F5F9;font-size:12pt">${customRole || 'Un encuentro para celebrar logros y nuevas alianzas'}</span></p>`,
+      }),
+      makeShape({
+        name: 'Tarjeta Detalles Evento',
+        shapeType: 'rounded-rect',
+        centerXMm: w / 2,
+        centerYMm: 186,
+        widthMm: w - 36,
+        heightMm: 96,
+        cornerRadiusMm: 6,
+        fill: { type: 'solid', color: '#FAFAFC' },
+        stroke: { enabled: true, color: primaryCol, widthMm: 0.5, style: 'solid' },
+      }),
+      makeText({
+        name: 'Detalles Invitación',
+        centerXMm: w / 2,
+        centerYMm: 186,
+        widthMm: w - 58,
+        heightMm: 74,
+        verticalAlign: 'middle',
+        html:
+          `<p style="text-align:center"><span style="color:${primaryCol};font-size:11pt;font-weight:700;letter-spacing:1.5px">FECHA Y HORA</span><br/><span style="color:#0F172A;font-size:14pt;font-weight:600">Viernes 18 de Diciembre · 19:30 hrs</span></p>` +
+          `<p style="text-align:center;margin-top:12pt"><span style="color:${primaryCol};font-size:11pt;font-weight:700;letter-spacing:1.5px">LUGAR</span><br/><span style="color:#334155;font-size:12pt">${customContact || 'Salón Panorámico · Centro de Convenciones'}</span></p>` +
+          '<p style="text-align:center;margin-top:12pt"><span style="color:#64748B;font-size:9.5pt">Favor de confirmar asistencia · Código de vestimenta: Formal</span></p>',
+      })
+    );
   }
 
   basePage.elements = elements;
@@ -1634,4 +2181,413 @@ export function buildProjectPagesFromStarterTemplate(
   }
 
   return [buildPageFromStarterTemplate(templateId, options, customization)];
+}
+
+function buildClassicBandCvElements(params: {
+  widthMm: number;
+  heightMm: number;
+  primaryColor: string;
+  data: CvQuestionnaireData;
+}): PageElement[] {
+  const { widthMm: w, heightMm: h, primaryColor, data } = params;
+  const serif = "'Times New Roman',Times,Georgia,serif";
+  const displaySans = "'Century Gothic','Montserrat','Plus Jakarta Sans','DM Sans',Arial,sans-serif";
+  const hasPhoto = Boolean(data.photoAssetId);
+
+  // Classic frame coordinates matching exact reference proportions
+  const outerMargin = 4.2;
+  const topBandTop = 4.2;
+  const topBandH = 14.2;
+  const topBandBottom = topBandTop + topBandH;
+  const outerBarLeft = outerMargin;
+  const outerBarW = 6.6;
+  const innerBarLeft = outerBarLeft + outerBarW + 2.4;
+  const innerBarW = 16.5;
+  const leftInnerLineX = innerBarLeft + innerBarW + 2.2;
+  const rightOuterLineX = w - 4.6;
+  const rightInnerLineX = w - 7.6;
+
+  // Content area spans symmetrically inside the inner hairline frame
+  const contentLeft = leftInnerLineX + 6.5;
+  const contentRight = rightInnerLineX - 6.5;
+  const contentW = Math.max(90, contentRight - contentLeft);
+  const contentCx = contentLeft + contentW / 2;
+
+  const elements: PageElement[] = [
+    // Top horizontal solid band
+    makeShape({
+      name: 'Banda Superior CV',
+      shapeType: 'rect',
+      centerXMm: (outerMargin + (w - outerMargin)) / 2,
+      centerYMm: topBandTop + topBandH / 2,
+      widthMm: w - outerMargin * 2,
+      heightMm: topBandH,
+      fill: { type: 'solid', color: primaryColor },
+      stroke: { enabled: false, color: 'transparent', widthMm: 0, style: 'solid' },
+    }),
+    // Left vertical outer narrow bar
+    makeShape({
+      name: 'Franja Izquierda Exterior',
+      shapeType: 'rect',
+      centerXMm: outerBarLeft + outerBarW / 2,
+      centerYMm: (topBandTop + (h - outerMargin)) / 2,
+      widthMm: outerBarW,
+      heightMm: h - topBandTop - outerMargin,
+      fill: { type: 'solid', color: primaryColor },
+      stroke: { enabled: false, color: 'transparent', widthMm: 0, style: 'solid' },
+    }),
+    // Left vertical inner wide bar
+    makeShape({
+      name: 'Franja Izquierda Interior',
+      shapeType: 'rect',
+      centerXMm: innerBarLeft + innerBarW / 2,
+      centerYMm: (topBandTop + (h - outerMargin)) / 2,
+      widthMm: innerBarW,
+      heightMm: h - topBandTop - outerMargin,
+      fill: { type: 'solid', color: primaryColor },
+      stroke: { enabled: false, color: 'transparent', widthMm: 0, style: 'solid' },
+    }),
+    // Thin white horizontal crossing gap along bottom of top band (matches classic double bar)
+    makeShape({
+      name: 'Separador Blanco Horizontal',
+      shapeType: 'rect',
+      centerXMm: w / 2,
+      centerYMm: topBandBottom - 2.0,
+      widthMm: w - outerMargin * 2 + 0.4,
+      heightMm: 1.5,
+      fill: { type: 'solid', color: '#FFFFFF' },
+      stroke: { enabled: false, color: 'transparent', widthMm: 0, style: 'solid' },
+    }),
+    // White vertical crossing gaps cutting cleanly through the top band on the left & right
+    makeShape({
+      name: 'Separador Blanco Vertical Izq',
+      shapeType: 'rect',
+      centerXMm: outerBarLeft + outerBarW + 1.2,
+      centerYMm: (topBandTop + (h - outerMargin)) / 2,
+      widthMm: 2.2,
+      heightMm: h - topBandTop - outerMargin,
+      fill: { type: 'solid', color: '#FFFFFF' },
+      stroke: { enabled: false, color: 'transparent', widthMm: 0, style: 'solid' },
+    }),
+    makeShape({
+      name: 'Separador Blanco Vertical Der',
+      shapeType: 'rect',
+      centerXMm: rightInnerLineX + 1.5,
+      centerYMm: (topBandTop + (h - outerMargin)) / 2,
+      widthMm: 2.0,
+      heightMm: h - topBandTop - outerMargin,
+      fill: { type: 'solid', color: '#FFFFFF' },
+      stroke: { enabled: false, color: 'transparent', widthMm: 0, style: 'solid' },
+    }),
+    // Inner blue hairline top border
+    makeShape({
+      name: 'Línea Superior Interna',
+      shapeType: 'line',
+      centerXMm: (leftInnerLineX + rightInnerLineX) / 2,
+      centerYMm: topBandBottom + 2.6,
+      widthMm: rightInnerLineX - leftInnerLineX,
+      heightMm: 0.6,
+      fill: { type: 'none', color: 'transparent' },
+      stroke: { enabled: true, color: primaryColor, widthMm: 0.55, style: 'solid' },
+    }),
+    // Inner blue hairline left vertical border
+    makeShape({
+      name: 'Línea Izquierda Interna',
+      shapeType: 'line',
+      centerXMm: leftInnerLineX,
+      centerYMm: (topBandBottom + 2.6 + (h - outerMargin)) / 2,
+      widthMm: 0.6,
+      heightMm: h - outerMargin - (topBandBottom + 2.6),
+      fill: { type: 'none', color: 'transparent' },
+      stroke: { enabled: true, color: primaryColor, widthMm: 0.55, style: 'solid' },
+    }),
+    // Double thin right vertical blue frame lines
+    makeShape({
+      name: 'Marco Vertical Derecho Interior',
+      shapeType: 'line',
+      centerXMm: rightInnerLineX,
+      centerYMm: (topBandTop + (h - outerMargin)) / 2,
+      widthMm: 0.6,
+      heightMm: h - topBandTop - outerMargin,
+      fill: { type: 'none', color: 'transparent' },
+      stroke: { enabled: true, color: primaryColor, widthMm: 0.55, style: 'solid' },
+    }),
+    makeShape({
+      name: 'Marco Vertical Derecho Exterior',
+      shapeType: 'line',
+      centerXMm: rightOuterLineX,
+      centerYMm: (topBandTop + (h - outerMargin)) / 2,
+      widthMm: 0.5,
+      heightMm: h - topBandTop - outerMargin,
+      fill: { type: 'none', color: 'transparent' },
+      stroke: { enabled: true, color: primaryColor, widthMm: 0.4, style: 'solid' },
+    }),
+  ];
+
+  // Top-left photo ONLY rendered when the user actually uploaded a photo (no empty box!)
+  if (hasPhoto && data.photoAssetId) {
+    elements.push(
+      makeImage({
+        name: 'Foto Candidato',
+        assetId: data.photoAssetId,
+        centerXMm: outerMargin + 17.5,
+        centerYMm: 26.8,
+        widthMm: 35,
+        heightMm: 43,
+        cornerRadiusMm: 0,
+        border: { enabled: true, color: '#FFFFFF', widthMm: 0.9, style: 'solid' },
+      })
+    );
+  }
+
+  // Exact header typography: geometric bold sans Name + centered Times New Roman address & Cel.
+  const nameSafe = escapeTplHtml(data.fullName.trim() || DEFAULT_CV_QUESTIONNAIRE.fullName);
+  const addressSafe = escapeTplHtml(data.address.trim());
+  const rawPhone = data.phone.trim();
+  const phoneLine = rawPhone
+    ? /^(cel|tel)/i.test(rawPhone)
+      ? escapeTplHtml(rawPhone)
+      : `Cel. ${escapeTplHtml(rawPhone)}`
+    : '';
+  const emailSafe = data.email.trim() ? escapeTplHtml(data.email.trim()) : '';
+
+  const contactLines = [addressSafe, phoneLine, emailSafe].filter(Boolean);
+  const headerTopY = hasPhoto ? 24 : 26;
+  const headerHeightMm = contactLines.length >= 3 ? 31 : 27;
+
+  // Header is centered symmetrically across the white body area in BOTH photo and no-photo modes
+  elements.push(
+    makeText({
+      name: 'Encabezado Nombre CV',
+      centerXMm: contentCx,
+      centerYMm: headerTopY + headerHeightMm / 2,
+      widthMm: contentW,
+      heightMm: headerHeightMm,
+      verticalAlign: 'middle',
+      html:
+        `<p style="text-align:center;margin:0 0 4pt 0;line-height:1.1"><span style="color:#000000;font-size:${nameSafe.length > 30 ? '18.5' : '21'}pt;font-weight:700;font-family:${displaySans};letter-spacing:-0.2px">${nameSafe}</span></p>` +
+        (contactLines.length > 0
+          ? `<p style="text-align:center;margin:0;line-height:1.32"><span style="color:#000000;font-size:10.5pt;font-weight:400;font-family:${serif}">${contactLines.join('<br/>')}</span></p>`
+          : ''),
+    })
+  );
+
+  // Rigid borderless table matching exact ':' alignment & Times New Roman weights
+  const buildClassicRows = (rows: CvEntryRow[], boldValues = false) =>
+    '<table style="width:100%;border-collapse:collapse;margin-top:5pt;">' +
+    rows
+      .map(
+        (r) =>
+          `<tr>` +
+          `<td style="width:41%;padding:3.2pt 4pt 3.2pt 0;font-family:${serif};font-size:11.5pt;font-weight:700;color:#000000;border:none;vertical-align:top;">${escapeTplHtml(r.label)}</td>` +
+          `<td style="width:4%;padding:3.2pt 2pt;font-family:${serif};font-size:11.5pt;font-weight:700;color:#000000;text-align:center;border:none;vertical-align:top;">:</td>` +
+          `<td style="width:55%;padding:3.2pt 0 3.2pt 4pt;font-family:${serif};font-size:11.5pt;font-weight:${boldValues ? '700' : '400'};color:#000000;border:none;vertical-align:top;">${escapeTplHtml(r.value)}</td>` +
+          `</tr>`
+      )
+      .join('') +
+    '</table>';
+
+  const headingStyle = `font-family:${serif};font-size:11.8pt;font-weight:700;font-style:italic;text-decoration:underline;color:#000000;margin:0 0 2pt 0;`;
+
+  let cursorY = hasPhoto ? 59 : 57;
+  const pushSection = (heightMm: number, name: string, html: string, gapAfter = 4.5) => {
+    if (!html) return;
+    elements.push(
+      makeText({
+        name,
+        centerXMm: contentCx,
+        centerYMm: cursorY + heightMm / 2,
+        widthMm: contentW,
+        heightMm,
+        html,
+      })
+    );
+    cursorY += heightMm + gapAfter;
+  };
+
+  if (data.objective.trim()) {
+    const approxLines = Math.max(2, Math.ceil(data.objective.trim().length / 78));
+    pushSection(
+      Math.max(20, 7 + approxLines * 5.6),
+      'Sección Objetivo',
+      `<p style="font-family:${serif};font-size:10.8pt;line-height:1.4;color:#000000;text-align:justify;margin:0"><span style="font-weight:700;font-style:italic;text-decoration:underline;color:#000000">OBJETIVO:</span> ${escapeTplHtml(data.objective.trim())}</p>`,
+      7
+    );
+  }
+
+  const personalRows: CvEntryRow[] = [
+    { label: 'Fecha de Nacimiento', value: data.birthDate },
+    { label: 'Lugar de Nacimiento', value: data.birthPlace },
+    { label: 'Cédula', value: data.documentId },
+    { label: 'Nacionalidad', value: data.nationality },
+    { label: 'Estado Civil', value: data.maritalStatus },
+  ].filter((r) => r.value.trim());
+
+  if (personalRows.length > 0) {
+    pushSection(
+      Math.max(22, 11 + personalRows.length * 8.6),
+      'Sección Datos Personales',
+      `<p style="${headingStyle}">DATOS PERSONALES:</p>${buildClassicRows(personalRows, false)}`,
+      5
+    );
+  }
+
+  const eduRows = data.education.filter((r) => r.label.trim() || r.value.trim());
+  if (eduRows.length > 0) {
+    pushSection(
+      Math.max(20, 11 + eduRows.length * 9.0),
+      'Sección Estudios Realizados',
+      `<p style="${headingStyle}">ESTUDIOS REALIZADOS:</p>${buildClassicRows(eduRows, false)}`,
+      5
+    );
+  }
+
+  const expRows = data.experience.filter((r) => r.label.trim() || r.value.trim());
+  if (expRows.length > 0) {
+    pushSection(
+      Math.max(20, 11 + expRows.length * 9.0),
+      'Sección Experiencia Laboral',
+      `<p style="${headingStyle}">EXPERIENCIA LABORAL:</p>${buildClassicRows(expRows, true)}`,
+      5
+    );
+  }
+
+  const refRows = data.references.filter((r) => r.label.trim() || r.value.trim());
+  if (refRows.length > 0) {
+    pushSection(
+      Math.max(20, 11 + refRows.length * 9.4),
+      'Sección Referencias Personales',
+      `<p style="${headingStyle}">REFERENCIAS PERSONALES:</p>${buildClassicRows(refRows, false)}`,
+      4
+    );
+  }
+
+  return elements;
+}
+
+export function buildCvPagesFromQuestionnaire(
+  templateId: string,
+  data: CvQuestionnaireData,
+  options: {
+    preset: PaperPresetId;
+    orientation: PaperOrientation;
+    marginMm: number;
+    spacingMm: number;
+    customWidthMm?: number;
+    customHeightMm?: number;
+  },
+  customization?: TemplateCustomizationOptions
+): PageDocument[] {
+  const accent = customization?.accentColor?.trim() || '';
+  // All CVs strictly use Carta (US Letter: 215.9 × 279.4 mm)
+  const cvOptions = { ...options, preset: 'Carta' as PaperPresetId };
+
+  if (templateId === 'cv-clasico-banda') {
+    const page = createDefaultPage(1, {
+      preset: 'Carta',
+      orientation: cvOptions.orientation,
+      marginMm: cvOptions.marginMm,
+      spacingMm: cvOptions.spacingMm,
+    });
+    page.title = `CV — ${data.fullName.trim() || 'Clásico Banda Azul'}`;
+    page.elements = buildClassicBandCvElements({
+      widthMm: page.widthMm,
+      heightMm: page.heightMm,
+      primaryColor: accent || '#0D67AC',
+      data,
+    });
+    return [page];
+  }
+
+  // Fallback for all other CV styles (cv-profesional, cv-creativo, cv-minimalista, cv-directivo):
+  // Build customized template and inject user photo & questionnaire content cleanly.
+  const contactSummary = [data.address, data.phone, data.email].filter(Boolean).join(' · ');
+  const pages = buildProjectPagesFromStarterTemplate(templateId, cvOptions, {
+    ...customization,
+    primaryTitle: data.fullName || customization?.primaryTitle,
+    subtitleRole: data.roleTitle || customization?.subtitleRole,
+    contactLine: contactSummary || customization?.contactLine,
+  });
+
+  const firstPage = pages[0];
+  if (firstPage) {
+    if (data.photoAssetId) {
+      firstPage.elements = firstPage.elements.map((el) =>
+        el.kind === 'image' ? { ...el, assetId: data.photoAssetId! } : el
+      );
+    }
+    firstPage.title = `CV — ${data.fullName.trim() || firstPage.title}`;
+    const accentCol = accent || '#6D28D9';
+    firstPage.elements = firstPage.elements.map((el) => {
+      if (el.kind !== 'text') return el;
+      const nm = el.name.toLowerCase();
+      if (nm.includes('perfil') || nm.includes('resumen') || nm.includes('sobre m')) {
+        return {
+          ...el,
+          html:
+            `<p><span style="color:${accentCol};font-size:9.5pt;font-weight:700;letter-spacing:1.2px">PERFIL Y OBJETIVO</span></p>` +
+            `<p style="margin-top:4pt"><span style="color:#334155;font-size:9.2pt;line-height:1.48">${escapeTplHtml(data.objective)}</span></p>`,
+        };
+      }
+      if (nm.includes('experiencia') || nm.includes('trayectoria') || nm.includes('cargos')) {
+        const expItems = data.experience
+          .filter((r) => r.label.trim() || r.value.trim())
+          .map(
+            (r) =>
+              `<p style="margin-top:5pt"><span style="color:#0F172A;font-size:9.8pt;font-weight:700">${escapeTplHtml(r.label)}</span><br/><span style="color:#475569;font-size:9pt">${escapeTplHtml(r.value)}</span></p>`
+          )
+          .join('');
+        if (expItems) {
+          return {
+            ...el,
+            html:
+              `<p><span style="color:${accentCol};font-size:9.5pt;font-weight:700;letter-spacing:1.2px">EXPERIENCIA PROFESIONAL</span></p>` +
+              expItems,
+          };
+        }
+      }
+      if (nm.includes('educaci') || nm.includes('formaci') || nm.includes('posgrado')) {
+        const eduItems = data.education
+          .filter((r) => r.label.trim() || r.value.trim())
+          .map(
+            (r) =>
+              `<p style="margin-top:4pt"><span style="color:#0F172A;font-size:9.4pt;font-weight:700">${escapeTplHtml(r.label)}</span><br/><span style="color:#475569;font-size:8.7pt">${escapeTplHtml(r.value)}</span></p>`
+          )
+          .join('');
+        if (eduItems) {
+          return {
+            ...el,
+            html:
+              `<p><span style="color:${accentCol};font-size:9.5pt;font-weight:700;letter-spacing:1.2px">FORMACIÓN ACADÉMICA</span></p>` +
+              eduItems,
+          };
+        }
+      }
+      if (nm.includes('habilidades') && data.skills.trim()) {
+        const items = data.skills
+          .split(/[,;\n]+/)
+          .map((s) => s.trim())
+          .filter(Boolean)
+          .map((s) => `<li>${escapeTplHtml(s)}</li>`)
+          .join('');
+        return {
+          ...el,
+          html:
+            `<p><span style="color:${accentCol};font-size:8.5pt;font-weight:700;letter-spacing:1.4px">COMPETENCIAS CLAVE</span></p>` +
+            `<ul style="color:#F1F5F9;font-size:8.8pt;line-height:1.5;padding-left:12pt;margin-top:4pt">${items}</ul>`,
+        };
+      }
+      if (nm.includes('idiomas') && data.languages.trim()) {
+        return {
+          ...el,
+          html:
+            `<p><span style="color:${accentCol};font-size:8.5pt;font-weight:700;letter-spacing:1.4px">IDIOMAS</span></p>` +
+            `<p style="margin-top:4pt"><span style="color:#F1F5F9;font-size:8.8pt;line-height:1.55">${escapeTplHtml(data.languages)}</span></p>`,
+        };
+      }
+      return el;
+    });
+  }
+
+  return pages;
 }

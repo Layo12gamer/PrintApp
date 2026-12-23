@@ -59,13 +59,16 @@ import { LeftStudioPanel } from './components/LeftStudioPanel';
 import { PrintCenterView } from './components/PrintCenterView';
 import { PrintQueueView } from './components/PrintQueueView';
 import { ProjectsDashboard } from './components/ProjectsDashboard';
+import { PricingFloatingWidget } from './components/PricingFloatingWidget';
 import { PropertiesPanel } from './components/PropertiesPanel';
 import { RibbonToolbar } from './components/RibbonToolbar';
+import { deriveThemeVars } from './lib/themeHarmony';
 import {
   countVisibleHtmlChars,
   sliceHtmlByVisibleChars,
 } from './lib/htmlTypewriter';
 import { CHANGELOG_KNOWLEDGE_SUMMARY } from './lib/changelogWikiData';
+import { isCvProject, saveCvToRepository } from './lib/cvRepository';
 import {
   HEADER_STYLE_PRESETS,
   PAGE_NUMBER_FORMAT_OPTIONS,
@@ -201,6 +204,12 @@ import {
 
 export default function App() {
   const [view, setView] = useState<AppView>('projects');
+  const [dashboardInitialSection, setDashboardInitialSection] = useState<
+    'inicio' | 'cv-repo'
+  >('inicio');
+  const [settingsInitialTab, setSettingsInitialTab] = useState<
+    'apariencia' | 'cv-repo' | 'calculadora'
+  >('apariencia');
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
   const [projects, setProjects] = useState<PrintProject[]>([]);
   const [jobs, setJobs] = useState<PrintJob[]>([]);
@@ -391,49 +400,151 @@ export default function App() {
     loadAllLocalData();
   }, [loadAllLocalData]);
 
-  // Apply Dark Mode & Custom Accent Theme CSS Variables
+  // Apply Dark Mode & Hue-Consistent Custom Accent Theme CSS Variables
   useEffect(() => {
     const root = document.documentElement;
-    const accent = settings.accentColor || '#6D28D9';
-    const accent2 = settings.accentGradientTo || '#7C3AED';
-    const hexToRgba = (hex: string, alpha: number) => {
-      const clean = hex.replace('#', '');
-      const full = clean.length === 3
-        ? clean.split('').map((c) => c + c).join('')
-        : clean.slice(0, 6);
-      const num = parseInt(full, 16);
-      if (Number.isNaN(num)) return `rgba(109, 40, 217, ${alpha})`;
-      const r = (num >> 16) & 255;
-      const g = (num >> 8) & 255;
-      const b = num & 255;
-      return `rgba(${r}, ${g}, ${b}, ${alpha})`;
-    };
     const isDark = settings.themeMode === 'dark';
     root.classList.toggle('dark', isDark);
-    root.style.setProperty('--layco-accent', accent);
-    root.style.setProperty('--layco-accent-2', accent2);
-    const bg =
+    root.classList.toggle('layco-no-motion', settings.smoothTransitionsEnabled === false);
+    root.classList.toggle('layco-no-boing', settings.boingDropEnabled === false);
+    root.classList.toggle('layco-no-tilt', settings.mouseSwayEnabled === false);
+    root.classList.toggle('layco-density-compact', settings.uiDensity === 'compact');
+    root.classList.toggle('layco-corners-sharp', settings.uiCornerStyle === 'sharp');
+
+    const vars = deriveThemeVars({
+      isDark,
+      accentColor: settings.accentColor || '#6D28D9',
+      accentGradientTo: settings.accentGradientTo || '#7C3AED',
+      accentType: settings.accentType === 'gradient' ? 'gradient' : 'solid',
+      buttonColorMode: settings.buttonColorMode || 'follow-accent',
+      buttonColorType: settings.buttonColorType === 'solid' ? 'solid' : 'gradient',
+      buttonColor: settings.buttonColor || settings.accentColor || '#6D28D9',
+      buttonColorTo: settings.buttonColorTo || settings.accentGradientTo || '#9333EA',
+      bgPreset: settings.bgGradientPreset || 'obsidian-purple',
+      customBgFrom: settings.bgGradientFrom,
+      customBgTo: settings.bgGradientTo,
+      bgIntensity: settings.bgGradientIntensity ?? 0.78,
+    });
+
+    root.style.setProperty('--layco-accent', vars.accent);
+    root.style.setProperty('--layco-accent-2', vars.accent2);
+    root.style.setProperty('--layco-accent-on', vars.accentOn);
+    root.style.setProperty('--layco-accent-text', vars.accentText);
+    root.style.setProperty(
+      '--layco-accent-bg',
       settings.accentType === 'gradient'
-        ? `linear-gradient(135deg, ${accent}, ${accent2})`
-        : accent;
-    root.style.setProperty('--layco-accent-bg', bg);
-    root.style.setProperty('--layco-accent-soft', hexToRgba(accent, isDark ? 0.16 : 0.1));
-    root.style.setProperty('--layco-accent-border', hexToRgba(accent, isDark ? 0.42 : 0.28));
-    root.style.setProperty('--layco-accent-ring', hexToRgba(accent, 0.35));
-    root.style.setProperty('--layco-accent-glow', hexToRgba(accent, 0.45));
+        ? `linear-gradient(135deg, ${vars.accent}, ${vars.accent2})`
+        : vars.accent
+    );
+    root.style.setProperty('--layco-btn-bg', vars.btnBg);
+    root.style.setProperty('--layco-btn-on', vars.btnOn);
+    root.style.setProperty('--layco-btn-glow', vars.btnGlow);
+    root.style.setProperty('--layco-accent-soft', vars.accentSoft);
+    root.style.setProperty('--layco-accent-border', vars.accentBorder);
+    root.style.setProperty('--layco-accent-ring', vars.accentRing);
+    root.style.setProperty('--layco-accent-glow', vars.accentGlow);
+    root.style.setProperty('--layco-bg-grad-from', vars.bgFrom);
+    root.style.setProperty('--layco-bg-grad-to', vars.bgTo);
+    root.style.setProperty('--layco-bg-grad-alpha', vars.bgAlpha);
+    root.style.setProperty('--layco-panel-base', vars.panelBase);
+    root.style.setProperty('--layco-panel-bottom', vars.panelBottom);
+    root.style.setProperty('--layco-card-base', vars.cardBase);
+    root.style.setProperty('--layco-card-bottom', vars.cardBottom);
+    root.style.setProperty('--layco-neutral-top', vars.neutralTop);
+    root.style.setProperty('--layco-neutral-bottom', vars.neutralBottom);
+    root.style.setProperty('--layco-neutral-hover-top', vars.neutralHoverTop);
+    root.style.setProperty('--layco-neutral-hover-bottom', vars.neutralHoverBottom);
+    root.style.setProperty('--layco-neutral-border', vars.neutralBorder);
+    root.style.setProperty('--layco-neutral-text', vars.neutralText);
+    root.style.setProperty('--layco-surface', vars.surface);
+    root.style.setProperty('--layco-surface-elevated', vars.surfaceElevated);
+    root.style.setProperty('--layco-surface-hover', vars.surfaceHover);
+    root.style.setProperty('--layco-border', vars.border);
+    root.style.setProperty('--layco-panel-border', vars.panelBorder);
+    root.style.setProperty('--layco-card-border', vars.cardBorder);
+    root.style.setProperty('--layco-scroll-thumb', vars.scrollThumb);
+
     const strength =
       settings.dragDropWobbleEnabled === false
         ? 0
         : settings.dragDropWobbleStrength ?? 1;
-    root.style.setProperty('--layco-wobble-deg', `${(3 * strength).toFixed(2)}deg`);
+    root.style.setProperty('--layco-wobble-deg', `${(3.2 * strength).toFixed(2)}deg`);
   }, [
     settings.themeMode,
     settings.accentType,
     settings.accentColor,
     settings.accentGradientTo,
+    settings.buttonColorMode,
+    settings.buttonColorType,
+    settings.buttonColor,
+    settings.buttonColorTo,
+    settings.bgGradientPreset,
+    settings.bgGradientFrom,
+    settings.bgGradientTo,
+    settings.bgGradientIntensity,
     settings.dragDropWobbleEnabled,
     settings.dragDropWobbleStrength,
+    settings.smoothTransitionsEnabled,
+    settings.boingDropEnabled,
+    settings.mouseSwayEnabled,
+    settings.uiDensity,
+    settings.uiCornerStyle,
   ]);
+
+  // Lightweight rAF mouse-follow tilt/sway on [data-layco-tilt] interactive cards & swatches
+  useEffect(() => {
+    if (settings.mouseSwayEnabled === false) return;
+    let rafId = 0;
+    let activeEl: HTMLElement | null = null;
+    const strength = Math.max(0.2, Math.min(2, settings.dragDropWobbleStrength ?? 1));
+    const maxDeg = 4.5 * Math.min(1.4, strength);
+
+    const resetEl = (el: HTMLElement | null) => {
+      if (!el) return;
+      el.style.removeProperty('--layco-tilt-x');
+      el.style.removeProperty('--layco-tilt-y');
+      el.style.removeProperty('--layco-tilt-lift');
+      el.style.removeProperty('--layco-tilt-scale');
+    };
+
+    const onMove = (e: PointerEvent) => {
+      const target = (e.target as HTMLElement | null)?.closest?.('[data-layco-tilt]') as HTMLElement | null;
+      if (activeEl && activeEl !== target) {
+        resetEl(activeEl);
+        activeEl = null;
+      }
+      if (!target) return;
+      activeEl = target;
+      const cx = e.clientX;
+      const cy = e.clientY;
+      if (rafId) cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(() => {
+        if (!activeEl) return;
+        const rect = activeEl.getBoundingClientRect();
+        if (rect.width < 8 || rect.height < 8) return;
+        const nx = (cx - rect.left) / rect.width - 0.5;
+        const ny = (cy - rect.top) / rect.height - 0.5;
+        activeEl.style.setProperty('--layco-tilt-y', `${(nx * maxDeg * 2).toFixed(2)}deg`);
+        activeEl.style.setProperty('--layco-tilt-x', `${(-ny * maxDeg * 2).toFixed(2)}deg`);
+        activeEl.style.setProperty('--layco-tilt-lift', '-2px');
+        activeEl.style.setProperty('--layco-tilt-scale', '1.015');
+      });
+    };
+
+    const onLeaveWindow = () => {
+      resetEl(activeEl);
+      activeEl = null;
+    };
+
+    document.addEventListener('pointermove', onMove, { passive: true });
+    window.addEventListener('blur', onLeaveWindow);
+    return () => {
+      if (rafId) cancelAnimationFrame(rafId);
+      document.removeEventListener('pointermove', onMove);
+      window.removeEventListener('blur', onLeaveWindow);
+      resetEl(activeEl);
+    };
+  }, [settings.mouseSwayEnabled, settings.dragDropWobbleStrength]);
 
   // Synchronize customized SVG cursors across document & tools
   useEffect(() => {
@@ -712,10 +823,15 @@ export default function App() {
     customWidthMm?: number;
     customHeightMm?: number;
     customization?: TemplateCustomizationOptions;
+    customPages?: PageDocument[];
+    postAction?: 'edit' | 'print' | 'save';
+    cvQuestionnaireData?: PrintProject['cvQuestionnaireData'];
   }) => {
     const resolvedMargin = options.marginMm ?? settings.defaultMarginMm;
     let pages: PageDocument[];
-    if (
+    if (options.customPages && options.customPages.length > 0) {
+      pages = options.customPages;
+    } else if (
       options.savedTemplate?.kind === 'project' &&
       options.savedTemplate.projectPages &&
       options.savedTemplate.projectPages.length > 0
@@ -762,6 +878,7 @@ export default function App() {
       name: options.name,
       clientName: options.clientName,
       unit: options.savedTemplate?.unit ?? settings.defaultUnit,
+      cvQuestionnaireData: options.cvQuestionnaireData,
       headerFooter: options.savedTemplate?.headerFooter
         ? { ...options.savedTemplate.headerFooter }
         : undefined,
@@ -777,7 +894,34 @@ export default function App() {
     resetProjectHistory(project);
     setSelectedElementIds([]);
     setEditingVectorElementId(null);
-    setView('editor');
+
+    if (options.postAction === 'print') {
+      setResumeJobContext(null);
+      setPrintCenterPageIds(undefined);
+      setView('print');
+    } else if (options.postAction === 'save') {
+      setView('projects');
+      showToast(`Guardado: ${project.name}`);
+    } else {
+      setView('editor');
+    }
+
+    if (
+      settings.cvRepoEnabled &&
+      settings.cvRepoAutoSave !== false &&
+      isCvProject(project)
+    ) {
+      const personName = (options.clientName ?? options.name).replace(/^CV:\s*/i, '');
+      void saveCvToRepository(project, personName, settings)
+        .then((res) => {
+          showToast(
+            `CV guardado en ${res.folderLabel}: ${res.savedFiles.join(', ')}`
+          );
+        })
+        .catch(() => {
+          // Non-blocking auto-save fallback
+        });
+    }
 
     if (options.templateId === 'label-tag') {
       setLabelEditorOpen(true);
@@ -5914,21 +6058,24 @@ export default function App() {
         }}
       />
 
-      {/* STUDIO TOP BAR (Hidden in independent Print Center view) */}
-      {view !== 'print' && (
+      {/* EDITOR HEADER (Removed from Dashboard/Queue/Settings; duplicated global nav bar removed) */}
+      {view === 'editor' && currentProject && (
         <header
           data-no-context-menu="true"
-          className="h-12 bg-gradient-to-r from-white via-[#FCFBFD] to-[#FAF7FF] dark:from-[#0B0B0F] dark:via-[#0B0B0F] dark:to-[#0E0E14] border-b border-[#EDE9FE]/80 dark:border-[#252531] px-3.5 flex items-center justify-between gap-3 shrink-0 select-none"
+          className="h-12 layco-header-grad border-b px-3.5 flex items-center justify-between gap-3 shrink-0 select-none"
         >
-          {/* Left: Official Print App Logo + View Navigation + Document Title */}
+          {/* Left: Clickable Print App Logo (returns to Inicio) + Document Title */}
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
-              onClick={() => setView('projects')}
-              className="flex items-center gap-2 pr-2.5 border-r border-[#EDE9FE] dark:border-[#252531] shrink-0 cursor-pointer"
-              title="Ir a Inicio / Proyectos"
+              onClick={() => {
+                setDashboardInitialSection('inicio');
+                setView('projects');
+              }}
+              className="flex items-center gap-2 pr-2.5 border-r border-[var(--layco-border)] shrink-0 cursor-pointer"
+              title="Volver a Inicio / Proyectos"
             >
-              <PrintAppBrandLogo size={30} />
+              <PrintAppBrandLogo size={28} />
               <div className="leading-tight text-left">
                 <p className="text-xs font-bold tracking-tight text-slate-900 dark:text-white whitespace-nowrap">
                   Print App
@@ -5936,93 +6083,7 @@ export default function App() {
               </div>
             </button>
 
-            <nav className="flex items-center gap-1 shrink-0">
-              <button
-                type="button"
-                onClick={() => setNewProjectModalOpen(true)}
-                className="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer layco-accent-btn shadow-xs"
-                title="Crear nuevo proyecto o abrir hoja en blanco"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Nuevo</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setView('projects')}
-                className={`inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                  view === 'projects'
-                    ? 'layco-accent-btn'
-                    : 'text-slate-600 dark:text-slate-300 hover:bg-[#F5F3FF] dark:hover:bg-slate-800'
-                }`}
-              >
-                <FolderKanban className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Proyectos</span>
-              </button>
-
-              <button
-                type="button"
-                disabled={!currentProject}
-                onClick={() => setView('editor')}
-                className={`inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg text-xs font-medium transition-colors disabled:opacity-40 disabled:pointer-events-none whitespace-nowrap shrink-0 cursor-pointer ${
-                  view === 'editor'
-                    ? 'layco-accent-btn'
-                    : 'text-slate-600 dark:text-slate-300 hover:bg-[#F5F3FF] dark:hover:bg-slate-800'
-                }`}
-              >
-                <FileEdit className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Editor</span>
-              </button>
-
-              <button
-                type="button"
-                disabled={!currentProject}
-                onClick={() => {
-                  setResumeJobContext(null);
-                  setPrintCenterPageIds(undefined);
-                  setView('print');
-                }}
-                className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg text-xs font-medium transition-colors disabled:opacity-40 disabled:pointer-events-none whitespace-nowrap shrink-0 cursor-pointer text-slate-600 dark:text-slate-300 hover:bg-[#F5F3FF] dark:hover:bg-slate-800"
-              >
-                <Printer className="w-3.5 h-3.5 text-[#6D28D9]" />
-                <span className="hidden sm:inline">Imprimir</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setView('queue')}
-                className={`inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                  view === 'queue'
-                    ? 'layco-accent-btn'
-                    : 'text-slate-600 dark:text-slate-300 hover:bg-[#F5F3FF] dark:hover:bg-slate-800'
-                }`}
-              >
-                <ListChecks className="w-3.5 h-3.5" />
-                <span className="hidden md:inline">Cola</span>
-                {pendingJobs.length > 0 && (
-                  <span className="px-1.5 rounded-full bg-amber-500/20 text-amber-700 dark:text-amber-300 font-mono text-[10px]">
-                    {pendingJobs.length}
-                  </span>
-                )}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setView('settings')}
-                title="Configuración y apariencia"
-                className={`inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                  view === 'settings'
-                    ? 'layco-accent-btn'
-                    : 'text-slate-600 dark:text-slate-300 hover:bg-[#F5F3FF] dark:hover:bg-slate-800'
-                }`}
-              >
-                <Settings className="w-3.5 h-3.5" />
-                <span className="hidden lg:inline">Ajustes</span>
-              </button>
-            </nav>
-
-            {view === 'editor' && currentProject && (
-              <div className="hidden md:flex items-center gap-1.5 pl-2.5 border-l border-[#EDE9FE] dark:border-slate-800 min-w-0">
+            <div className="hidden md:flex items-center gap-1.5 min-w-0">
                 {projects.length > 1 && (
                   <select
                     aria-label="Cambiar de proyecto"
@@ -6050,7 +6111,6 @@ export default function App() {
                   className="text-xs font-semibold text-slate-900 dark:text-white bg-transparent border border-transparent hover:border-[#DDD6FE] dark:hover:border-slate-700 focus:border-[#7C3AED] focus:bg-white dark:focus:bg-slate-800 rounded-lg px-2 py-1 min-w-[120px] max-w-[200px] focus:outline-none truncate"
                 />
               </div>
-            )}
           </div>
 
           {/* Right: Clean Auto-Save + Undo/Redo + Export CTA + Help */}
@@ -6203,9 +6263,68 @@ export default function App() {
           }
           onResumeJob={handleResumeJob}
           onOpenQueue={() => setView('queue')}
-          onOpenSettings={() => setView('settings')}
+          onOpenSettings={() => {
+            setSettingsInitialTab('apariencia');
+            setView('settings');
+          }}
           onOpenHelp={() => setHelpOpen(true)}
           onOpenChangelog={() => setChangelogOpen(true)}
+          cvRepoEnabled={settings.cvRepoEnabled ?? false}
+          cvRepoFolderPath={settings.cvRepoFolderPath ?? ''}
+          initialSection={dashboardInitialSection}
+          onOpenCvRepoSettings={() => {
+            setSettingsInitialTab('cv-repo');
+            setView('settings');
+          }}
+          onPrintProject={(projectId) => {
+            const found = projects.find((p) => p.id === projectId);
+            if (!found) return;
+            resetProjectHistory(found);
+            setResumeJobContext(null);
+            setPrintCenterPageIds(undefined);
+            setView('print');
+          }}
+          onSaveCvToRepo={async (proj) => {
+            const personName = (proj.clientName ?? proj.name).replace(/^CV:\s*/i, '');
+            const res = await saveCvToRepository(proj, personName, settings);
+            showToast(`CV guardado en ${res.folderLabel}: ${res.savedFiles.join(', ')}`);
+          }}
+          onUpdateCvProject={async (projectId, payload) => {
+            const existing = projects.find((p) => p.id === projectId);
+            if (!existing) return;
+            const updated: PrintProject = {
+              ...existing,
+              name: payload.name,
+              clientName: payload.clientName,
+              pages: payload.pages,
+              activePageId: payload.pages[0]?.id ?? existing.activePageId,
+              cvQuestionnaireData: payload.cvQuestionnaireData,
+              updatedAt: Date.now(),
+            };
+            await saveProject(updated);
+            setProjects((prev) =>
+              prev.map((p) => (p.id === updated.id ? updated : p))
+            );
+            if (settings.cvRepoEnabled && settings.cvRepoAutoSave !== false) {
+              const personName = (updated.clientName ?? updated.name).replace(/^CV:\s*/i, '');
+              try {
+                await saveCvToRepository(updated, personName, settings);
+              } catch {
+                // Silent fallback if folder permission revoked
+              }
+            }
+            if (payload.postAction === 'print') {
+              resetProjectHistory(updated);
+              setResumeJobContext(null);
+              setPrintCenterPageIds(undefined);
+              setView('print');
+            } else if (payload.postAction === 'save') {
+              showToast(`CV actualizado: ${updated.name}`);
+            } else {
+              resetProjectHistory(updated);
+              setView('editor');
+            }
+          }}
         />
       )}
 
@@ -6797,6 +6916,19 @@ export default function App() {
               />
             )}
           </div>
+
+          {settings.pricingCalculatorEnabled && (
+            <PricingFloatingWidget
+              pages={currentProject.pages}
+              config={settings.pricingConfig}
+              swayEnabled={settings.dragDropWobbleEnabled !== false}
+              swayStrength={settings.dragDropWobbleStrength ?? 1}
+              onOpenSettings={() => {
+                setSettingsInitialTab('calculadora');
+                setView('settings');
+              }}
+            />
+          )}
         </div>
       )}
 
@@ -6822,6 +6954,8 @@ export default function App() {
           onSaveProjectNow={handleSaveNow}
           onOpenQueue={() => setView('queue')}
           onSavePrintJob={handleSavePrintJob}
+          pricingCalculatorEnabled={settings.pricingCalculatorEnabled ?? false}
+          pricingConfig={settings.pricingConfig}
         />
       )}
 
@@ -6832,6 +6966,10 @@ export default function App() {
           onUpdateJob={handleSavePrintJob}
           onDeleteJob={handleDeletePrintJob}
           onOpenProject={handleOpenProject}
+          onBack={() => {
+            setDashboardInitialSection('inicio');
+            setView('projects');
+          }}
         />
       )}
 
@@ -6840,6 +6978,16 @@ export default function App() {
           settings={settings}
           onSaveSettings={updateAndPersistSettings}
           onWorkspaceRestored={loadAllLocalData}
+          initialTab={settingsInitialTab}
+          cvCount={projects.filter(isCvProject).length}
+          onBack={() => {
+            setDashboardInitialSection('inicio');
+            setView('projects');
+          }}
+          onOpenCvRepo={() => {
+            setDashboardInitialSection('cv-repo');
+            setView('projects');
+          }}
         />
       )}
 

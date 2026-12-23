@@ -198,7 +198,7 @@ function buildEditableTextBoxesFromSpans(
       }
       const prev = seg[seg.length - 1];
       const gap = sp.xMm - (prev.xMm + prev.wMm);
-      if (gap > 14) {
+      if (gap > 12) {
         segments.push({
           minX: seg[0].xMm,
           maxX: prev.xMm + prev.wMm,
@@ -253,9 +253,25 @@ function buildEditableTextBoxesFromSpans(
   }
 
   return blocks.map((b, idx) => {
-    const padX = 1.5;
-    const widthMm = Math.max(16, Math.min(pageWidthMm - b.minX, b.maxX - b.minX + padX * 2));
-    const heightMm = Math.max(7, b.maxY - b.minY + 3.5);
+    const padX = 1.2;
+    const widthMm = Math.max(14, Math.min(pageWidthMm - b.minX, b.maxX - b.minX + padX * 2));
+    const heightMm = Math.max(6.5, b.maxY - b.minY + 3.2);
+    const blockCenterX = b.minX + (b.maxX - b.minX) / 2;
+    const isCentered =
+      b.maxX - b.minX < pageWidthMm * 0.72 &&
+      Math.abs(blockCenterX - pageWidthMm / 2) < 5.5 &&
+      b.minX > 22;
+    const isRightAligned =
+      !isCentered &&
+      b.maxX > pageWidthMm - 28 &&
+      b.minX > pageWidthMm * 0.45 &&
+      b.maxX - b.minX < pageWidthMm * 0.42;
+    const alignCss = isCentered
+      ? 'text-align:center;'
+      : isRightAligned
+        ? 'text-align:right;'
+        : '';
+
     const htmlLines = b.lines.map((lineSpans) => {
       const parts: string[] = [];
       for (let i = 0; i < lineSpans.length; i++) {
@@ -263,26 +279,26 @@ function buildEditableTextBoxesFromSpans(
         if (i > 0) {
           const prev = lineSpans[i - 1];
           const gap = sp.xMm - (prev.xMm + prev.wMm);
-          if (gap > 1.2 && !prev.str.endsWith(' ') && !sp.str.startsWith(' ')) {
+          if (gap > 1.0 && !prev.str.endsWith(' ') && !sp.str.startsWith(' ')) {
             parts.push(' ');
           }
         }
         let html = escapeHtml(sp.str);
-        const styles = [`font-size:${sp.fontSizePt.toFixed(1)}pt`, 'color:#0F172A'];
+        const styles = [`font-size:${sp.fontSizePt.toFixed(1)}pt`, 'color:#000000'];
         if (sp.fontFamily) styles.push(`font-family:${escapeHtml(sp.fontFamily)}, sans-serif`);
         html = `<span style="${styles.join(';')}">${html}</span>`;
         if (sp.bold) html = `<strong>${html}</strong>`;
         if (sp.italic) html = `<em>${html}</em>`;
         parts.push(html);
       }
-      return `<p style="margin:0 0 1.5pt 0;">${parts.join('')}</p>`;
+      return `<p style="margin:0 0 1.4pt 0;${alignCss}">${parts.join('')}</p>`;
     });
 
     return {
       kind: 'text' as const,
       id: crypto.randomUUID(),
       name: `Texto PDF ${idx + 1}`,
-      centerXMm: Number((b.minX + widthMm / 2).toFixed(2)),
+      centerXMm: Number((Math.max(0, b.minX - padX * 0.5) + widthMm / 2).toFixed(2)),
       centerYMm: Number((b.minY + heightMm / 2).toFixed(2)),
       widthMm: Number(widthMm.toFixed(2)),
       heightMm: Number(heightMm.toFixed(2)),
@@ -290,7 +306,7 @@ function buildEditableTextBoxesFromSpans(
       opacity: 1,
       html: htmlLines.join(''),
       backgroundColor: 'transparent',
-      paddingMm: 0.6,
+      paddingMm: 0.5,
       verticalAlign: 'top',
     };
   });
@@ -327,7 +343,13 @@ async function parsePdfFile(file: File): Promise<ParsedImportDocument> {
   let hadScannedPage = false;
 
   for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
-    const pdfPage = await pdf.getPage(pageNum);
+    let pdfPage;
+    try {
+      pdfPage = await pdf.getPage(pageNum);
+    } catch {
+      globalNotes.push(`No se pudo leer la página ${pageNum} del PDF.`);
+      continue;
+    }
     const vp1 = pdfPage.getViewport({ scale: 1 });
     const widthMm = Number(ptToMm(vp1.width).toFixed(1));
     const heightMm = Number(ptToMm(vp1.height).toFixed(1));

@@ -1,11 +1,15 @@
 export type WikiChangeCategory = 'added' | 'improved' | 'fixed';
 
+export type WikiDemoId = 'cv-gender' | 'print-paper' | 'buttons' | 'pricing';
+
 export interface WikiChangeItem {
   category: WikiChangeCategory;
   module: string;
   title: string;
   mechanism: string;
   impact: string;
+  whyForYou?: string;
+  demoId?: WikiDemoId;
 }
 
 export interface WikiReleaseEntry {
@@ -13,26 +17,464 @@ export interface WikiReleaseEntry {
   codename: string;
   date: string;
   status: 'Actual' | 'Estable' | 'Histórica';
+  creatorNote?: string;
   summary: string;
   highlights: string[];
   changes: WikiChangeItem[];
   architectureNotes: string[];
 }
 
+export type WikiMajorEraId = '7-8' | '6-7' | '5-6' | '4-5' | '3-4';
+
+export interface WikiMajorEraMeta {
+  id: WikiMajorEraId;
+  rangeLabel: string;
+  shortLabel: string;
+  title: string;
+  subtitle: string;
+  summary: string;
+  demoId?: WikiDemoId;
+}
+
+export const WIKI_MAJOR_ERAS: WikiMajorEraMeta[] = [
+  {
+    id: '7-8',
+    rangeLabel: '7.0.0 → 8.0.0',
+    shortLabel: '7.0 → 8.0',
+    title: 'Estudio personal, CVs en Carta y temas completos',
+    subtitle: 'Etapa actual',
+    summary:
+      'Reúne todas las publicaciones desde la 7.0.0 hasta la actual: CVs en tamaño Carta con selector Masculino/Femenino, botones personalizables independientes, calculadora flotante, tema aplicado en toda la app y notas mucho más cercanas.',
+    demoId: 'cv-gender',
+  },
+  {
+    id: '6-7',
+    rangeLabel: '6.0.0 → 7.0.0',
+    shortLabel: '6.0 → 7.0',
+    title: 'Impresión 1:1 y asistentes guiados',
+    subtitle: 'Precisión física',
+    summary:
+      'Todo lo que llegó entre la 6.0.0 y la 7.0.0: impresión fiel 1:1 sin rotaciones raras, etiquetas y cuadrículas sincronizadas, credenciales CR80 y selector de color en vivo.',
+    demoId: 'print-paper',
+  },
+  {
+    id: '5-6',
+    rangeLabel: '5.0.0 → 6.0.0',
+    shortLabel: '5.0 → 6.0',
+    title: 'Helper IA, pluma Bézier y visión por capas',
+    subtitle: 'Automatización creativa',
+    summary:
+      'Agrupa la llegada de Helper integrado en el estudio, transcripción de audio, imagen a capas editables, pluma vectorial con manejadores Bézier y la primera versión de esta Wiki.',
+  },
+  {
+    id: '4-5',
+    rangeLabel: '4.0.0 → 5.0.0',
+    shortLabel: '4.0 → 5.0',
+    title: 'Escritura directa en hoja, encabezados y escritorio',
+    subtitle: 'Salto de motor',
+    summary:
+      'Concentra en un solo lugar las versiones 4.0.0, 4.5.0, 4.5.1 y 4.5.2: texto directo en página, importación DOCX/PDF, encabezados únicos, suavizado de nodos y base de Windows.',
+  },
+  {
+    id: '3-4',
+    rangeLabel: '3.0.0 → 4.0.0',
+    shortLabel: '3.0 → 4.0',
+    title: 'La base de Print App y la cola local',
+    subtitle: 'Origen',
+    summary:
+      'El punto de partida: Centro de Impresión local, confirmación página por página, cuadrículas automáticas y guardado privado en tu equipo.',
+  },
+];
+
+export function getReleaseMajorEra(version: string): WikiMajorEraId {
+  const match = version.match(/(\d+)/);
+  const major = match ? Number(match[1]) : 7;
+  if (major >= 7) return '7-8';
+  if (major === 6) return '6-7';
+  if (major === 5) return '5-6';
+  if (major === 4) return '4-5';
+  return '3-4';
+}
+
 export interface WikiModuleMatrixRow {
   module: string;
-  v30: string;
-  v40: string;
+  v34: string;
   v45: string;
-  v55: string;
+  v56: string;
+  v67: string;
+  v78: string;
 }
 
 export const WIKI_RELEASES: WikiReleaseEntry[] = [
   {
+    version: '7.5.25',
+    codename: 'CVs en Carta, tu tema en toda la app y notas más humanas',
+    date: '23 dic 2026',
+    status: 'Actual',
+    creatorNote:
+      'Quería que dejaras de sentir partes de la app como si fueran de otro programa. Por eso traje tu tema —fondo degradado, acento y color de botones— directo a Actualizaciones, a Sobre Layo y al Centro de Impresión. También pasé todos los currículums a tamaño Carta, añadí el cambio rápido entre Masculino y Femenino para ahorrarte editar palabra por palabra, y reescribí cada novedad contándote de verdad por qué pensé en añadirla para ti.',
+    summary:
+      'Currículums siempre en tamaño Carta con selector Masculino/Femenino automático, impresión más precisa con atajos rápidos, Changelog y Sobre Layo totalmente integrados con tu tema y reorganizados, actualizador de escritorio más claro y un Inicio más pulido.',
+    highlights: [
+      'Todos los currículums ahora usan tamaño Carta (8.5 × 11 pulg.) para que coincidan con las hojas reales que más se usan al imprimir.',
+      'Añadí el botón Masculino / Femenino en el creador de CV: al cambiarlo, adapta automáticamente estado civil, nacionalidad, ejemplos y textos sin que tengas que corregirlos a mano.',
+      'El Centro de Impresión ahora reconoce explícitamente el papel Carta/A4/Legal, sigue los colores de tu tema y trae atajos rápidos (Original 1:1, Carta B/N y Carta Color).',
+      'La sección de Actualizaciones y Sobre Layo ya no se queda negra fija: respeta tu degradado, tus colores y el modo Diurno o Obsidian, y ahora está mucho mejor organizada.',
+      'Cada cambio del registro trae una nota personal explicándote en qué estaba pensando al hacerlo y cómo te facilita el día.',
+      'El actualizador de Windows ahora muestra el estado paso a paso, la comparación de versiones y las notas de cada publicación con total claridad.',
+    ],
+    changes: [
+      {
+        category: 'added',
+        module: 'Currículum Vitae',
+        title: 'Selector Masculino / Femenino y adaptación inteligente',
+        mechanism:
+          'Nuevo campo gender en CvQuestionnaireData con adaptCvDataToGender y getDefaultCvDataForGender aplicados en tiempo real sobre estado civil, nacionalidad, ejemplos y profesiones.',
+        impact:
+          'Cambia entre Masculino y Femenino con un clic y los textos del CV se ajustan al instante.',
+        whyForYou:
+          'Pensé en cuántas veces haces varios currículums seguidos en una papelería o para tu familia; tener que cambiar «Soltero» por «Soltera» o «Dominicano» por «Dominicana» uno por uno quita tiempo innecesario, así que mejor que la app lo haga por ti.',
+        demoId: 'cv-gender',
+      },
+      {
+        category: 'improved',
+        module: 'Currículum Vitae',
+        title: 'Tamaño Carta por defecto en todas las plantillas de CV',
+        mechanism:
+          'STARTER_PROJECT_TEMPLATES, buildCvPagesFromQuestionnaire, CvQuestionnaireModal, NewProjectTemplateModal y ProjectsDashboard unificados en preset Carta (215.9 × 279.4 mm).',
+        impact:
+          'Todos los CV salen listos para papel Carta real sin desajustes ni recortes al imprimir.',
+        whyForYou:
+          'Me daba rabia cuando un CV salía en A4 y al imprimir en hoja Carta normal se descuadraban los márgenes. Dejarlo siempre en Carta te evita sustos justo cuando ya tienes al cliente esperando.',
+        demoId: 'cv-gender',
+      },
+      {
+        category: 'improved',
+        module: 'Impresión',
+        title: 'Detección real de papel Carta/A4/Legal, tema coherente y atajos rápidos',
+        mechanism:
+          'resolveCssPageSize en triggerFastDirectDomPrint emite @page con nombre de papel (letter, A4, legal); PrintCenterView usa variables CSS del tema y suma 3 presets en 1 clic.',
+        impact:
+          'La impresora entiende mejor el tamaño exacto de tu hoja y puedes alternar entre 1:1, Carta B/N y Carta Color en segundos.',
+        whyForYou:
+          'Quería que imprimir se sintiera igual de cómodo que editar: menos menús repetitivos, colores consistentes con tu gusto y la tranquilidad de saber qué hoja exacta va a salir.',
+        demoId: 'print-paper',
+      },
+      {
+        category: 'improved',
+        module: 'Sobre Layo y Actualizaciones',
+        title: 'Tema aplicado por completo y organización más limpia',
+        mechanism:
+          'ChangelogModal reemplaza los fondos negros fijos (#050507 / #0B0B0F) por layco-panel, layco-shell-bg, layco-card-grad y variables --layco-accent-* / --layco-btn-*; Sobre Layo reorganizado con secciones claras.',
+        impact:
+          'Tanto Diurno como cualquier degradado Obsidian que elijas ahora se reflejan también en esta ventana.',
+        whyForYou:
+          'Si te tomaste el tiempo de personalizar la app a tu gusto, no tenía ningún sentido abrir Actualizaciones o mi perfil y encontrarte un cuadro negro fijo. Quise que todo respire el mismo estilo que elegiste.',
+      },
+      {
+        category: 'improved',
+        module: 'Actualizador Windows',
+        title: 'Panel de actualizaciones más completo y fácil de entender',
+        mechanism:
+          'Stepper visual de estado, comparación de versión instalada vs publicada, notas desplegables de la release, hora de última comprobación y mejores mensajes de error en Electron y Web.',
+        impact:
+          'Sabes siempre en qué paso está la actualización y tus proyectos locales se mantienen intactos.',
+        whyForYou:
+          'A nadie le gusta darle a «Buscar actualización» y quedarse adivinando si pasó algo o si se van a perder sus documentos. Así lo ves todo claro, paso a paso y sin dudas.',
+      },
+      {
+        category: 'improved',
+        module: 'Inicio (Hub)',
+        title: 'Superficies más coherentes y acceso más cómodo',
+        mechanism:
+          'Unificación de tarjetas, botones de importación y plantillas rápidas con layco-card-grad y bordes del tema activo, eliminando colores rígidos en oscuro.',
+        impact:
+          'El Inicio se siente mucho más armónico, limpio y alineado con el resto del estudio.',
+        whyForYou:
+          'El Inicio es lo primero que ves cada vez que abres Print App; quería que te recibiera con un diseño ordenado que de verdad te dé gusto usar todos los días.',
+      },
+    ],
+    architectureNotes: [
+      'Todos tus documentos en IndexedDB (DB_VERSION = 4) y votos en Firestore permanecen intactos.',
+      'El nuevo campo gender en cvQuestionnaireData es opcional para mantener compatibilidad total con CVs guardados anteriormente.',
+    ],
+  },
+  {
+    version: '7.5.20',
+    codename: 'Botones a tu estilo y Plantillas en un solo lugar',
+    date: '23 dic 2026',
+    status: 'Estable',
+    creatorNote:
+      'Esta opción es una de mis favoritas porque te deja personalizar todavía más cómo se siente tu espacio de trabajo: ahora puedes elegir el color de los botones totalmente aparte del fondo y del acento general (sólido o degradado, con contraste automático para que el texto siempre se lea claro). Además, pensé que sería mucho más cómodo que el botón «Plantillas» de la barra lateral abriera la misma galería completa de siempre, sin vistas recortadas ni pasos de más.',
+    summary:
+      'Un paso más hacia una interfaz consistente y totalmente tuya: galería completa de Plantillas unificada en la barra lateral, color de botones independiente del fondo y del acento (con modo sólido o degradado y contraste automático), y pulido general en toda la experiencia de Inicio y Configuración.',
+    highlights: [
+      'Pensé que no tenía sentido tener dos vistas distintas para lo mismo: ahora pulsar «Plantillas» en la barra lateral abre exactamente la misma galería completa con vista previa real, búsqueda y categorías.',
+      'Esta opción es una de mis favoritas para personalizar: ahora los botones tienen su propio color independiente del fondo y del acento, con opción de seguir el acento o usar un color sólido/degradado propio.',
+      'Añadí muestras rápidas (incluyendo Negro Puro) y contraste automático de texto en botones para que cualquier combinación que elijas —amarillo, naranja, negro o degradado— se vea nítida y legible.',
+      'Se actualizó el aviso de novedades del Inicio y el registro completo con notas más cercanas y fáciles de leer.',
+    ],
+    changes: [
+      {
+        category: 'added',
+        module: 'Personalización y Tema',
+        title: 'Color de botones independiente del fondo y acento',
+        mechanism:
+          'Nuevas claves opcionales buttonColorMode, buttonColorType, buttonColor y buttonColorTo en AppSettings con cálculo automático de contraste (--layco-btn-bg, --layco-btn-on, --layco-btn-glow) en deriveThemeVars.',
+        impact:
+          'Puedes combinar cualquier degradado de fondo con botones sólidos o degradados distintos manteniendo siempre legibilidad perfecta.',
+        whyForYou:
+          'A veces te encanta un fondo oscuro tranquilo pero quieres botones llamativos o minimalistas en negro puro. Esta opción la disfruto muchísimo porque te da ese toque personal de verdad.',
+        demoId: 'buttons',
+      },
+      {
+        category: 'improved',
+        module: 'Navegación de Plantillas',
+        title: 'Galería unificada desde la barra lateral',
+        mechanism:
+          'El acceso «Plantillas» de la barra lateral de ProjectsDashboard y los enlaces de catálogo abren directamente NewProjectTemplateModal en la sección templates con estado activo sincronizado.',
+        impact:
+          'La misma experiencia completa de plantillas, previsualizaciones reales y asistentes guiados sin importar desde dónde entres.',
+        whyForYou:
+          'Me parecía confuso que dos botones que dicen «Plantillas» mostraran pantallas distintas; ahora vayas por donde vayas entras al mismo catálogo completo.',
+      },
+      {
+        category: 'improved',
+        module: 'Configuración y Hub',
+        title: 'Controles visuales con vista previa en vivo y banner actualizado',
+        mechanism:
+          'Tarjeta dedicada de color de botones en SettingsView con selector Sólido/Degradado, swatches rápidos y botones de prueba; actualización del aviso de novedades en Inicio a v7.5.20.',
+        impact:
+          'Ajustes más claros e inmediatos para dejar Print App exactamente a tu gusto.',
+        whyForYou:
+          'Nada como ver cómo quedan los botones en el mismo instante en que eliges un color, sin tener que cerrar y volver a abrir pantallas para comprobarlo.',
+      },
+    ],
+    architectureNotes: [
+      'Todos los campos nuevos de color de botones son opcionales en AppSettings; no se modifica DB_VERSION (se mantiene en 4) ni tus proyectos locales en IndexedDB.',
+      'Fallback automático a las variables --layco-accent-* cuando buttonColorMode está en "follow-accent".',
+    ],
+  },
+  {
+    version: '7.5.15',
+    codename: 'Todo más cómodo, personal y al instante',
+    date: '23 dic 2026',
+    status: 'Estable',
+    creatorNote:
+      'Pensé que les vendría muy bien sentir la app más cercana, rápida y suya. Esta versión junta varias cosas que son de mis favoritas: la calculadora flotante que puedes mover mientras editas para cobrar en el momento sin perder tu ritmo, colores que de verdad respetan lo que eliges (amarillo dorado y naranja vibrante, nada de tonos apagados), un Repositorio de CV donde puedes ver las fotos en lista o vista previa y volver a abrir el cuestionario si lo hiciste aquí, y un balanceo al arrastrar que por fin se siente vivo.',
+    summary:
+      'Una actualización pensada para trabajar a gusto día a día: asistente de CV instantáneo con paso final de 4 acciones, Repositorio de CV con vistas de lista/cuadrícula y edición guiada, calculadora flotante en vivo dentro del editor, armonía de colores reales en Obsidian y Diurno, ilustraciones rotativas en el Inicio y física de péndulo al arrastrar.',
+    highlights: [
+      'Pensé en el flujo real de hacer un CV: ahora escribes sin ningún retraso y decides cuándo actualizar la hoja con «Aplicar cambios» (o al cambiar de paso). Al final tienes 4 acciones claras: Vista previa, Entrar a editar manual, Imprimir y Guardar.',
+      'Esta opción me encanta para quienes atienden clientes: la calculadora de precios ahora flota en una tarjetita movible mientras editas y calcula cada página real del documento. La quité de la barra lateral para que no estorbe.',
+      'Sabía que querían personalizar la app sin sorpresas raras: ajusté cómo se combinan los colores para que el amarillo siga siendo amarillo dorado, el naranja sea naranja vibrante y los tonos oscuros combinen con tu paleta.',
+      'En el Repositorio de CV ahora puedes alternar entre Vista previa y Lista (mostrando la foto como encabezado si el CV tiene una), y si el CV se creó dentro de la app te aparece el botón «Editar cuestionario».',
+      'Mejoré por completo el balanceo al arrastrar: ahora los elementos cuelgan desde el cursor y se mecen con física real mientras los mueves.',
+      'El Hub ahora tiene ilustraciones rotativas que siguen tus colores y un aviso sencillo de novedades para que siempre estés al día.',
+    ],
+    changes: [
+      {
+        category: 'improved',
+        module: 'Cuestionario de CV',
+        title: 'Escritura instantánea con vista previa al aplicar',
+        mechanism:
+          'Separación entre draftData y appliedData en CvQuestionnaireModal; buildCvPagesFromQuestionnaire y PageSheetRenderer solo se recalculan al pulsar Aplicar cambios o cambiar de paso.',
+        impact:
+          'Elimina la lentitud al escribir en los campos y permite revisar la hoja actualizada con un clic.',
+        whyForYou:
+          'Quería quitar esa sensación pesada al llenar un currículum con prisa: ahora escribes fluido y solo actualizas la vista previa cuando quieras ver cómo va quedando.',
+      },
+      {
+        category: 'added',
+        module: 'Flujo de CV',
+        title: 'Pantalla final con 4 acciones directas',
+        mechanism:
+          'Nuevo paso Finalizar con visor ampliado integrado y callback postAction ("edit" | "print" | "save") conectado a App.tsx.',
+        impact:
+          'Puedes inspeccionar el CV en grande, editarlo manualmente, mandarlo a imprimir o guardarlo directamente.',
+        whyForYou:
+          'Pensé en el momento exacto en que terminas un CV: nunca sabes si alguien querrá verlo grande, retocarlo a mano, imprimirlo ya o guardarlo. Poner esas 4 opciones juntas te evita vueltas.',
+      },
+      {
+        category: 'added',
+        module: 'Repositorio de CV',
+        title: 'Gestión de CVs con carpeta dedicada y autoguardado',
+        mechanism:
+          'src/lib/cvRepository.ts soporta carpetas nativas de Electron, File System Access API en navegadores modernos y descarga de respaldo; acceso rápido en la barra lateral de Inicio.',
+        impact:
+          'Encuentra, edita o imprime cualquier CV guardado y crea uno nuevo en Banda Azul si no aparece en la búsqueda.',
+        whyForYou:
+          'Si atiendes clientes o guardas los currículums de tu familia, buscar entre mil archivos sueltos es un lío. Tener un solo lugar con vistas de lista y miniatura te ordena el día.',
+      },
+      {
+        category: 'added',
+        module: 'Calculadora de precios',
+        title: 'Cotizador de impresión configurable por puntos',
+        mechanism:
+          'src/lib/pricingCalculator.ts analiza páginas reales (tamaño, imágenes, color y ediciones) con tarifas base 15/10 y pasos de +5 totalmente editables.',
+        impact:
+          'Te indica al instante cuánto cobrar por cada trabajo dentro del Centro de Impresión o desde la calculadora rápida.',
+        whyForYou:
+          'Muchas veces se pierde dinero o tiempo calculando mentalmente cuánto cobrar por un trabajo con color, varias fotos y ediciones. Esta tarjetita movible te quita el cálculo de encima.',
+        demoId: 'pricing',
+      },
+    ],
+    architectureNotes: [
+      'Preservación íntegra de proyectos en IndexedDB (DB_VERSION = 4); los handles de carpeta del Repositorio de CV viven en una base separada.',
+      'Autenticación Google y contadores de votos en Firestore sin cambios de esquema.',
+    ],
+  },
+  {
+    version: '7.5.10',
+    codename: 'Obsidian Purple Gradients, Instant Templates, Classic CV & Spring Physics',
+    date: '23 dic 2026',
+    status: 'Estable',
+    creatorNote:
+      'Sentía que al modo oscuro le faltaba carácter y que abrir plantillas se tomaba más tiempo de la cuenta. Aquí me puse a pulir el fondo degradado, hacer que el catálogo abra al instante y dejar el CV Clásico Banda Azul tal como muchos lo necesitan en el día a día.',
+    summary:
+      'Salto importante en fluidez, personalización visual y acabado: fondos degradados ambientales a elección (Obsidian negro y morado claramente visible de serie, más tinte suave en Diurno), apertura instantánea de Plantillas con caché y carga progresiva, cuestionario de CV interactivo con barra de progreso y arrastre de foto, plantilla CV Clásico Banda Azul reconstruida fielmente con tipografías exactas y encabezado centrado automático si no hay foto, física elástica boing y balanceo con el mouse con cierres suaves en ventanas, Configuración ampliada y actualizador/instalador NSIS reforzado.',
+    highlights: [
+      'Fondos degradados ambientales visibles desde el primer momento (Obsidian negro y morado por defecto, 7 presets, colores personalizados y control de intensidad).',
+      'Estudio de Plantillas instantáneo: caché en memoria, React.memo en PageSheetRenderer y renderizado diferido por viewport para abrir sin esperas.',
+      'Cuestionario interactivo de CV renovado con barra de progreso en vivo, estado por paso, botones Ejemplo/Limpiar y subida de foto por arrastrar y soltar con efecto boing.',
+      'Plantilla CV Clásico Banda Azul modular y fiel: marco doble azul, tipografía geométrica en el nombre + Times New Roman en cuerpo/tablas, sin elementos sobrantes; si no subes foto no se muestra recuadro y el encabezado queda centrado.',
+      'Física de interfaz configurable: cierres suaves en modales (sin cortes bruscos), rebote elástico boing al soltar, inclinación 3D sutil con el mouse y zona de prueba interactiva en Configuración.',
+      'Actualizador e instalador Windows reforzado: paquetes diferenciales, elevación segura, botón Instalar y reiniciar, preferencias persistentes de búsqueda/descarga y preservación total de proyectos locales.',
+    ],
+    changes: [
+      {
+        category: 'improved',
+        module: 'Temas y Fondos',
+        title: 'Degradados ambientales visibles (Obsidian morado y negro por defecto)',
+        mechanism:
+          'Variables CSS --layco-bg-grad-from/to/alpha alimentadas desde AppSettings (7 presets + modo personalizado + intensidad) aplicadas al shell, paneles, cabeceras y tarjetas.',
+        impact:
+          'El modo nocturno y el diurno ahora tienen profundidad real y personalización directa desde Configuración.',
+      },
+      {
+        category: 'improved',
+        module: 'Rendimiento de Plantillas',
+        title: 'Apertura instantánea de la galería de plantillas',
+        mechanism:
+          'PageSheetRenderer memoizado, caché global starterPreviewPageCache y montaje diferido por IntersectionObserver en LazySheetSlot con skeleton ligero.',
+        impact:
+          'Cambiar de pestaña o abrir Plantillas responde al instante sin congelar el navegador.',
+      },
+      {
+        category: 'improved',
+        module: 'Currículum Clásico y Cuestionario',
+        title: 'CV Clásico Banda Azul fiel/modular y cuestionario interactivo',
+        mechanism:
+          'Constructor unificado buildClassicBandCvElements con geometría doble franja exacta, fuentes Times New Roman / geométrica, ocultación total de foto cuando no se sube imagen, encabezado centrado y sin secciones extra no solicitadas.',
+        impact:
+          'Resultado profesional limpio y fiel tanto con foto como sin foto, editando solo los datos que necesitas.',
+      },
+      {
+        category: 'added',
+        module: 'Física UI y Animaciones',
+        title: 'Cierres suaves, rebote boing y balanceo con el mouse',
+        mechanism:
+          'Keyframes laycoBoingDrop y laycoModalPanelOut, listener global rAF para [data-layco-tilt] y zona de prueba interactiva en Configuración con interruptores independientes.',
+        impact:
+          'Interacciones más vivas, orgánicas y sin cortes bruscos, totalmente desactivables cuando prefieras.',
+      },
+      {
+        category: 'improved',
+        module: 'Actualizaciones e Instalador',
+        title: 'Actualizador Windows completo e instalador NSIS diferencial',
+        mechanism:
+          'electron-builder.yml activa differentialPackage y runAfterFinish conservando AppData/IndexedDB; electron/main.cjs y preload.cjs añaden IPC para descargar, instalar/reiniciar y guardar preferencias.',
+        impact:
+          'Actualizaciones más rápidas y seguras que reemplazan correctamente la versión anterior sin borrar documentos.',
+      },
+    ],
+    architectureNotes: [
+      'Preservación íntegra de proyectos y activos en IndexedDB (DB_VERSION = 4) y en actualizaciones de escritorio.',
+      'Autenticación Google y contadores de votos en Firestore sin cambios de esquema.',
+    ],
+  },
+  {
+    version: '7.5.5',
+    codename: 'Daylight & Obsidian, Smooth Canvas & Guided Templates',
+    date: '23 dic 2026',
+    status: 'Estable',
+    summary:
+      'Pulido visual, de rendimiento y de flujo de trabajo: temas Obsidian y Diurno (Daylight) renovados con degradados coherentes y estados neutros mejorados, Configuración reorganizada en 7 pestañas (retirando Ayuda de la barra lateral), eliminación del parpadeo al mover objetos o editar texto, vistas previas de plantillas a escala exacta, nueva plantilla CV Clásico con banda y cuestionario guiado, asistente de Foto de Identidad (frente y reverso) con recorte idéntico, márgenes ocultos totalmente limpios e importación PDF/DOCX más fiel.',
+    highlights: [
+      'Temas Obsidian y Diurno (Daylight, antes Modo claro) con degradados en barra, paneles, tarjetas y estados neutros más legibles.',
+      'Configuración completamente reorganizada en 7 pestañas (Apariencia, Editor, Impresión, Cursores, Almacenamiento, Atajos y Ayuda, y Actualizaciones), quitando Ayuda de la barra lateral.',
+      'Lienzo sin parpadeos: reconciliación incremental por elemento y miniaturas con debounce; al ocultar márgenes también desaparece el borde del área editable.',
+      'Miniaturas de plantillas corregidas a escala real (96 DPI) para evitar texto gigante y 7 nuevas plantillas listas para usar.',
+      'Nueva plantilla de Currículum clásico con banda azul y cuestionario guiado de 4 pasos para rellenar datos sin romper el diseño (datos de ejemplo genéricos).',
+      'Asistente de Foto de Identidad (Frente y Reverso) con recorte, zoom, rotación, brillo/contraste y tamaño físico idéntico para ambos lados en hoja imprimible.',
+      'Importación PDF y DOCX mejorada con color base negro, mejor alineación/columnas, vista previa proporcional por hoja y conteo de texto/imágenes.',
+    ],
+    changes: [
+      {
+        category: 'improved',
+        module: 'Interfaz y Temas',
+        title: 'Obsidian y Diurno (Daylight) con degradados y estados neutros renovados',
+        mechanism:
+          'Tokens CSS --layco-shell-grad, --layco-panel-grad, --layco-header-grad, --layco-card-grad y --layco-neutral-* aplicados en barra lateral, paneles, tarjetas y controles.',
+        impact:
+          'Mayor contraste visual, jerarquía más clara y transición coherente entre ambos modos.',
+      },
+      {
+        category: 'improved',
+        module: 'Configuración y Navegación',
+        title: 'Configuración reorganizada en 7 pestañas y Ayuda integrada dentro',
+        mechanism:
+          'SettingsView reestructurado con tarjetas visuales de tema, un solo probador de cursores, atajos categorizados y respaldo local; se retira el botón Ayuda de la barra lateral.',
+        impact:
+          'Barra lateral más limpia y acceso ordenado a todas las preferencias y atajos.',
+      },
+      {
+        category: 'fixed',
+        module: 'Lienzo y Rendimiento',
+        title: 'Sin parpadeos al mover/editar y área editable limpia al ocultar márgenes',
+        mechanism:
+          'EditorCanvas reconcilia objetos por dataElementId, pospone miniaturas (debounce 450 ms) y evita mostrar el anillo de edición cuando showMarginGuides está desactivado.',
+        impact:
+          'Edición fluida sin destellos y vista limpia al desactivar las guías de margen.',
+      },
+      {
+        category: 'fixed',
+        module: 'Plantillas y Vistas Previas',
+        title: 'Miniaturas proporcionales a 96 DPI y 7 nuevas plantillas',
+        mechanism:
+          'PageSheetRenderer renderiza en un contenedor virtual a resolución real escalado por CSS transform; se añaden CV Clásico con banda, Foto de Identidad, Carta de Renuncia, Acta, Recibo, Diploma e Invitación.',
+        impact:
+          'Las plantillas se ven nítidas, legibles y fieles a su resultado impreso.',
+      },
+      {
+        category: 'added',
+        module: 'Currículum e Identidad',
+        title: 'Cuestionario guiado para CV y asistente Foto de Identidad (frente y reverso)',
+        mechanism:
+          'Nuevos modales CvQuestionnaireModal (4 pasos con vista previa en vivo y datos genéricos) e IdPhotoPrintModal (recorte bloqueado a CR80, rotación, brillo/contraste y exportación a 300 DPI).',
+        impact:
+          'Rellena currículums y prepara ambos lados de una identificación del mismo tamaño exacto en segundos.',
+      },
+      {
+        category: 'improved',
+        module: 'Importación PDF/DOCX',
+        title: 'Mayor fidelidad de texto, miniaturas proporcionales y lectura resiliente',
+        mechanism:
+          'documentImporter usa negro #000000 por defecto, infiere alineación, separa columnas con mayor precisión y envuelve cada página en try/catch; ImportPageSelectorModal ajusta aspectRatio por hoja.',
+        impact:
+          'Los documentos importados mantienen mejor forma y las hojas apaisadas o credenciales se previsualizan sin deformación.',
+      },
+    ],
+    architectureNotes: [
+      'Preservación íntegra de proyectos y activos en IndexedDB (DB_VERSION = 4).',
+      'Autenticación Google y contadores de votos en Firestore sin cambios de esquema.',
+    ],
+  },
+  {
     version: '7.5.1',
     codename: 'Remastered Properties, Headers & Smart Helper',
     date: '22 dic 2026',
-    status: 'Actual',
+    status: 'Estable',
     summary:
       'Actualización integral de diseño y control editorial: panel de Propiedades remasterizado con selector de fuentes buscable y vistas previas reales, degradados de texto corregidos en edición e impresión, firmas cursivas con campos separados (Plantilla / Normal), Encabezado y Pie con 8 estilos automáticos y 36 numeradores, Helper IA que escribe directo en la hoja y controla márgenes/fondos/numeración, 13 nuevas formas vectoriales, +24 iconos y 54 emojis, nueva separación entre Crear/Importar/Plantillas y Changelog reorganizado en La App, Sobre Layo y Actualizaciones.',
     highlights: [
@@ -507,39 +949,44 @@ export const WIKI_RELEASES: WikiReleaseEntry[] = [
 
 export const WIKI_MODULE_MATRIX: WikiModuleMatrixRow[] = [
   {
-    module: 'Edición de texto',
-    v30: 'Cuadros de texto básicos',
-    v40: 'Documento directo + cuadros',
-    v45: 'Arial 20pt + encabezados únicos',
-    v55: 'Helper IA animado + análisis de fuentes',
+    module: 'Edición y texto',
+    v34: 'Cuadros básicos',
+    v45: 'Hoja directa + encabezados únicos',
+    v56: 'Helper IA + fuentes',
+    v67: 'Edición sin saltos + color en vivo',
+    v78: 'Tema global y notas personales',
   },
   {
-    module: 'Imágenes y capas',
-    v30: 'Inserción en cuadrícula',
-    v40: 'Recorte y ajustes de color',
-    v45: 'Pegado libre + anclar al texto',
-    v55: 'Imagen a capas editables con Visión IA',
+    module: 'Currículums y plantillas',
+    v34: 'Cuadrículas numéricas',
+    v45: 'Invitación y diploma',
+    v56: 'Plantillas completas',
+    v67: 'CR80 + etiquetas + retratos',
+    v78: 'Carta fijo, Masculino/Femenino y Repositorio',
   },
   {
-    module: 'Audio y dictado',
-    v30: 'No disponible',
-    v40: 'No disponible',
-    v45: 'No disponible',
-    v55: 'Transcripción MP3/WAV/OGG/M4A/WEBM',
+    module: 'Impresión y precios',
+    v34: 'Cola local página a página',
+    v45: 'Márgenes sincronizados',
+    v56: 'Ajuste de fuentes',
+    v67: 'Fidelidad 1:1 sin rotación doble',
+    v78: 'Presets rápidos + calculadora flotante',
   },
   {
-    module: 'Plantillas',
-    v30: 'Cuadrículas numéricas',
-    v40: 'Invitaciones, diploma y planner',
-    v45: 'Sincronización de tarjetas',
-    v55: 'CV, Carta Formal, Recomendación, Cotización',
+    module: 'Personalización',
+    v34: 'Tema fijo básico',
+    v45: 'Cursores ajustables',
+    v56: 'Contorno al color de acento',
+    v67: 'Obsidian y rueda cromática',
+    v78: 'Degradados y botones independientes',
   },
   {
-    module: 'Changelog',
-    v30: 'Archivo técnico',
-    v40: 'Notas en repositorio',
+    module: 'Wiki y actualizaciones',
+    v34: 'Archivo técnico',
     v45: 'Modal simple',
-    v55: 'Wiki interactiva con análisis y matriz',
+    v56: 'Primera wiki técnica',
+    v67: 'Feed con votos en vivo',
+    v78: 'Agrupada por eras + pruebas en vivo',
   },
 ];
 

@@ -10,40 +10,95 @@
 :root {
   --layco-accent: #6D28D9;
   --layco-accent-2: #7C3AED;
+  --layco-accent-on: #FFFFFF;
   --layco-accent-bg: linear-gradient(135deg, #6D28D9, #7C3AED);
   --layco-accent-soft: rgba(109, 40, 217, 0.14);
-  --layco-accent-border: rgba(109, 40, 217, 0.38);
+  --layco-accent-border: rgba(109, 40, 217, 0.42);
   --layco-accent-ring: rgba(109, 40, 217, 0.45);
-  --layco-accent-glow: rgba(109, 40, 217, 0.35);
-  --layco-accent-text: #6D28D9;
+  --layco-accent-glow: rgba(109, 40, 217, 0.34);
+  --layco-accent-text: #5B21B6;
   --layco-wobble-deg: 3deg;
-  --layco-bg: #F6F6FB;
+  --layco-bg-grad-from: #F7F5FC;
+  --layco-bg-grad-to: #EBE4FA;
+  --layco-bg-grad-alpha: 0.65;
+  --layco-panel-base: #FCFBFE;
+  --layco-panel-bottom: #F3F0FA;
+  --layco-card-base: #FFFFFF;
+  --layco-card-bottom: #F8F7FC;
+  --layco-neutral-top: #FFFFFF;
+  --layco-neutral-bottom: #F1F3F9;
+  --layco-neutral-hover-top: #F8F9FC;
+  --layco-neutral-hover-bottom: #E8EBF5;
+  --layco-scroll-thumb: #D4D2E0;
+  /* Daylight (Diurno) crisp neutral + clear soft ambient gradient */
+  --layco-bg: #F3F4F9;
+  --layco-shell-grad:
+    radial-gradient(900px 520px at 10% -6%, color-mix(in srgb, var(--layco-bg-grad-to) 48%, transparent), transparent 68%),
+    radial-gradient(760px 480px at 96% 100%, color-mix(in srgb, var(--layco-accent) 14%, transparent), transparent 70%),
+    linear-gradient(145deg, var(--layco-bg-grad-from) 0%, color-mix(in srgb, var(--layco-bg-grad-from) 68%, #FFFFFF) 52%, color-mix(in srgb, var(--layco-bg-grad-to) 54%, #FFFFFF) 100%);
+  --layco-panel-grad: linear-gradient(180deg, var(--layco-panel-base) 0%, var(--layco-panel-bottom) 100%);
+  --layco-header-grad: linear-gradient(90deg, var(--layco-panel-base) 0%, color-mix(in srgb, var(--layco-panel-bottom) 70%, #FFFFFF) 100%);
+  --layco-card-grad: linear-gradient(160deg, var(--layco-card-base) 0%, var(--layco-card-bottom) 100%);
+  --layco-neutral-bg: linear-gradient(180deg, var(--layco-neutral-top) 0%, var(--layco-neutral-bottom) 100%);
+  --layco-neutral-bg-hover: linear-gradient(180deg, var(--layco-neutral-hover-top) 0%, var(--layco-neutral-hover-bottom) 100%);
+  --layco-neutral-border: #D5D9E6;
+  --layco-neutral-text: #1F2937;
   --layco-surface: #FFFFFF;
-  --layco-surface-elevated: #FAF9FE;
-  --layco-surface-hover: #F2EFFD;
-  --layco-border: #E5E3F1;
-  --layco-surface-tint: #F7F7FC;
-  --layco-lavender-soft: #F5F3FF;
-  --layco-lavender-border: #EDE9FE;
+  --layco-surface-elevated: #F8F9FC;
+  --layco-surface-hover: #ECEEF6;
+  --layco-border: #DCE0EC;
+  --layco-panel-border: #DCE0EC;
+  --layco-card-border: #DCE0EC;
+  --layco-surface-tint: #F2F4F9;
+  --layco-lavender-soft: #F3F0FC;
+  --layco-lavender-border: #E0D9F5;
 }
 
 .dark {
-  --layco-bg: #050507;
-  --layco-surface: #0B0B0F;
-  --layco-surface-elevated: #121218;
-  --layco-surface-hover: #191922;
-  --layco-border: #252531;
-  --layco-surface-tint: #09090D;
-  --layco-lavender-soft: #12121A;
-  --layco-lavender-border: #252532;
-  --layco-accent-text: #C4B5FD;
+  --layco-bg-grad-from: #06040C;
+  --layco-bg-grad-to: #2E135A;
+  --layco-bg-grad-alpha: 0.86;
+  --layco-panel-base: #13101D;
+  --layco-panel-bottom: #0B0912;
+  --layco-card-base: #171324;
+  --layco-card-bottom: #100D19;
+  --layco-neutral-top: #211C31;
+  --layco-neutral-bottom: #171324;
+  --layco-neutral-hover-top: #2B2440;
+  --layco-neutral-hover-bottom: #1F1930;
+  --layco-scroll-thumb: #352E4A;
+  /* Obsidian layered ambient gradient adapting cleanly to the chosen hue */
+  --layco-bg: #07060C;
+  --layco-shell-grad:
+    radial-gradient(1080px 680px at 12% -10%, color-mix(in srgb, var(--layco-bg-grad-to) calc(var(--layco-bg-grad-alpha) * 100%), transparent), transparent 64%),
+    radial-gradient(920px 620px at 96% 98%, color-mix(in srgb, var(--layco-bg-grad-to) calc(var(--layco-bg-grad-alpha) * 65%), transparent), transparent 66%),
+    linear-gradient(148deg, var(--layco-bg-grad-from) 0%, color-mix(in srgb, var(--layco-bg-grad-to) 20%, var(--layco-bg-grad-from)) 54%, color-mix(in srgb, var(--layco-bg-grad-to) 44%, var(--layco-bg-grad-from)) 100%);
+  --layco-panel-grad: linear-gradient(180deg, var(--layco-panel-base) 0%, var(--layco-panel-bottom) 100%);
+  --layco-header-grad: linear-gradient(90deg, var(--layco-panel-base) 0%, color-mix(in srgb, var(--layco-card-base) 70%, var(--layco-panel-bottom)) 100%);
+  --layco-card-grad: linear-gradient(155deg, var(--layco-card-base) 0%, var(--layco-card-bottom) 100%);
+  --layco-neutral-bg: linear-gradient(180deg, var(--layco-neutral-top) 0%, var(--layco-neutral-bottom) 100%);
+  --layco-neutral-bg-hover: linear-gradient(180deg, var(--layco-neutral-hover-top) 0%, var(--layco-neutral-hover-bottom) 100%);
+  --layco-neutral-border: rgba(210, 200, 232, 0.16);
+  --layco-neutral-text: #F2EFFA;
+  --layco-surface: #0E0B16;
+  --layco-surface-elevated: #171324;
+  --layco-surface-hover: #211B33;
+  --layco-border: rgba(206, 196, 228, 0.13);
+  --layco-panel-border: rgba(210, 200, 232, 0.145);
+  --layco-card-border: rgba(210, 200, 232, 0.14);
+  --layco-surface-tint: #090612;
+  --layco-lavender-soft: #1A132C;
+  --layco-lavender-border: rgba(206, 196, 228, 0.22);
+  --layco-accent-text: #D7CBFF;
 }
 
 @layer base {
   html, body, #root {
     height: 100%;
     font-family: var(--font-sans);
+    background: var(--layco-shell-grad);
     background-color: var(--layco-bg);
+    transition: background-color 280ms ease, color 220ms ease;
   }
 
   h1, h2, h3, h4 {
@@ -55,32 +110,93 @@
   }
 }
 
+.layco-shell-bg {
+  background: var(--layco-shell-grad);
+  transition: background 320ms ease;
+}
+
 .layco-panel {
-  background-color: var(--layco-surface);
-  border-color: var(--layco-border);
+  background: var(--layco-panel-grad);
+  border-color: var(--layco-panel-border, var(--layco-border));
+  transition: background 260ms ease, border-color 220ms ease, box-shadow 220ms ease;
+}
+
+.dark .layco-panel {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 14px 36px -18px rgba(0, 0, 0, 0.72);
 }
 
 .layco-surface {
-  background-color: var(--layco-surface-elevated);
-  border-color: var(--layco-border);
+  background: var(--layco-card-grad);
+  border-color: var(--layco-card-border, var(--layco-border));
+  transition: background 240ms ease, border-color 200ms ease, transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.dark .layco-surface {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.045);
+}
+
+.layco-header-grad {
+  background: var(--layco-header-grad);
+  border-color: var(--layco-panel-border, var(--layco-border));
+}
+
+.dark .layco-header-grad {
+  box-shadow: inset 0 -1px 0 rgba(255, 255, 255, 0.035);
+}
+
+.layco-card-grad {
+  background: var(--layco-card-grad);
+  border-color: var(--layco-card-border, var(--layco-neutral-border));
+  transition: background 220ms ease, border-color 200ms ease, box-shadow 220ms ease, transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.dark .layco-card-grad {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.055), 0 10px 26px -16px rgba(0, 0, 0, 0.65);
+}
+
+.dark .layco-card-grad:hover {
+  border-color: color-mix(in srgb, var(--layco-accent) 42%, rgba(255, 255, 255, 0.16));
+}
+
+.layco-neutral-btn {
+  background: var(--layco-neutral-bg);
+  border: 1px solid var(--layco-neutral-border);
+  color: var(--layco-neutral-text);
+  transition: background 180ms ease, border-color 180ms ease, color 160ms ease, box-shadow 200ms ease, transform 180ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.layco-neutral-btn:hover {
+  background: var(--layco-neutral-bg-hover);
+  border-color: color-mix(in srgb, var(--layco-accent) 48%, var(--layco-neutral-border));
+}
+
+.layco-neutral-btn:active {
+  transform: scale(0.97);
 }
 
 .layco-accent-btn {
-  background: var(--layco-accent-bg);
-  color: #ffffff;
-  box-shadow: 0 4px 14px -3px var(--layco-accent-glow);
+  background: var(--layco-btn-bg, var(--layco-accent-bg));
+  color: var(--layco-btn-on, var(--layco-accent-on, #ffffff));
+  box-shadow: 0 8px 22px -6px var(--layco-btn-glow, var(--layco-accent-glow));
+  transition: filter 180ms ease, transform 200ms cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 200ms ease;
 }
 
 .layco-accent-btn:hover {
-  filter: brightness(1.08);
+  filter: brightness(1.07);
+  transform: translateY(-1px);
+  box-shadow: 0 10px 26px -6px var(--layco-btn-glow, var(--layco-accent-glow));
+}
+
+.layco-accent-btn:active {
+  transform: translateY(0) scale(0.96);
 }
 
 .layco-accent-text {
-  color: var(--layco-accent);
+  color: var(--layco-accent-text);
 }
 
 .dark .layco-accent-text {
-  color: var(--layco-accent-2);
+  color: var(--layco-accent-text);
 }
 
 .layco-accent-border {
@@ -92,15 +208,26 @@
 }
 
 .layco-pill-active {
-  background-color: var(--layco-accent-soft);
-  color: var(--layco-accent);
-  border-color: var(--layco-accent-border);
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--layco-accent) 22%, transparent),
+    color-mix(in srgb, var(--layco-accent-2) 12%, transparent)
+  );
+  color: var(--layco-accent-text);
+  border: 1px solid var(--layco-accent-border);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, #ffffff 28%, transparent), 0 4px 12px -6px var(--layco-accent-glow);
+  transition: all 200ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .dark .layco-pill-active {
-  background-color: var(--layco-accent-soft);
-  color: #FFFFFF;
-  border-color: var(--layco-accent-border);
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--layco-accent) 28%, var(--layco-card-base)),
+    color-mix(in srgb, var(--layco-accent-2) 16%, var(--layco-panel-bottom))
+  );
+  color: var(--layco-accent-text);
+  border: 1px solid var(--layco-accent-border);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 6px 16px -8px var(--layco-accent-glow);
 }
 
 /* Crisp custom range sliders matching dynamic studio accent */
@@ -123,12 +250,12 @@ input[type="range"] {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #D4D2E0;
+  background: var(--layco-scroll-thumb);
   border-radius: 999px;
 }
 
 .dark ::-webkit-scrollbar-thumb {
-  background: #282836;
+  background: var(--layco-scroll-thumb);
 }
 
 ::-webkit-scrollbar-thumb:hover {
@@ -147,30 +274,139 @@ input[type="range"] {
   background-position: 0 0, 0 5px, 5px -5px, -5px 0;
 }
 
-/* Drag & Drop Balanceo (wobble sway) animations */
+/* Drag & Drop Balanceo (real hanging pendulum feel) + Elastic Boing + Smooth Modal Animations */
 @keyframes laycoWobbleSwing {
   0% { transform: rotate(0deg) scale(1); }
-  20% { transform: rotate(var(--layco-wobble-deg, 3deg)) scale(1.02); }
-  45% { transform: rotate(calc(var(--layco-wobble-deg, 3deg) * -0.85)) scale(1.02); }
-  70% { transform: rotate(calc(var(--layco-wobble-deg, 3deg) * 0.45)) scale(1.01); }
-  85% { transform: rotate(calc(var(--layco-wobble-deg, 3deg) * -0.2)) scale(1); }
+  22% { transform: rotate(calc(var(--layco-wobble-deg, 3deg) * 1.4)) scale(1.02); }
+  46% { transform: rotate(calc(var(--layco-wobble-deg, 3deg) * -1.05)) scale(1.015); }
+  68% { transform: rotate(calc(var(--layco-wobble-deg, 3deg) * 0.55)) scale(1.01); }
+  84% { transform: rotate(calc(var(--layco-wobble-deg, 3deg) * -0.22)) scale(1); }
   100% { transform: rotate(0deg) scale(1); }
 }
 
+@keyframes laycoBoingDrop {
+  0% { transform: scale(0.86) translateY(-10px) rotate(calc(var(--layco-wobble-deg, 3deg) * -1.1)); }
+  36% { transform: scale(1.07, 0.93) translateY(3px) rotate(calc(var(--layco-wobble-deg, 3deg) * 0.85)); }
+  60% { transform: scale(0.96, 1.04) translateY(-2px) rotate(calc(var(--layco-wobble-deg, 3deg) * -0.4)); }
+  80% { transform: scale(1.02, 0.98) translateY(0.5px) rotate(calc(var(--layco-wobble-deg, 3deg) * 0.16)); }
+  100% { transform: scale(1) translateY(0) rotate(0deg); }
+}
+
+@keyframes laycoModalBackdropIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes laycoModalBackdropOut {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
+@keyframes laycoModalPanelIn {
+  0% { opacity: 0; transform: translateY(16px) scale(0.955); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes laycoModalPanelOut {
+  0% { opacity: 1; transform: translateY(0) scale(1); }
+  100% { opacity: 0; transform: translateY(12px) scale(0.96); }
+}
+
+@keyframes laycoCardReveal {
+  0% { opacity: 0; transform: translateY(8px) scale(0.985); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.layco-modal-backdrop {
+  animation: laycoModalBackdropIn 220ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.layco-modal-backdrop-out {
+  animation: laycoModalBackdropOut 200ms cubic-bezier(0.4, 0, 1, 1) forwards;
+  pointer-events: none;
+}
+
+.layco-modal-panel {
+  animation: laycoModalPanelIn 280ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}
+
+.layco-modal-panel-out {
+  animation: laycoModalPanelOut 200ms cubic-bezier(0.4, 0, 1, 1) forwards;
+  will-change: transform, opacity;
+}
+
+.layco-reveal {
+  animation: laycoCardReveal 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.layco-boing-drop {
+  animation: laycoBoingDrop 560ms cubic-bezier(0.22, 1, 0.36, 1);
+  transform-origin: 50% 8%;
+}
+
 .layco-wobble-hover:hover {
-  animation: laycoWobbleSwing 0.52s cubic-bezier(0.22, 1, 0.36, 1);
-  transform-origin: center center;
+  animation: laycoWobbleSwing 0.56s cubic-bezier(0.22, 1, 0.36, 1);
+  transform-origin: 50% 8%;
 }
 
 .layco-wobble-drop {
-  animation: laycoWobbleSwing 0.62s cubic-bezier(0.22, 1, 0.36, 1);
-  transform-origin: center center;
+  animation: laycoBoingDrop 0.6s cubic-bezier(0.22, 1, 0.36, 1);
+  transform-origin: 50% 8%;
+}
+
+/* Interactive mouse-follow tilt (populated via data-layco-tilt rAF listener) */
+[data-layco-tilt] {
+  transform: perspective(700px) rotateX(var(--layco-tilt-x, 0deg)) rotateY(var(--layco-tilt-y, 0deg)) translateY(var(--layco-tilt-lift, 0px)) scale(var(--layco-tilt-scale, 1));
+  transition: transform 260ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 220ms ease, border-color 180ms ease;
+  will-change: transform;
+}
+
+.layco-corners-sharp * {
+  --radius-sharp-active: 1;
+}
+.layco-corners-sharp .rounded-2xl {
+  border-radius: 0.45rem !important;
+}
+.layco-corners-sharp .rounded-xl {
+  border-radius: 0.32rem !important;
+}
+
+.layco-density-compact .layco-card-grad {
+  padding: 0.875rem !important;
+}
+
+.layco-no-motion *,
+.layco-no-motion *::before,
+.layco-no-motion *::after {
+  animation-duration: 0.001ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.001ms !important;
+}
+
+.layco-no-boing .layco-boing-drop,
+.layco-no-boing .layco-wobble-drop,
+.layco-no-boing .layco-wobble-hover:hover {
+  animation: none !important;
+}
+
+.layco-no-tilt [data-layco-tilt] {
+  transform: none !important;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .layco-wobble-hover:hover,
-  .layco-wobble-drop {
+  .layco-wobble-drop,
+  .layco-boing-drop,
+  .layco-modal-backdrop,
+  .layco-modal-backdrop-out,
+  .layco-modal-panel,
+  .layco-modal-panel-out,
+  .layco-reveal {
     animation: none !important;
+  }
+  [data-layco-tilt] {
+    transform: none !important;
   }
 }
 

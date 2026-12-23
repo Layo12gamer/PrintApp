@@ -8,6 +8,12 @@ interface HelpModalProps {
 }
 
 export const HelpModal: React.FC<HelpModalProps> = ({ onClose, onOpenChangelog }) => {
+  const [isClosing, setIsClosing] = React.useState(false);
+  const requestClose = () => {
+    if (isClosing) return;
+    setIsClosing(true);
+    window.setTimeout(() => onClose(), 190);
+  };
   const shortcutGroups = [
     {
       category: 'Archivo y General',
@@ -65,11 +71,15 @@ export const HelpModal: React.FC<HelpModalProps> = ({ onClose, onOpenChangelog }
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-4"
-      onClick={onClose}
+      className={`fixed inset-0 z-50 bg-black/72 backdrop-blur-sm flex items-center justify-center p-4 ${
+        isClosing ? 'layco-modal-backdrop-out' : 'layco-modal-backdrop'
+      }`}
+      onClick={requestClose}
     >
       <div
-        className="bg-white dark:bg-[#0B0B0F] border border-[#EDE9FE] dark:border-[#252531] rounded-2xl shadow-2xl w-full max-w-2xl overflow-hidden flex flex-col max-h-[88vh]"
+        className={`layco-panel border rounded-2xl shadow-2xl w-full max-w-2xl overflow-hidden flex flex-col max-h-[88vh] ${
+          isClosing ? 'layco-modal-panel-out' : 'layco-modal-panel'
+        }`}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="px-5 py-4 border-b border-slate-100 dark:border-[#252531] flex items-center justify-between bg-[#F5F3FF]/70 dark:bg-[#121218]">
@@ -89,7 +99,7 @@ export const HelpModal: React.FC<HelpModalProps> = ({ onClose, onOpenChangelog }
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={requestClose}
             aria-label="Cerrar ayuda"
             className="p-1.5 rounded-lg text-slate-500 hover:bg-violet-100/70 dark:hover:bg-[#191922] cursor-pointer"
           >
@@ -164,14 +174,14 @@ export const HelpModal: React.FC<HelpModalProps> = ({ onClose, onOpenChangelog }
               className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-xl border border-[#DDD6FE] dark:border-[#252531] text-xs font-medium layco-accent-text hover:bg-[#F5F3FF] dark:hover:bg-[#191922] cursor-pointer"
             >
               <FileClock className="w-3.5 h-3.5" />
-              <span>Ver Novedades (v7.5.1)</span>
+              <span>Ver Novedades (v7.5.25)</span>
             </button>
           ) : (
             <span />
           )}
           <button
             type="button"
-            onClick={onClose}
+            onClick={requestClose}
             className="h-9 px-5 rounded-xl layco-accent-btn text-xs font-semibold cursor-pointer"
           >
             Entendido

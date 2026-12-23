@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  Calculator,
   Check,
   ChevronDown,
   ChevronLeft,
@@ -37,8 +38,14 @@ import {
   resolvePrintPages,
 } from '../lib/printConfigUtils';
 import {
+  calculateDocumentPrice,
+  formatMoney,
+  type PricingColorComplexity,
+} from '../lib/pricingCalculator';
+import {
   isImageElement,
   type PageDocument,
+  type PricingCalculatorConfig,
   type PrintCenterConfig,
   type PrintJob,
   type PrintJobPageRecord,
@@ -61,6 +68,8 @@ interface PrintCenterViewProps {
   onSaveProjectNow: () => Promise<void>;
   onOpenQueue: () => void;
   onSavePrintJob: (job: PrintJob) => Promise<void>;
+  pricingCalculatorEnabled?: boolean;
+  pricingConfig?: PricingCalculatorConfig;
 }
 
 const PAPER_FORMAT_META: Record<
@@ -94,7 +103,13 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({
   onSaveProjectNow,
   onOpenQueue,
   onSavePrintJob,
+  pricingCalculatorEnabled = false,
+  pricingConfig,
 }) => {
+  const [priceEditsCount, setPriceEditsCount] = useState(0);
+  const [priceComplexityOverride, setPriceComplexityOverride] = useState<
+    PricingColorComplexity | 'auto'
+  >('auto');
   const activeEditorPage =
     project.pages.find((p) => p.id === activePageId) ?? project.pages[0];
 
@@ -538,45 +553,50 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({
   ];
 
   return (
-    <div className="flex-1 flex flex-col min-h-0 bg-[#F7F7FC] dark:bg-slate-950 text-slate-900 dark:text-slate-100 select-none overflow-hidden">
+    <div className="flex-1 flex flex-col min-h-0 layco-shell-bg text-slate-900 dark:text-slate-100 select-none overflow-hidden">
       <iframe
         ref={iframeRef}
         className="fixed -left-[9999px] top-0 w-[2px] h-[2px] opacity-0 pointer-events-none border-0"
         title="Print App Dispatch"
       />
 
-      {/* Print Center Top Bar (Clean Print App Lavender/White Identity) */}
-      <header className="h-12 bg-white dark:bg-slate-900 border-b border-[#EDE9FE] dark:border-slate-800 px-4 flex items-center justify-between gap-4 shrink-0">
+      {/* Print Center Top Bar */}
+      <header className="h-12 layco-header-grad border-b border-[var(--layco-border)] px-4 flex items-center justify-between gap-4 shrink-0">
         <div className="flex items-center gap-3 min-w-0">
           <button
             type="button"
             onClick={onBackToEditor}
-            className="h-8 px-2.5 rounded-lg hover:bg-[#F5F3FF] dark:hover:bg-slate-800 text-[#6D28D9] dark:text-violet-300 flex items-center gap-1.5 text-xs font-medium cursor-pointer shrink-0"
+            className="h-8 px-2.5 rounded-lg layco-neutral-btn layco-accent-text flex items-center gap-1.5 text-xs font-medium cursor-pointer shrink-0 whitespace-nowrap"
           >
             <ArrowLeft className="w-4 h-4" />
             <span>Volver al editor</span>
           </button>
-          <div className="h-5 w-px bg-[#EDE9FE] dark:bg-slate-800 shrink-0" />
+          <div className="h-5 w-px bg-[var(--layco-border)] shrink-0" />
           <div className="flex items-center gap-2 min-w-0">
             <PrintAppBrandLogo size={26} />
             <span className="text-xs font-bold text-slate-900 dark:text-white whitespace-nowrap">
               Print App
             </span>
-            <span className="text-slate-300 dark:text-slate-700">|</span>
-            <span className="text-xs font-medium text-slate-600 dark:text-slate-300 truncate">
+            <span className="text-slate-400 dark:text-zinc-600">|</span>
+            <span className="text-xs font-medium text-slate-600 dark:text-zinc-300 truncate">
               {project.name} — Centro de Impresión
             </span>
           </div>
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
+          {firstSheetPage && (
+            <span className="hidden sm:inline text-[11px] font-mono text-slate-500 dark:text-zinc-400 tabular-nums whitespace-nowrap">
+              {firstSheetPage.paperPreset} · {Math.round(firstSheetPage.widthMm)}×{Math.round(firstSheetPage.heightMm)} mm
+            </span>
+          )}
           <button
             type="button"
             onClick={handleExportConfiguredPdf}
             disabled={isExporting}
-            className="h-8 px-3 rounded-lg border border-[#DDD6FE] dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-[#F5F3FF] text-xs font-medium text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+            className="h-8 px-3 rounded-lg layco-neutral-btn text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap"
           >
-            <Download className="w-3.5 h-3.5 text-[#6D28D9]" />
+            <Download className="w-3.5 h-3.5 layco-accent-text" />
             <span>{isExporting ? 'Generando...' : 'Exportar PDF'}</span>
           </button>
         </div>
@@ -598,22 +618,22 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({
       {/* Main 3-Column Print Center Body */}
       <div className="flex-1 flex min-h-0 overflow-hidden">
         {/* 1. LEFT BACKSTAGE NAVIGATION RAIL */}
-        <aside className="w-48 bg-[#FAF9FE] dark:bg-slate-900/95 border-r border-[#EDE9FE] dark:border-slate-800 py-3 px-2.5 flex flex-col justify-between overflow-y-auto shrink-0">
+        <aside className="w-48 layco-panel border-r border-[var(--layco-border)] py-3 px-2.5 flex flex-col justify-between overflow-y-auto shrink-0">
           <div className="space-y-0.5">
             {navItems.map((item) => {
               const Icon = item.icon;
               return (
                 <React.Fragment key={item.id}>
                   {item.dividerBefore && (
-                    <div className="my-2 border-t border-[#EDE9FE] dark:border-slate-800" />
+                    <div className="my-2 border-t border-[var(--layco-border)]" />
                   )}
                   <button
                     type="button"
                     onClick={item.onClick}
                     className={`w-full px-3 py-2 rounded-xl text-xs flex items-center gap-2.5 transition-colors cursor-pointer ${
                       item.active
-                        ? 'bg-[#EDE9FE] dark:bg-violet-950/60 text-[#6D28D9] dark:text-violet-200 font-semibold shadow-2xs'
-                        : 'text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800 hover:text-slate-900'
+                        ? 'layco-pill-active font-semibold'
+                        : 'text-slate-600 dark:text-zinc-300 border border-transparent hover:bg-black/5 dark:hover:bg-white/5 hover:border-[var(--layco-border)]'
                     }`}
                   >
                     <Icon className="w-4 h-4 shrink-0" />
@@ -624,24 +644,24 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({
             })}
           </div>
 
-          <div className="px-3 pt-4 text-[10px] text-slate-400">
+          <div className="px-3 pt-4 text-[10px] text-slate-500 dark:text-zinc-500">
             Print App · Centro nativo
           </div>
         </aside>
 
         {/* 2. CENTER CONFIGURATION COLUMN */}
-        <section className="w-[344px] bg-white dark:bg-slate-900 border-r border-[#EDE9FE] dark:border-slate-800 p-5 overflow-y-auto shrink-0 flex flex-col justify-between gap-4">
+        <section className="w-[348px] layco-panel border-r border-[var(--layco-border)] p-5 overflow-y-auto shrink-0 flex flex-col justify-between gap-4">
           <div className="space-y-4">
             <div className="flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-xl bg-[#F5F3FF] dark:bg-violet-950/50 text-[#6D28D9] flex items-center justify-center">
+              <div className="w-8 h-8 rounded-xl layco-accent-soft-bg layco-accent-text flex items-center justify-center">
                 <Printer className="w-4 h-4" />
               </div>
               <div>
                 <h1 className="text-lg font-bold text-slate-900 dark:text-white leading-tight">
                   Imprimir
                 </h1>
-                <p className="text-[11px] text-slate-400">
-                  Configuración exclusiva para esta salida
+                <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+                  Ajustes rápidos para esta salida
                 </p>
               </div>
             </div>
@@ -705,6 +725,64 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({
                     </button>
                   </div>
                 </div>
+              </div>
+            </div>
+
+            {/* 1-Click Quick Print Presets */}
+            <div className="space-y-1.5">
+              <span className="text-[11px] font-medium text-slate-500 dark:text-zinc-400 block">
+                Atajos rápidos
+              </span>
+              <div className="grid grid-cols-3 gap-1.5">
+                {[
+                  {
+                    label: 'Original 1:1',
+                    active: config.paperFormat === 'Original' && config.colorMode === 'color',
+                    onClick: () =>
+                      setConfig((c) => ({
+                        ...c,
+                        paperFormat: 'Original',
+                        marginPreset: 'original',
+                        colorMode: 'color',
+                        quality: 'high',
+                      })),
+                  },
+                  {
+                    label: 'Carta B/N',
+                    active: config.paperFormat === 'Carta' && config.colorMode === 'grayscale',
+                    onClick: () =>
+                      setConfig((c) => ({
+                        ...c,
+                        paperFormat: 'Carta',
+                        marginPreset: 'original',
+                        colorMode: 'grayscale',
+                        quality: 'normal',
+                      })),
+                  },
+                  {
+                    label: 'Carta Color',
+                    active: config.paperFormat === 'Carta' && config.colorMode === 'color',
+                    onClick: () =>
+                      setConfig((c) => ({
+                        ...c,
+                        paperFormat: 'Carta',
+                        marginPreset: 'original',
+                        colorMode: 'color',
+                        quality: 'high',
+                      })),
+                  },
+                ].map((presetBtn) => (
+                  <button
+                    key={presetBtn.label}
+                    type="button"
+                    onClick={presetBtn.onClick}
+                    className={`h-8 px-2 rounded-lg text-[10.5px] font-semibold transition cursor-pointer whitespace-nowrap ${
+                      presetBtn.active ? 'layco-pill-active' : 'layco-neutral-btn'
+                    }`}
+                  >
+                    {presetBtn.label}
+                  </button>
+                ))}
               </div>
             </div>
 
@@ -999,10 +1077,90 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({
               {config.quality === 'high' ? '300 DPI' : config.quality}
             </span>
           </div>
+
+          {pricingCalculatorEnabled && adaptedPages.length > 0 && (() => {
+            const quote = calculateDocumentPrice({
+              pages: adaptedPages,
+              config: pricingConfig,
+              colorMode: config.colorMode,
+              copies: config.copies,
+              duplex: config.duplex,
+              editsCount: priceEditsCount,
+              complexityOverride: priceComplexityOverride,
+            });
+            return (
+              <div className="mt-3 rounded-2xl border border-[var(--layco-accent-border)] bg-[var(--layco-accent-soft)] p-3.5 space-y-2.5 layco-reveal">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-bold layco-accent-text">
+                    <Calculator className="w-3.5 h-3.5" />
+                    Total a cobrar
+                  </span>
+                  <span className="text-base font-bold font-mono tabular-nums text-slate-900 dark:text-white">
+                    {formatMoney(quote.grandTotal, quote.currencySymbol)}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between text-[10.5px] text-slate-600 dark:text-zinc-300">
+                  <span>
+                    {formatMoney(quote.avgPricePerPage, quote.currencySymbol)}/pág prom. ·{' '}
+                    {quote.totalPoints >= 0 ? `+${quote.totalPoints}` : quote.totalPoints} pt
+                  </span>
+                  <span className="font-mono">
+                    {quote.pageCount} pág. · {quote.totalImages} img
+                  </span>
+                </div>
+                {quote.summaryLines.length > 0 && (
+                  <div className="flex flex-wrap gap-x-2.5 gap-y-0.5 text-[10px] text-slate-600 dark:text-zinc-300 font-mono tabular-nums">
+                    {quote.summaryLines.map((ln) => (
+                      <span key={ln.label}>
+                        {ln.label}: {ln.points >= 0 ? `+${ln.points}` : ln.points} pt
+                      </span>
+                    ))}
+                  </div>
+                )}
+                <div className="grid grid-cols-2 gap-1.5">
+                  <select
+                    value={priceComplexityOverride}
+                    onChange={(e) =>
+                      setPriceComplexityOverride(e.target.value as PricingColorComplexity | 'auto')
+                    }
+                    className="h-7 px-2 rounded-lg border border-[var(--layco-border)] bg-white/85 dark:bg-[var(--layco-surface)] text-[10.5px] text-slate-800 dark:text-white outline-hidden"
+                    title="Complejidad de color"
+                  >
+                    <option value="auto">Color: auto por pág.</option>
+                    <option value="low">Forzar color bajo</option>
+                    <option value="medium">Forzar color medio</option>
+                    <option value="high">Forzar color alto</option>
+                  </select>
+                  <div className="flex items-center justify-between px-2 rounded-lg border border-[var(--layco-border)] bg-white/85 dark:bg-[#110C1E] text-[10.5px]">
+                    <span className="text-slate-500 dark:text-[#A598C7]">Edits</span>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => setPriceEditsCount((v) => Math.max(0, v - 1))}
+                        className="px-1 cursor-pointer font-bold"
+                      >
+                        −
+                      </button>
+                      <span className="font-mono font-bold tabular-nums w-4 text-center">
+                        {priceEditsCount}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setPriceEditsCount((v) => v + 1)}
+                        className="px-1 cursor-pointer font-bold"
+                      >
+                        +
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
         </section>
 
         {/* 3. RIGHT LIVE DOCUMENT PREVIEW */}
-        <main className="flex-1 bg-[#F2F0F9] dark:bg-slate-950 flex flex-col items-center justify-between relative overflow-hidden p-5">
+        <main className="flex-1 layco-shell-bg flex flex-col items-center justify-between relative overflow-hidden p-5">
           <div
             ref={previewViewportRef}
             className="flex-1 w-full flex items-center justify-center overflow-auto p-4"

@@ -570,6 +570,30 @@ export interface PrintProject {
   pages: PageDocument[];
   activePageId: string;
   headerFooter?: HeaderFooterSettings;
+  /** Present only for CVs created/updated inside Print App's guided questionnaire wizard. */
+  cvQuestionnaireData?: {
+    templateId: string;
+    accentColor: string;
+    data: {
+      fullName: string;
+      roleTitle: string;
+      address: string;
+      phone: string;
+      email: string;
+      photoAssetId?: string;
+      objective: string;
+      birthDate: string;
+      birthPlace: string;
+      documentId: string;
+      nationality: string;
+      maritalStatus: string;
+      education: Array<{ label: string; value: string }>;
+      experience: Array<{ label: string; value: string }>;
+      skills: string;
+      languages: string;
+      references: Array<{ label: string; value: string }>;
+    };
+  };
   createdAt: number;
   updatedAt: number;
   lastAutoSavedAt?: number;
@@ -623,6 +647,15 @@ export interface CursorConfig {
   showInteractionIndicators: boolean;
 }
 
+export type BackgroundGradientPreset =
+  | 'obsidian-purple'
+  | 'midnight-indigo'
+  | 'deep-cyan'
+  | 'graphite-neutral'
+  | 'emerald-night'
+  | 'follow-accent'
+  | 'custom';
+
 export interface AppSettings {
   id: 'default';
   defaultUnit: UnitType;
@@ -640,6 +673,14 @@ export interface AppSettings {
   accentType: 'solid' | 'gradient';
   accentColor: string;
   accentGradientTo: string;
+  buttonColorMode?: 'follow-accent' | 'custom';
+  buttonColorType?: 'solid' | 'gradient';
+  buttonColor?: string;
+  buttonColorTo?: string;
+  bgGradientPreset?: BackgroundGradientPreset;
+  bgGradientFrom?: string;
+  bgGradientTo?: string;
+  bgGradientIntensity?: number;
   recentColors: string[];
   favoriteColors: string[];
   customPalettes?: CustomColorPalette[];
@@ -651,6 +692,38 @@ export interface AppSettings {
   eraserSizeMm?: number;
   dragDropWobbleEnabled?: boolean;
   dragDropWobbleStrength?: number;
+  smoothTransitionsEnabled?: boolean;
+  boingDropEnabled?: boolean;
+  mouseSwayEnabled?: boolean;
+  uiDensity?: 'comfortable' | 'compact';
+  uiCornerStyle?: 'rounded' | 'sharp';
+  autoCheckUpdates?: boolean;
+  autoDownloadUpdates?: boolean;
+  cvRepoEnabled?: boolean;
+  cvRepoFolderPath?: string;
+  cvRepoAutoSave?: boolean;
+  cvRepoSavePdf?: boolean;
+  cvRepoSaveBackup?: boolean;
+  cvRepoNamePattern?: 'nombre' | 'cv-nombre' | 'cv-nombre-fecha';
+  pricingCalculatorEnabled?: boolean;
+  pricingConfig?: PricingCalculatorConfig;
+}
+
+export interface PricingCalculatorConfig {
+  currencySymbol: string;
+  baseColorPrice: number;
+  baseBwPrice: number;
+  pricePerStep: number;
+  pointsPerStep: number;
+  minPagePrice: number;
+  sizeSmallPoints: number;
+  sizeMediumPoints: number;
+  sizeLargePoints: number;
+  pointsPerImage: number;
+  mediumColorComplexityPoints: number;
+  highColorComplexityPoints: number;
+  pointsPerEdit: number;
+  duplexDiscountPoints: number;
 }
 
 export type GridPresetId = '2' | '4' | '6' | '9' | '12' | 'custom';

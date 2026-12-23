@@ -1,6 +1,6 @@
 # Print App — Project Context
 
-Last reviewed: 2026-12-22 (Print App v7.5.1 Remastered Properties, Headers & Smart Helper).
+Last reviewed: 2026-12-23 (Print App v7.5.25 Carta CVs, Masculino/Femenino Toggle, Era-Grouped Interactive Wiki & Updater Polish).
 
 ## Product purpose
 
@@ -10,7 +10,7 @@ Print App is a document editing, graphic layout, page composition, and print-pre
 
 - Product name: Print App.
 - Publisher/brand in project documentation: layCO.
-- UI identity: Obsidian pro-black dark surfaces (`#050507`, `#0B0B0F`, `#121218`, `#252531`) and crisp white/lavender light surfaces, driven across the interface by `--layco-accent*` CSS tokens and gradient presets; printable sheets always stay crisp white.
+- UI identity: **Obsidian** pro-black dark surfaces and **Daylight / Diurno** crisp light surfaces with layered interface gradients (`--layco-shell-grad`, `--layco-panel-grad`, `--layco-header-grad`, `--layco-card-grad`, `--layco-neutral-*`) and `--layco-accent*` CSS tokens; printable sheets always stay crisp white.
 - Keep the existing editor recognizable and preserve current features and IndexedDB user documents when adding desktop packaging or distribution.
 - The web application should remain available. A Windows desktop app is an additional delivery format, not a replacement.
 
@@ -45,7 +45,7 @@ Print App is a document editing, graphic layout, page composition, and print-pre
 - `src/components/HelpModal.tsx`: categorized keyboard shortcuts directory.
 - `src/components/ColorWheelPicker.tsx`: live instant color wheel, gradient presets panel, HEX editor, and eyedropper launcher.
 - `src/components/NewProjectTemplateModal.tsx`: live `<PageSheetRenderer />` template studio with real proportional thumbnails, `Mis plantillas` saved-project support, upgraded CVs, live customization (accent colors, titles, paper, orientation, margin), and 1-click **Hoja en blanco (A4)** launcher.
-- `src/components/LabelEditorModal.tsx`, `src/components/GridUploadWizardModal.tsx`, `src/components/IdCardCreatorModal.tsx`: guided wizards for synchronized labels, 3x3/6x1 photo grids, and CR80 ID cards (`Campos y fondo` vs `Imagen sólida`, vector shapes, `edit-single` and `edit-all` modes).
+- `src/components/LabelEditorModal.tsx`, `src/components/GridUploadWizardModal.tsx`, `src/components/IdCardCreatorModal.tsx`, `src/components/CvQuestionnaireModal.tsx`, `src/components/IdPhotoPrintModal.tsx`: guided wizards for synchronized labels, 3x3/6x1 photo grids, CR80 ID cards, 4-step CV questionnaire, and 3-step front/back ID photo crop & print-sheet composer.
 - `src/lib/projectTemplates.ts`: non-overlapping upgraded CV templates (with portraits and photo-free minimalist layout), live `TemplateCustomization` injection, pre-filled starter templates, and CR80/grid/label configurations.
 - `src/lib/headerFooterUtils.ts`: shared header/footer resolution, `skipPageNumbering`, unique per-page overrides, and page-count formatting.
 - `src/lib/fontAnalyzer.ts` & `src/lib/htmlTypewriter.ts`: image-excluding font extractor and HTML-tag-safe streaming reveal helpers.
@@ -60,7 +60,7 @@ Print App is a document editing, graphic layout, page composition, and print-pre
 - `src/lib/db.ts`: IndexedDB (`DB_VERSION = 4`) storing `projects`, `images`, `customAssets`, `jobs`, `templates`, `versions`, and `settings` without losing existing user data.
 - `src/lib/platformAdapter.ts`: platform-related adapter including fast direct print dispatch (`triggerFastDirectDomPrint`) and Electron bridge helpers.
 - `vite.config.ts`: Vite configuration and asset-copy behavior.
-- `package.json`: dependencies and scripts (`7.5.1`).
+- `package.json`: dependencies and scripts (`7.5.25`).
 
 Always re-open these files before modifying them; the repository may have changed.
 
@@ -68,7 +68,7 @@ Always re-open these files before modifying them; the repository may have change
 
 - Full-stack web app builds with Vite (`npm run build`) and runs via Express (`server.ts`, `npm run dev` / `npm start`).
 - Electron packaging scaffolding (`electron/main.cjs`, `electron/preload.cjs`, `electron-builder.yml`, `.github/workflows/release-windows.yml`) is present, though local container has no `.git` remote or Windows runner.
-- Package version is `7.5.1`. Do not claim a GitHub Release installer is published until pushed and built in GitHub Actions.
+- Package version is `7.5.25`. Do not claim a GitHub Release installer is published until pushed and built in GitHub Actions.
 
 ## Intended distribution architecture
 
