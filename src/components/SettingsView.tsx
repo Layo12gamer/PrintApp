@@ -318,7 +318,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const restoreInputRef = useRef<HTMLInputElement | null>(null);
-  const [appVersion, setAppVersion] = useState('7.5.25 (Web)');
+  const [appVersion, setAppVersion] = useState('7.5.27 (Web)');
   const [release, setRelease] = useState<LatestRelease | null>(null);
   const [installerSizeBytes, setInstallerSizeBytes] = useState<number>(0);
   const [updateStatus, setUpdateStatus] = useState('Consultando versión disponible…');
@@ -406,7 +406,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           setDownloadPercent(100);
           if (payload.version) setDesktopAvailableVersion(payload.version);
           setUpdateStatus(
-            payload.message ?? 'Actualización lista para instalar y reiniciar.'
+            payload.message ??
+              'Actualización lista. Se reemplazarán solo los archivos necesarios conservando tu tema y proyectos.'
+          );
+        } else if (payload.state === 'installing') {
+          setDownloadPercent(100);
+          setUpdateStatus(
+            payload.message ??
+              'Reemplazando archivos en silencio y conservando tu tema y proyectos…'
           );
         } else if (payload.state === 'current') {
           setUpdateStatus(`Print App está actualizada (${payload.version ?? appVersion}).`);
@@ -490,8 +497,18 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   const handleInstallDesktopUpdate = async () => {
     if (!window.printAppDesktop?.installUpdate) return;
-    const res = await window.printAppDesktop.installUpdate();
-    if (!res.ok) setUpdateStatus(res.message ?? 'No se pudo iniciar la instalación.');
+    setUpdateBusy(true);
+    setUpdateState('installing');
+    setUpdateStatus('Reemplazando archivos en silencio sin perder tu tema ni proyectos…');
+    try {
+      const res = await window.printAppDesktop.installUpdate({ silent: true });
+      if (!res.ok) {
+        setUpdateState('error');
+        setUpdateStatus(res.message ?? 'No se pudo iniciar la instalación.');
+      }
+    } finally {
+      setUpdateBusy(false);
+    }
   };
 
   const handleUpdate = async (patch: Partial<AppSettings>) => {
@@ -2306,14 +2323,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                           </button>
                         )}
 
-                        {updateState === 'downloaded' && window.printAppDesktop?.installUpdate && (
+                        {(updateState === 'downloaded' || updateState === 'installing') && window.printAppDesktop?.installUpdate && (
                           <button
                             type="button"
+                            disabled={updateState === 'installing'}
                             onClick={() => void handleInstallDesktopUpdate()}
-                            className="inline-flex items-center gap-1.5 h-9 px-4 rounded-xl layco-accent-btn text-xs font-semibold cursor-pointer whitespace-nowrap"
+                            className="inline-flex items-center gap-1.5 h-9 px-4 rounded-xl layco-accent-btn text-xs font-semibold cursor-pointer whitespace-nowrap disabled:opacity-60"
                           >
                             <Zap className="w-3.5 h-3.5" />
-                            Instalar y reiniciar
+                            {updateState === 'installing'
+                              ? 'Reemplazando archivos…'
+                              : 'Reemplazar archivos y reiniciar'}
                           </button>
                         )}
 
@@ -2486,10 +2506,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   <section className="layco-card-grad border border-[var(--layco-border)] rounded-2xl p-5 flex flex-wrap items-center justify-between gap-3">
                     <div className="space-y-0.5 max-w-2xl">
                       <div className="text-xs font-bold text-slate-900 dark:text-white">
-                        Instalación segura en Windows (conserva tus documentos)
+                        Actualización ligera por bloques y respaldo automático de tema
                       </div>
                       <p className="text-[11px] text-slate-600 dark:text-zinc-300 leading-relaxed">
-                        El instalador NSIS actualiza los archivos de la aplicación manteniendo intactos tus proyectos, currículums y preferencias en IndexedDB.
+                        En Windows se descargan únicamente los bloques modificados (.blockmap) y se reemplazan los archivos en silencio sin borrar tus proyectos, tu tema, tus colores ni tu configuración en la carpeta de usuario.
                       </p>
                     </div>
                     <a

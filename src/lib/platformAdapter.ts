@@ -137,8 +137,10 @@ export interface PrintAppDesktopBridge extends LaycoDesktopBridge {
   getVersion: () => Promise<string>;
   checkForUpdates: () => Promise<{ state: string; version?: string; message?: string }>;
   downloadUpdate?: () => Promise<{ state: string; message?: string }>;
-  installUpdate?: () => Promise<{ ok: boolean; message?: string }>;
+  installUpdate?: (opts?: { silent?: boolean }) => Promise<{ ok: boolean; message?: string }>;
   setUpdaterPrefs?: (prefs: { autoCheck?: boolean; autoDownload?: boolean }) => Promise<{ autoCheck: boolean; autoDownload: boolean }>;
+  loadPersistentSettings?: () => Promise<Record<string, unknown> | null>;
+  savePersistentSettings?: (settingsObj: unknown) => Promise<{ ok: boolean; message?: string }>;
   openReleasesPage?: () => Promise<void>;
   selectCvRepoFolder?: () => Promise<{ canceled: boolean; folderPath?: string }>;
   saveFileToFolder?: (
@@ -150,10 +152,26 @@ export interface PrintAppDesktopBridge extends LaycoDesktopBridge {
   listScanners?: () => Promise<ScannerDiscoveryResult>;
   checkScannerConnection?: (deviceId: string) => Promise<ScannerConnectionCheckResult>;
   scanDocument?: (options?: ScannerAcquireOptions) => Promise<ScannerAcquireResult>;
-  openWindowsScan?: () => Promise<{ ok: boolean }>;
+  openWindowsScan?: () => Promise<{ ok: boolean; launched?: string }>;
+  listRecentScans?: () => Promise<{ ok: boolean; files: RecentScanFileEntry[] }>;
+  readRecentScanFile?: (filePath: string) => Promise<{
+    ok: boolean;
+    fileName?: string;
+    mimeType?: string;
+    bytes?: Uint8Array;
+    message?: string;
+  }>;
   onUpdateStatus: (
     callback: (payload: DesktopUpdateStatus) => void
   ) => () => void;
+}
+
+export interface RecentScanFileEntry {
+  path: string;
+  name: string;
+  folderName: string;
+  sizeBytes: number;
+  modifiedAt: number;
 }
 
 declare global {
@@ -305,11 +323,24 @@ export async function scanPlatformDocument(
   };
 }
 
-export async function openPlatformWindowsScan(): Promise<{ ok: boolean; via: 'electron' | 'uri' }> {
+export async function openPlatformWindowsScan(): Promise<{
+  ok: boolean;
+  via: 'electron' | 'bridge' | 'uri';
+  launched?: string;
+}> {
   const bridge = window.printAppDesktop;
   if (bridge?.isElectron && typeof bridge.openWindowsScan === 'function') {
     const res = await bridge.openWindowsScan();
-    return { ok: Boolean(res?.ok), via: 'electron' };
+    return { ok: Boolean(res?.ok), via: 'electron', launched: res?.launched };
+  }
+  if (await isLocalScannerBridgeAlive()) {
+    const remote = await fetchLocalBridgeJson<{ ok: boolean; launched?: string }>(
+      '/open-windows-scan',
+      { method: 'POST', body: {}, timeoutMs: 8000 }
+    );
+    if (remote?.ok) {
+      return { ok: true, via: 'bridge', launched: remote.launched };
+    }
   }
   if (typeof document !== 'undefined') {
     const link = document.createElement('a');
@@ -320,6 +351,81 @@ export async function openPlatformWindowsScan(): Promise<{ ok: boolean; via: 'el
     document.body.removeChild(link);
   }
   return { ok: true, via: 'uri' };
+}
+
+export async function listPlatformRecentScans(): Promise<RecentScanFileEntry[]> {
+  const bridge = window.printAppDesktop;
+  if (bridge?.isElectron && typeof bridge.listRecentScans === 'function') {
+    const res = await bridge.listRecentScans();
+    return res?.ok ? res.files : [];
+  }
+  if (await isLocalScannerBridgeAlive()) {
+    const remote = await fetchLocalBridgeJson<{ ok: boolean; files: RecentScanFileEntry[] }>(
+      '/recent-scans',
+      { method: 'GET', timeoutMs: 5000 }
+    );
+    if (remote?.ok && Array.isArray(remote.files)) {
+      return remote.files;
+    }
+  }
+  return [];
+}
+
+export async function readPlatformRecentScanFile(filePath: string): Promise<{
+  ok: boolean;
+  fileName?: string;
+  mimeType?: string;
+  bytes?: Uint8Array;
+  message?: string;
+}> {
+  const bridge = window.printAppDesktop;
+  if (bridge?.isElectron && typeof bridge.readRecentScanFile === 'function') {
+    return bridge.readRecentScanFile(filePath);
+  }
+  if (await isLocalScannerBridgeAlive()) {
+    const remote = await fetchLocalBridgeJson<{
+      ok: boolean;
+      fileName?: string;
+      mimeType?: string;
+      bytesBase64?: string;
+      message?: string;
+    }>('/read-scan-file', {
+      method: 'POST',
+      body: { filePath },
+      timeoutMs: 25000,
+    });
+    if (remote) {
+      return {
+        ...remote,
+        bytes: remote.bytesBase64 ? decodeBase64ToUint8Array(remote.bytesBase64) : undefined,
+      };
+    }
+  }
+  return { ok: false, message: 'No disponible sin Print App Desktop en Windows.' };
+}
+
+export async function loadPlatformPersistentSettings<T = Record<string, unknown>>(): Promise<T | null> {
+  const bridge = window.printAppDesktop;
+  if (bridge?.isElectron && typeof bridge.loadPersistentSettings === 'function') {
+    try {
+      const data = await bridge.loadPersistentSettings();
+      return (data as T | null) ?? null;
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+export async function savePlatformPersistentSettings(settingsObj: unknown): Promise<void> {
+  const bridge = window.printAppDesktop;
+  if (bridge?.isElectron && typeof bridge.savePersistentSettings === 'function') {
+    try {
+      await bridge.savePersistentSettings(settingsObj);
+    } catch {
+      // Non-fatal persistent backup write
+    }
+  }
 }
 
 export async function saveBlobToUserDevice(

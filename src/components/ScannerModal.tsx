@@ -31,10 +31,13 @@ import {
 import {
   checkPlatformScannerConnection,
   getPlatformEnvironmentInfo,
+  listPlatformRecentScans,
   listPlatformScanners,
   openPlatformWindowsScan,
   readPlatformClipboardImages,
+  readPlatformRecentScanFile,
   scanPlatformDocument,
+  type RecentScanFileEntry,
   type ScannerConnectionCheckResult,
   type ScannerDeviceInfo,
 } from '../lib/platformAdapter';
@@ -346,6 +349,9 @@ export const ScannerModal: React.FC<ScannerModalProps> = ({
   const [paperPreset, setPaperPreset] = useState<PaperPresetId>('Carta');
   const [scanning, setScanning] = useState(false);
   const [isDraggingFile, setIsDraggingFile] = useState(false);
+  const [recentScans, setRecentScans] = useState<RecentScanFileEntry[]>([]);
+  const [loadingRecentScans, setLoadingRecentScans] = useState(false);
+  const [importingRecentPath, setImportingRecentPath] = useState<string | null>(null);
 
   // Watched scan folder state (for top-level Chromium/Edge)
   const [watchedFolderHandle, setWatchedFolderHandle] = useState<WatchDirHandle | null>(null);
@@ -403,6 +409,18 @@ export const ScannerModal: React.FC<ScannerModalProps> = ({
     setCameraReady(false);
   }, []);
 
+  const refreshRecentScans = useCallback(async () => {
+    setLoadingRecentScans(true);
+    try {
+      const files = await listPlatformRecentScans();
+      setRecentScans(Array.isArray(files) ? files : []);
+    } catch {
+      setRecentScans([]);
+    } finally {
+      setLoadingRecentScans(false);
+    }
+  }, []);
+
   const refreshScanners = useCallback(async () => {
     setDiscovering(true);
     setErrorMsg(null);
@@ -416,6 +434,9 @@ export const ScannerModal: React.FC<ScannerModalProps> = ({
       setImagingDevices(res.imagingDevices ?? []);
       setEnginesChecked(res.enginesChecked ?? []);
       setWiaServiceStatus(res.wiaServiceStatus);
+      if (res.supported || res.viaLocalBridge || isElectron) {
+        void refreshRecentScans();
+      }
       if (res.devices.length > 0) {
         setSelectedDeviceId((prev) =>
           res.devices.some((d) => d.id === prev) ? prev : res.devices[0].id
@@ -434,7 +455,7 @@ export const ScannerModal: React.FC<ScannerModalProps> = ({
     } finally {
       setDiscovering(false);
     }
-  }, []);
+  }, [isElectron, refreshRecentScans]);
 
   const startCamera = useCallback(
     async (deviceIdOverride?: string) => {
@@ -805,6 +826,29 @@ export const ScannerModal: React.FC<ScannerModalProps> = ({
     }
   };
 
+  const handleImportRecentScan = async (entry: RecentScanFileEntry) => {
+    setImportingRecentPath(entry.path);
+    setErrorMsg(null);
+    setInfoToast(null);
+    try {
+      const res = await readPlatformRecentScanFile(entry.path);
+      if (!res.ok || !res.bytes) {
+        setErrorMsg(res.message || `No se pudo abrir "${entry.name}".`);
+        return;
+      }
+      const file = await bytesToFile(
+        res.bytes,
+        res.fileName || entry.name,
+        res.mimeType || 'image/png'
+      );
+      await loadAnyScanFile(file, `Windows (${entry.folderName})`);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'No se pudo importar el escaneo reciente.');
+    } finally {
+      setImportingRecentPath(null);
+    }
+  };
+
   const handleRunWiaScan = async (mode: 'auto' | 'dialog') => {
     setScanning(true);
     setErrorMsg(null);
@@ -818,14 +862,19 @@ export const ScannerModal: React.FC<ScannerModalProps> = ({
         sourceMode: mode,
       });
       if (res.canceled) {
-        setInfoToast('Escaneo cancelado antes de finalizar.');
+        if (res.message && res.message.toLowerCase().includes('no mostró el diálogo')) {
+          setErrorMsg(res.message);
+        } else {
+          setInfoToast(res.message || 'Escaneo cancelado antes de finalizar.');
+        }
         return;
       }
       if (!res.ok || !res.bytes) {
         setErrorMsg(
           res.message ||
-            'No se pudo completar el escaneo desde la impresora. Prueba el Asistente WIA de Windows o Escáner de Windows.'
+            'No se pudo completar el escaneo desde la impresora. Prueba "Abrir Escáner de Windows" e importa el resultado aquí en 1 clic.'
         );
+        if (wiaAvailable) void refreshRecentScans();
         return;
       }
       const file = await bytesToFile(
@@ -866,10 +915,21 @@ export const ScannerModal: React.FC<ScannerModalProps> = ({
 
   const handleLaunchWindowsScan = async () => {
     setErrorMsg(null);
-    await openPlatformWindowsScan();
-    setInfoToast(
-      'Se envió la orden para abrir Escáner de Windows. Digitaliza la hoja, presiona Copiar (Ctrl+C) o guárdala y pégala/súbela aquí.'
-    );
+    const res = await openPlatformWindowsScan();
+    if (res.launched === 'wiaacmgr' || res.launched === 'wfs') {
+      setInfoToast(
+        'Asistente nativo de escaneo de Windows abierto. Al terminar de escanear, presiona "Actualizar recientes" aquí abajo para importarlo directo.'
+      );
+    } else {
+      setInfoToast(
+        'Orden enviada a Escáner de Windows. Digitaliza la hoja y luego impórtala desde "Escaneos recientes", Ctrl+V o "Subir archivo".'
+      );
+    }
+    if (wiaAvailable) {
+      setTimeout(() => {
+        void refreshRecentScans();
+      }, 1500);
+    }
   };
 
   const handleDropFiles = (e: React.DragEvent) => {
@@ -1085,28 +1145,63 @@ export const ScannerModal: React.FC<ScannerModalProps> = ({
           </div>
         )}
 
+        {/* Pinned Alerts & Progress (never hidden by scroll) */}
+        {(scanning || loadingPdfPage || errorMsg || infoToast) && (
+          <div className="px-5 pt-3 space-y-2 shrink-0">
+            {scanning && (
+              <div className="rounded-xl border border-[var(--layco-accent)] bg-[var(--layco-accent-soft)] px-3.5 py-2.5 flex items-center gap-2.5 text-xs font-semibold text-slate-900 dark:text-white">
+                <Loader2 className="w-4 h-4 animate-spin layco-accent-text shrink-0" />
+                <div className="flex-1">
+                  Comunicándose con{' '}
+                  <strong>
+                    {devices.find((d) => d.id === selectedDeviceId)?.name || 'tu escáner'}
+                  </strong>
+                  ... Coloca la hoja y espera unos segundos.
+                </div>
+              </div>
+            )}
+
+            {loadingPdfPage && (
+              <div className="rounded-xl border border-[var(--layco-border)] layco-surface px-4 py-2.5 flex items-center gap-2.5 text-xs text-slate-700 dark:text-zinc-200">
+                <Loader2 className="w-4 h-4 animate-spin layco-accent-text shrink-0" />
+                <span>Procesando página del PDF escaneado en alta resolución...</span>
+              </div>
+            )}
+
+            {errorMsg && (
+              <div className="rounded-xl border border-red-300 dark:border-red-800 bg-red-50/95 dark:bg-red-950/60 px-3.5 py-2.5 flex items-start gap-2.5 text-xs text-red-800 dark:text-red-200">
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-red-600 dark:text-red-400" />
+                <div className="flex-1 leading-relaxed">{errorMsg}</div>
+                <button
+                  type="button"
+                  onClick={() => setErrorMsg(null)}
+                  aria-label="Cerrar alerta"
+                  className="p-0.5 rounded hover:bg-black/10 dark:hover:bg-white/10 cursor-pointer shrink-0"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+
+            {infoToast && !errorMsg && (
+              <div className="rounded-xl border border-emerald-300 dark:border-emerald-800 bg-emerald-50/95 dark:bg-emerald-950/55 px-3.5 py-2.5 flex items-start gap-2.5 text-xs text-emerald-900 dark:text-emerald-200">
+                <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald-600 dark:text-emerald-400" />
+                <div className="flex-1 leading-relaxed">{infoToast}</div>
+                <button
+                  type="button"
+                  onClick={() => setInfoToast(null)}
+                  aria-label="Cerrar aviso"
+                  className="p-0.5 rounded hover:bg-black/10 dark:hover:bg-white/10 cursor-pointer shrink-0"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
         {/* Body */}
         <div className="flex-1 overflow-y-auto p-5 space-y-4">
-          {loadingPdfPage && (
-            <div className="rounded-xl border border-[var(--layco-border)] layco-surface px-4 py-3 flex items-center gap-2.5 text-xs text-slate-700 dark:text-zinc-200">
-              <Loader2 className="w-4 h-4 animate-spin layco-accent-text shrink-0" />
-              <span>Procesando página del PDF escaneado en alta resolución...</span>
-            </div>
-          )}
-
-          {errorMsg && (
-            <div className="rounded-xl border border-red-300 dark:border-red-800 bg-red-50/90 dark:bg-red-950/40 px-3.5 py-2.5 flex items-start gap-2.5 text-xs text-red-800 dark:text-red-200">
-              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-red-600 dark:text-red-400" />
-              <div className="flex-1">{errorMsg}</div>
-            </div>
-          )}
-
-          {infoToast && !errorMsg && (
-            <div className="rounded-xl border border-emerald-300 dark:border-emerald-800 bg-emerald-50/90 dark:bg-emerald-950/40 px-3.5 py-2.5 flex items-start gap-2.5 text-xs text-emerald-900 dark:text-emerald-200">
-              <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald-600 dark:text-emerald-400" />
-              <div className="flex-1">{infoToast}</div>
-            </div>
-          )}
 
           {/* STEP 1: ACQUIRE */}
           {!rawScanUrl ? (
@@ -1404,6 +1499,61 @@ export const ScannerModal: React.FC<ScannerModalProps> = ({
                               )}
                             </div>
                           )}
+
+                          {/* Escaneos recientes en Windows (1 clic) */}
+                          <div className="pt-3 border-t border-[var(--layco-border)] space-y-2">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-[11px] font-bold text-slate-800 dark:text-zinc-200 flex items-center gap-1.5">
+                                <FolderOpen className="w-3.5 h-3.5 layco-accent-text" />
+                                Escaneos recientes en tu PC
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => void refreshRecentScans()}
+                                disabled={loadingRecentScans}
+                                className="inline-flex items-center gap-1 h-6 px-2 rounded-md layco-neutral-btn text-[10.5px] font-semibold cursor-pointer disabled:opacity-50"
+                              >
+                                <RefreshCw className={`w-3 h-3 ${loadingRecentScans ? 'animate-spin' : ''}`} />
+                                <span>Actualizar recientes</span>
+                              </button>
+                            </div>
+                            {recentScans.length > 0 ? (
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-[148px] overflow-y-auto pr-0.5">
+                                {recentScans.map((entry) => {
+                                  const isImporting = importingRecentPath === entry.path;
+                                  return (
+                                    <button
+                                      key={entry.path}
+                                      type="button"
+                                      disabled={Boolean(importingRecentPath)}
+                                      onClick={() => void handleImportRecentScan(entry)}
+                                      className="text-left px-2.5 py-2 rounded-lg border border-[var(--layco-border)] hover:border-[var(--layco-accent)] transition-colors cursor-pointer flex items-center justify-between gap-2 disabled:opacity-50"
+                                    >
+                                      <div className="min-w-0">
+                                        <div className="text-[11px] font-semibold text-slate-900 dark:text-white truncate">
+                                          {entry.name}
+                                        </div>
+                                        <div className="text-[10px] text-slate-500 dark:text-zinc-400 truncate">
+                                          {entry.folderName} · {Math.max(1, Math.round(entry.sizeBytes / 1024))} KB
+                                        </div>
+                                      </div>
+                                      {isImporting ? (
+                                        <Loader2 className="w-3.5 h-3.5 animate-spin layco-accent-text shrink-0" />
+                                      ) : (
+                                        <span className="text-[10px] font-bold layco-accent-text shrink-0">
+                                          Traer
+                                        </span>
+                                      )}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            ) : (
+                              <div className="text-[11px] text-slate-500 dark:text-zinc-400">
+                                Si escaneas con <strong>Escáner de Windows / HP / Epson</strong> y guardas en Documentos o Imágenes, aparecerá aquí listo para importar en 1 clic.
+                              </div>
+                            )}
+                          </div>
                         </div>
                       </div>
 
@@ -1525,14 +1675,24 @@ export const ScannerModal: React.FC<ScannerModalProps> = ({
                                   : 'Escanear con asistente Windows'}
                             </span>
                           </button>
-                          <button
-                            type="button"
-                            disabled={scanning}
-                            onClick={() => void handleRunWiaScan('dialog')}
-                            className="w-full h-8 rounded-lg layco-neutral-btn text-[11px] font-semibold cursor-pointer disabled:opacity-45"
-                          >
-                            Abrir selector WIA nativo de Windows
-                          </button>
+                          <div className="grid grid-cols-2 gap-1.5">
+                            <button
+                              type="button"
+                              disabled={scanning}
+                              onClick={() => void handleRunWiaScan('dialog')}
+                              className="h-8 rounded-lg layco-neutral-btn text-[11px] font-semibold cursor-pointer disabled:opacity-45"
+                            >
+                              Selector WIA
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleLaunchWindowsScan()}
+                              className="h-8 rounded-lg layco-neutral-btn text-[11px] font-semibold inline-flex items-center justify-center gap-1 cursor-pointer"
+                            >
+                              <ExternalLink className="w-3 h-3" />
+                              <span>Escáner Windows</span>
+                            </button>
+                          </div>
                         </div>
                       </div>
                     </div>

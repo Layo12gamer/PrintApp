@@ -7,8 +7,12 @@ files:
   - dist/**
   - electron/**
   - package.json
+  - '!**/*.map'
+  - '!**/node_modules/{firebase,@firebase,pdfjs-dist,pdf-lib,fabric,tesseract.js,tesseract.js-core,@google,lucide-react,motion,framer-motion,jszip,idb,react,react-dom,vite,@vitejs,@tailwindcss,tailwindcss,lightningcss,@rollup,esbuild,tsx,dotenv}/**'
+  - '!**/node_modules/*/{CHANGELOG.md,README.md,README,readme.md,test,tests,__tests__}/**'
 asar: true
-npmRebuild: true
+compression: normal
+npmRebuild: false
 win:
   icon: build/print-app.ico
   target:

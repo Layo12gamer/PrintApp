@@ -74,11 +74,11 @@ Always re-open these files before modifying them; the repository may have change
 ## Intended distribution architecture
 
 1. Continue building and hosting the web application with its existing Vite workflow.
-2. Add a Windows desktop shell only after checking compatibility. Electron is a candidate, not an assumption.
-3. Build a Windows NSIS `.exe` installer if Electron is selected and validated.
-4. Publish installer and updater metadata to this same repository's GitHub Releases.
-5. Use electron-updater only after the packaged app and release metadata are verified.
-6. Preserve local documents and settings across updates by storing them in the user's application data directory / browser profile, not in the installation folder.
+2. Package the Windows desktop shell cleanly in `electron-builder.yml` by excluding frontend-only `node_modules` already bundled inside `dist/` so the NSIS installer and `.blockmap` differential updates remain lightweight.
+3. Serve the desktop `dist/` bundle on deterministic loopback port `48920` (with fallback ports excluding `48921`) and single-instance lock so Chromium `IndexedDB` and `localStorage` keep the same origin across restarts and updates.
+4. Publish installer (`.exe`), `.blockmap`, and `latest.yml` to this same repository's GitHub Releases.
+5. Use `electron-updater` differential `.blockmap` downloads + silent in-place replacement (`quitAndInstall(true, true)`) once verified across consecutive GitHub Releases.
+6. Preserve local documents and settings across updates by keeping IndexedDB/local data and mirroring `AppSettings` (theme, button colors, background, preferences) atomically into `%APPDATA%\Print App\user-settings.json` (`deleteAppDataOnUninstall: false`).
 7. Add a clear web-page download link only when a real release asset exists. Do not hardcode a guessed asset URL.
 8. Use GitHub Actions with least-privilege permissions and a deliberate version-tag release process.
 

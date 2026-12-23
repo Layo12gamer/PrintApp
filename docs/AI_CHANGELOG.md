@@ -1,3 +1,37 @@
+## 2026-12-23 — Lightweight Differential Desktop Updates, Silent In-Place Replacement & Persistent Theme/Settings Preservation
+
+- **Goal:** Make desktop app updates lighter and faster (replacing files cleanly without re-downloading bloated dependencies) and guarantee that the user's custom theme, button colors, settings, and IndexedDB projects survive every restart and update:
+  1. **Fixed Local Origin & Single-Instance Lock (`electron/main.cjs`):**
+     - Replaced ephemeral port `0` with deterministic loopback ports (`[48920, 48922, 48924, 48926, 0]`, keeping `48921` reserved for scanner bridge) plus `app.requestSingleInstanceLock()` so Chromium `IndexedDB` and `localStorage` stay bound to a stable origin across restarts and updates instead of resetting on a random port.
+  2. **Native Theme & Settings Backup (`electron/main.cjs`, `electron/preload.cjs`, `src/lib/platformAdapter.ts`, `src/lib/db.ts`):**
+     - Added atomic `user-settings.json` persistence in `app.getPath('userData')` (`printapp:load-persistent-settings`, `printapp:save-persistent-settings`) alongside a `localStorage` mirror (`printapp_settings_backup_v1`).
+     - Updated `loadSettings()` and `saveSettings()` in `src/lib/db.ts` to normalize, mirror, and automatically restore custom themes, accents, button colors, gradients, pricing calculator rules, CV repo preferences, and updater options even if IndexedDB is reset; matched `BrowserWindow` startup `backgroundColor` to saved `themeMode`.
+  3. **Lightweight Packaging & Seamless Silent File Replacement (`electron-builder.yml`, `electron/main.cjs`, `src/components/SettingsView.tsx`):**
+     - Excluded >170 MB of frontend/build `node_modules` already compiled into `dist/` (`firebase`, `pdfjs-dist`, `pdf-lib`, `fabric`, `tesseract.js`, `@google/genai`, `lucide-react`, `motion`, `jszip`, `idb`, `react`, `react-dom`, `vite`, `@tailwindcss`, etc.) and `*.map` files from `app.asar` while keeping runtime deps (`express`, `electron-updater`) intact and keeping `nsis.differentialPackage: true` (`.blockmap`).
+     - Enabled explicit differential downloads (`autoUpdater.disableDifferentialDownload = false`) and silent in-place file replacement (`autoUpdater.quitAndInstall(true, true)`) with `installing` progress feedback in `SettingsView`.
+- **Files updated:** `electron/main.cjs`, `electron/preload.cjs`, `electron-builder.yml`, `src/lib/platformAdapter.ts`, `src/lib/db.ts`, `src/components/SettingsView.tsx`, `docs/PROJECT_CONTEXT.md`, `docs/AI_CHANGELOG.md`.
+- **Tests run:** `node --check electron/main.cjs && node --check electron/preload.cjs`, `compile_applet` (`vite build`), and `lint_applet` (`tsc --noEmit`) — all passed with zero errors. (Windows installer packaging & multi-version `.blockmap` delta upgrade cycle must be executed via `.github/workflows/release-windows.yml` / Windows test machine.)
+- **Remaining work:** Trigger GitHub Actions `release-windows.yml` across two consecutive releases on Windows to measure `.blockmap` delta size and verify silent replacement end-to-end.
+
+---
+
+## 2026-12-23 — Windows Scan Execution Fixes (WinRT `IAsyncOperationWithProgress`, eSCL Capabilities, Foreground WIA Dialog) & Recent Scans Importer
+
+- **Goal:** Fix *"Ahora ya detecta la impresora pero no puedo hacer nada"* where scanners were detected via WinRT/eSCL/WIA or printer queues but failed or silently reported cancellation when scanning:
+  1. **WinRT `ImageScanner` Async Execution Fix (`electron/main.cjs`):**
+     - Fixed `ScanFilesToFolderAsync` interop: it returns `IAsyncOperationWithProgress\`2` (`ImageScannerScanResult, UInt32`) rather than `IAsyncOperation\`1`. Added explicit `$asTaskProg` generic reflection (`Await-OpProg`), checked supported formats (`Png` -> `Jpeg` -> `Dib`) and color modes (`IsColorModeSupported`), applied `DesiredResolution` safely, added `AutoConfigured` fallback, and added a fallback folder scan if `ScannedFiles` is empty.
+  2. **LAN eSCL & COM WIA Reliability (`electron/main.cjs`):**
+     - Updated `acquireEsclScan` to query `GET /ScannerCapabilities` first so scan width/height clamp cleanly to the device's `MaxWidth`/`MaxHeight`, choose supported `image/jpeg` or `image/png`, retry without `<pwg:ScanRegions>` on HTTP 400/409, and poll `GET /NextDocument` during HTTP `503` warmup.
+     - Updated `runWindowsPowerShell(..., allowUiDialog)` so interactive `WIA.CommonDialog` runs with `windowsHide: false`, added explicit BMP/PNG/JPEG format GUID retries in `Try-SilentAcquire`, preserved real COM/WIA errors instead of misreporting `canceled: true` when no WIA dialog opens (`noWiaDialog` / `$script:dlgLastErr`), and updated `launchWindowsNativeScannerApp()` to verify `Microsoft.WindowsScan` before invoking `ms-scanner:` or launching built-in `wiaacmgr.exe` / `wfs.exe`.
+  3. **Windows Recent Scans Quick-Import & Visible Pinned Feedback (`electron/main.cjs`, `electron/preload.cjs`, `src/lib/platformAdapter.ts`, `src/components/ScannerModal.tsx`):**
+     - Added path-scoped `listWindowsRecentScans()` and `readWindowsRecentScanFile()` (restricted to `Documents`, `Pictures`, `Desktop` and their `Scanned Documents` / `Documentos escaneados` / `Escaneos` / `Scans` subfolders) over both Electron IPC and the `127.0.0.1:48921` bridge.
+     - Updated `ScannerModal` to pin active scan progress, PDF conversion spinners, and dismissible errors/notices above the scrollable body, distinguish WIA missing-dialog errors from user cancellation, and list **Escaneos recientes en tu PC** for 1-click import into the safety verifier.
+- **Files updated:** `electron/main.cjs`, `electron/preload.cjs`, `src/lib/platformAdapter.ts`, `src/components/ScannerModal.tsx`, `docs/AI_CHANGELOG.md`.
+- **Tests run:** `node --check electron/main.cjs && node --check electron/preload.cjs`, `compile_applet` (`vite build`), and `lint_applet` (`tsc --noEmit`) — all passed with zero errors. (Physical Windows scanner acquisition requires smoke-testing on Windows with the attached hardware.)
+- **Remaining work:** Test direct scanning (`winrt::` / `escl::` / `wia`) and 1-click Windows recent-scan import on a Windows machine with the printer attached.
+
+---
+
 ## 2026-12-23 — Multi-Engine Windows Scanner Discovery (WinRT WSD + 32-bit WIA + eSCL LAN), PDF Scans & Watched Folder
 
 - **Goal:** Solve `"No lo detecta a pesar de estar conectada a la impresora"` for modern WSD/Wi-Fi/32-bit MFPs and upgrade both Desktop and Web scanner workflows:

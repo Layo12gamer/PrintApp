@@ -12,34 +12,82 @@ let localServer;
 let localOrigin;
 let updateCheckStarted = false;
 
+const FIXED_APP_PORTS = [48920, 48922, 48924, 48926, 0];
+const USER_SETTINGS_FILE = () => path.join(app.getPath('userData'), 'user-settings.json');
+
 function sendUpdateStatus(payload) {
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send('printapp:update-status', payload);
   }
 }
 
-function startLocalAppServer() {
-  return new Promise((resolve, reject) => {
-    const distDirectory = path.join(__dirname, '..', 'dist');
-    const serverApp = express();
-    serverApp.disable('x-powered-by');
-    serverApp.use(express.static(distDirectory, { index: false, fallthrough: true }));
-    serverApp.get('*', (_request, response) => {
-      response.sendFile(path.join(distDirectory, 'index.html'));
-    });
+async function readPersistentSettingsFile() {
+  try {
+    const raw = await fs.readFile(USER_SETTINGS_FILE(), 'utf8');
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === 'object') return parsed;
+  } catch {
+    // Missing or unreadable backup file
+  }
+  return null;
+}
 
-    localServer = http.createServer(serverApp);
-    localServer.once('error', reject);
-    localServer.listen(0, '127.0.0.1', () => {
-      const address = localServer.address();
-      if (!address || typeof address === 'string') {
-        reject(new Error('No se pudo iniciar el servidor local de Print App.'));
+async function writePersistentSettingsFile(settingsObj) {
+  if (!settingsObj || typeof settingsObj !== 'object') return { ok: false };
+  try {
+    const dir = app.getPath('userData');
+    await fs.mkdir(dir, { recursive: true });
+    const targetPath = USER_SETTINGS_FILE();
+    const tempPath = `${targetPath}.tmp`;
+    await fs.writeFile(tempPath, JSON.stringify(settingsObj, null, 2), 'utf8');
+    await fs.rename(tempPath, targetPath);
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, message: error instanceof Error ? error.message : 'No se pudo respaldar configuración.' };
+  }
+}
+
+function listenOnPreferredPort(serverApp) {
+  return new Promise((resolve, reject) => {
+    let idx = 0;
+    const tryNextPort = () => {
+      if (idx >= FIXED_APP_PORTS.length) {
+        reject(new Error('No se encontró un puerto local disponible para Print App.'));
         return;
       }
-      localOrigin = `http://127.0.0.1:${address.port}`;
-      resolve(localOrigin);
-    });
+      const port = FIXED_APP_PORTS[idx++];
+      const server = http.createServer(serverApp);
+      server.once('error', (err) => {
+        if (err && (err.code === 'EADDRINUSE' || err.code === 'EACCES') && idx < FIXED_APP_PORTS.length) {
+          tryNextPort();
+        } else {
+          reject(err);
+        }
+      });
+      server.listen(port, '127.0.0.1', () => {
+        resolve(server);
+      });
+    };
+    tryNextPort();
   });
+}
+
+async function startLocalAppServer() {
+  const distDirectory = path.join(__dirname, '..', 'dist');
+  const serverApp = express();
+  serverApp.disable('x-powered-by');
+  serverApp.use(express.static(distDirectory, { index: false, fallthrough: true }));
+  serverApp.get('*', (_request, response) => {
+    response.sendFile(path.join(distDirectory, 'index.html'));
+  });
+
+  localServer = await listenOnPreferredPort(serverApp);
+  const address = localServer.address();
+  if (!address || typeof address === 'string') {
+    throw new Error('No se pudo iniciar el servidor local de Print App.');
+  }
+  localOrigin = `http://127.0.0.1:${address.port}`;
+  return localOrigin;
 }
 
 let updaterPrefs = { autoCheck: true, autoDownload: true };
@@ -84,17 +132,20 @@ function configureUpdater() {
   autoUpdater.autoInstallOnAppQuit = true;
   autoUpdater.allowDowngrade = false;
   autoUpdater.allowPrerelease = false;
-  autoUpdater.on('checking-for-update', () => sendUpdateStatus({ state: 'checking' }));
+  autoUpdater.disableDifferentialDownload = false;
+  autoUpdater.on('checking-for-update', () => sendUpdateStatus({ state: 'checking', checkedAt: Date.now() }));
   autoUpdater.on('update-available', (info) => sendUpdateStatus({
     state: 'available',
     version: info.version,
     releaseName: info.releaseName,
     releaseNotes: typeof info.releaseNotes === 'string' ? info.releaseNotes : undefined,
     autoDownload: autoUpdater.autoDownload,
+    checkedAt: Date.now(),
   }));
   autoUpdater.on('update-not-available', (info) => sendUpdateStatus({
     state: 'current',
     version: info.version,
+    checkedAt: Date.now(),
   }));
   autoUpdater.on('download-progress', (progress) => sendUpdateStatus({
     state: 'downloading',
@@ -106,7 +157,7 @@ function configureUpdater() {
   autoUpdater.on('update-downloaded', (info) => sendUpdateStatus({
     state: 'downloaded',
     version: info.version,
-    message: 'Actualización lista. Puedes instalar y reiniciar ahora o al cerrar Print App.',
+    message: 'Actualización lista. Se reemplazarán solo los archivos necesarios conservando tu tema y proyectos.',
   }));
   autoUpdater.on('error', (error) => sendUpdateStatus({
     state: 'error',
@@ -198,13 +249,15 @@ async function printPdfSilently(pdfBytes, jobTitle, printOptions = {}) {
 }
 
 async function createWindow() {
+  const savedSettings = await readPersistentSettingsFile();
+  const initialBg = savedSettings?.themeMode === 'light' ? '#F8FAFC' : '#07050D';
   mainWindow = new BrowserWindow({
     width: 1440,
     height: 920,
     minWidth: 980,
     minHeight: 680,
     show: false,
-    backgroundColor: '#07050D',
+    backgroundColor: initialBg,
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
@@ -254,11 +307,19 @@ ipcMain.handle('printapp:download-update', async () => {
     return { state: 'error', message: error instanceof Error ? error.message : 'No se pudo iniciar la descarga.' };
   }
 });
-ipcMain.handle('printapp:install-update', () => {
+ipcMain.handle('printapp:install-update', (_event, opts = {}) => {
   if (!app.isPackaged) return { ok: false, message: 'Disponible solo en la aplicación instalada.' };
   try {
+    const runSilent = opts?.silent !== false;
+    sendUpdateStatus({
+      state: 'installing',
+      message: 'Reemplazando archivos de Print App manteniendo tu tema y proyectos…',
+    });
     if (localServer) localServer.close();
-    setImmediate(() => autoUpdater.quitAndInstall(false, true));
+    if (scannerBridgeServer) scannerBridgeServer.close();
+    setTimeout(() => {
+      autoUpdater.quitAndInstall(runSilent, true);
+    }, 180);
     return { ok: true };
   } catch (error) {
     return { ok: false, message: error instanceof Error ? error.message : 'No se pudo iniciar la instalación.' };
@@ -266,6 +327,12 @@ ipcMain.handle('printapp:install-update', () => {
 });
 ipcMain.handle('printapp:set-updater-prefs', async (_event, prefs) => {
   return await saveUpdaterPrefs(prefs);
+});
+ipcMain.handle('printapp:load-persistent-settings', async () => {
+  return await readPersistentSettingsFile();
+});
+ipcMain.handle('printapp:save-persistent-settings', async (_event, settingsObj) => {
+  return await writePersistentSettingsFile(settingsObj);
 });
 ipcMain.handle('printapp:open-releases', async () => {
   await shell.openExternal('https://github.com/Layo12gamer/PrintApp/releases/latest');
@@ -348,7 +415,7 @@ function resolvePowerShellPath(prefer32Bit = false) {
   return 'powershell.exe';
 }
 
-function runWindowsPowerShell(script, envVars = {}, timeoutMs = 18000, prefer32Bit = false) {
+function runWindowsPowerShell(script, envVars = {}, timeoutMs = 18000, prefer32Bit = false, allowUiDialog = false) {
   return new Promise((resolve, reject) => {
     if (process.platform !== 'win32') {
       reject(new Error('La conexión directa con impresoras/escáneres físicos solo está disponible en Windows.'));
@@ -356,11 +423,14 @@ function runWindowsPowerShell(script, envVars = {}, timeoutMs = 18000, prefer32B
     }
     const psExe = resolvePowerShellPath(prefer32Bit);
     const encoded = Buffer.from(script, 'utf16le').toString('base64');
+    const args = allowUiDialog
+      ? ['-NoProfile', '-NonInteractive', '-STA', '-WindowStyle', 'Hidden', '-EncodedCommand', encoded]
+      : ['-NoProfile', '-NonInteractive', '-STA', '-EncodedCommand', encoded];
     execFile(
       psExe,
-      ['-NoProfile', '-NonInteractive', '-STA', '-EncodedCommand', encoded],
+      args,
       {
-        windowsHide: true,
+        windowsHide: !allowUiDialog,
         timeout: timeoutMs,
         maxBuffer: 10 * 1024 * 1024,
         env: { ...process.env, ...envVars },
@@ -822,57 +892,96 @@ Write-Output '__PRINTAPP_JSON_END__'
 }
 
 async function acquireEsclScan(baseUrl, { dpi, colorMode, paperSource }) {
+  let maxW = 2480;
+  let maxH = 3500;
+  let docFormat = 'image/jpeg';
+  try {
+    const capResp = await requestHttpBuffer(`${baseUrl}/ScannerCapabilities`, { timeoutMs: 2500 });
+    if (capResp.statusCode >= 200 && capResp.statusCode < 300) {
+      const capXml = capResp.body.toString('utf8');
+      const wMatch = capXml.match(/<(?:[a-zA-Z0-9_-]+:)?MaxWidth>(\d+)<\/(?:[a-zA-Z0-9_-]+:)?MaxWidth>/i);
+      const hMatch = capXml.match(/<(?:[a-zA-Z0-9_-]+:)?MaxHeight>(\d+)<\/(?:[a-zA-Z0-9_-]+:)?MaxHeight>/i);
+      if (wMatch) maxW = Math.max(600, Math.min(2550, Number(wMatch[1])));
+      if (hMatch) maxH = Math.max(800, Math.min(3508, Number(hMatch[1])));
+      if (!capXml.includes('image/jpeg') && capXml.includes('image/png')) {
+        docFormat = 'image/png';
+      }
+    }
+  } catch {
+    // Use safe A4 defaults
+  }
+
   const inputSource = paperSource === 'feeder' ? 'Feeder' : 'Platen';
   const colorStr =
     colorMode === 'grayscale' ? 'Grayscale8' : colorMode === 'bw' ? 'BlackAndWhite1' : 'RGB24';
-  const jobXml = `<?xml version="1.0" encoding="UTF-8"?>
+
+  const buildXml = (withRegion) => `<?xml version="1.0" encoding="UTF-8"?>
 <scan:ScanSettings xmlns:pwg="http://www.pwg.org/schemas/2010/12/sm" xmlns:scan="http://schemas.hp.com/imaging/escl/2011/05/03">
   <pwg:Version>2.0</pwg:Version>
-  <pwg:ScanRegions>
+  ${withRegion ? `<pwg:ScanRegions>
     <pwg:ScanRegion>
-      <pwg:Height>3300</pwg:Height>
+      <pwg:Height>${maxH}</pwg:Height>
       <pwg:ContentRegionUnits>escl:ThreeHundredthsOfInches</pwg:ContentRegionUnits>
-      <pwg:Width>2550</pwg:Width>
+      <pwg:Width>${maxW}</pwg:Width>
       <pwg:XOffset>0</pwg:XOffset>
       <pwg:YOffset>0</pwg:YOffset>
     </pwg:ScanRegion>
-  </pwg:ScanRegions>
+  </pwg:ScanRegions>` : ''}
   <pwg:InputSource>${inputSource}</pwg:InputSource>
   <scan:ColorMode>${colorStr}</scan:ColorMode>
   <scan:XResolution>${dpi}</scan:XResolution>
   <scan:YResolution>${dpi}</scan:YResolution>
-  <pwg:DocumentFormat>image/jpeg</pwg:DocumentFormat>
+  <pwg:DocumentFormat>${docFormat}</pwg:DocumentFormat>
 </scan:ScanSettings>`;
 
-  const jobResp = await requestHttpBuffer(`${baseUrl}/ScanJobs`, {
+  let jobResp = await requestHttpBuffer(`${baseUrl}/ScanJobs`, {
     method: 'POST',
     headers: { 'Content-Type': 'text/xml; charset=utf-8' },
-    body: Buffer.from(jobXml, 'utf8'),
+    body: Buffer.from(buildXml(true), 'utf8'),
     timeoutMs: 25000,
   });
 
+  if (jobResp.statusCode === 400 || jobResp.statusCode === 409) {
+    jobResp = await requestHttpBuffer(`${baseUrl}/ScanJobs`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/xml; charset=utf-8' },
+      body: Buffer.from(buildXml(false), 'utf8'),
+      timeoutMs: 25000,
+    });
+  }
+
   if (jobResp.statusCode < 200 || jobResp.statusCode >= 300) {
-    throw new Error(`El escáner de red eSCL rechazó el trabajo (${jobResp.statusCode}).`);
+    throw new Error(`El escáner de red eSCL rechazó el trabajo (HTTP ${jobResp.statusCode}).`);
   }
   const locationHeader = jobResp.headers.location || jobResp.headers.Location;
   if (!locationHeader) {
     throw new Error('El escáner eSCL no devolvió URL de descarga.');
   }
   const jobUrl = new URL(String(locationHeader), baseUrl).toString();
-  const docResp = await requestHttpBuffer(`${jobUrl}/NextDocument`, { timeoutMs: 90000 });
-  if (docResp.statusCode < 200 || docResp.statusCode >= 300 || docResp.body.length < 256) {
-    throw new Error('No se recibió la imagen desde el escáner eSCL.');
+
+  let docResp = null;
+  for (let attempt = 0; attempt < 12; attempt += 1) {
+    docResp = await requestHttpBuffer(`${jobUrl}/NextDocument`, { timeoutMs: 90000 });
+    if (docResp.statusCode === 503) {
+      await new Promise((r) => setTimeout(r, 850));
+      continue;
+    }
+    break;
   }
-  const contentType = String(docResp.headers['content-type'] || 'image/jpeg').split(';')[0].trim();
+
+  if (!docResp || docResp.statusCode < 200 || docResp.statusCode >= 300 || docResp.body.length < 256) {
+    throw new Error(`No se recibió la imagen desde el escáner eSCL (HTTP ${docResp?.statusCode || 0}).`);
+  }
+  const contentType = String(docResp.headers['content-type'] || docFormat).split(';')[0].trim();
   const ext = contentType.includes('png') ? 'png' : 'jpg';
   const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
   return {
     ok: true,
     supported: true,
     bytes: new Uint8Array(docResp.body),
-    mimeType: contentType.startsWith('image/') ? contentType : 'image/jpeg',
+    mimeType: contentType.startsWith('image/') ? contentType : docFormat,
     fileName: `Escaneo_Red_${stamp}.${ext}`,
-    deviceName: `Escáner Red eSCL`,
+    deviceName: 'Escáner Red eSCL',
   };
 }
 
@@ -897,18 +1006,20 @@ async function acquireWiaScan(rawOptions = {}) {
     : 'auto';
   const rawDeviceId = typeof rawOptions.deviceId === 'string' ? rawOptions.deviceId.trim().slice(0, 420) : '';
 
+  let priorEngineError = null;
+
   if (sourceMode !== 'dialog' && rawDeviceId.startsWith('escl::')) {
     try {
       return await acquireEsclScan(rawDeviceId.slice(6), { dpi: reqDpi, colorMode, paperSource });
     } catch (error) {
+      priorEngineError = error instanceof Error ? error.message : 'Fallo escaneo eSCL de red.';
       if (sourceMode === 'silent') {
         return {
           ok: false,
           supported: true,
-          message: error instanceof Error ? error.message : 'Fallo escaneo eSCL de red.',
+          message: priorEngineError,
         };
       }
-      // Fall through to WIA common dialog if auto mode
     }
   }
 
@@ -926,15 +1037,33 @@ $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 Add-Type -AssemblyName System.Runtime.WindowsRuntime
 Add-Type -AssemblyName System.Drawing
-$asTaskMethod = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {
+
+$asTaskOp = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {
   $_.IsGenericMethod -and $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation\`1'
 }) | Select-Object -First 1
+
+$asTaskProg = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {
+  $_.IsGenericMethod -and $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperationWithProgress\`2'
+}) | Select-Object -First 1
+
+function Await-Op($op, $resultType) {
+  $task = $asTaskOp.MakeGenericMethod($resultType).Invoke($null, @($op))
+  $task.Wait(15000) | Out-Null
+  return $task.Result
+}
+
+function Await-OpProg($op, $resultType, $progType) {
+  $task = $asTaskProg.MakeGenericMethod($resultType, $progType).Invoke($null, @($op))
+  $task.Wait(100000) | Out-Null
+  return $task.Result
+}
 
 [Windows.Devices.Scanners.ImageScanner, Windows.Devices.Scanners, ContentType=WindowsRuntime] | Out-Null
 [Windows.Storage.StorageFolder, Windows.Storage, ContentType=WindowsRuntime] | Out-Null
 
-$sc = ($asTaskMethod.MakeGenericMethod([Windows.Devices.Scanners.ImageScanner]).Invoke($null, @([Windows.Devices.Scanners.ImageScanner]::FromIdAsync($env:PRINTAPP_SCAN_DEVICE_ID)))).Result
-$folder = ($asTaskMethod.MakeGenericMethod([Windows.Storage.StorageFolder]).Invoke($null, @([Windows.Storage.StorageFolder]::GetFolderFromPathAsync($env:PRINTAPP_WINRT_DIR)))).Result
+$sc = Await-Op ([Windows.Devices.Scanners.ImageScanner]::FromIdAsync($env:PRINTAPP_SCAN_DEVICE_ID)) ([Windows.Devices.Scanners.ImageScanner])
+if ($null -eq $sc) { throw 'No se pudo conectar al escáner WSD/WinRT de Windows.' }
+$folder = Await-Op ([Windows.Storage.StorageFolder]::GetFolderFromPathAsync($env:PRINTAPP_WINRT_DIR)) ([Windows.Storage.StorageFolder])
 
 $src = [Windows.Devices.Scanners.ImageScannerScanSource]::AutoConfigured
 if ($env:PRINTAPP_SCAN_BED -eq 'feeder' -and $sc.IsScanSourceSupported([Windows.Devices.Scanners.ImageScannerScanSource]::Feeder)) {
@@ -943,27 +1072,59 @@ if ($env:PRINTAPP_SCAN_BED -eq 'feeder' -and $sc.IsScanSourceSupported([Windows.
   $src = [Windows.Devices.Scanners.ImageScannerScanSource]::Flatbed
 }
 
-try {
-  if ($src -eq [Windows.Devices.Scanners.ImageScannerScanSource]::Flatbed -and $null -ne $sc.FlatbedConfiguration) {
-    $cfg = $sc.FlatbedConfiguration
-    $cfg.Format = [Windows.Devices.Scanners.ImageScannerFormat]::Png
-    if ($env:PRINTAPP_SCAN_COLOR -eq 'grayscale') { $cfg.ColorMode = [Windows.Devices.Scanners.ImageScannerColorMode]::Grayscale }
-    elseif ($env:PRINTAPP_SCAN_COLOR -eq 'bw') { $cfg.ColorMode = [Windows.Devices.Scanners.ImageScannerColorMode]::Monochrome }
-    else { $cfg.ColorMode = [Windows.Devices.Scanners.ImageScannerColorMode]::Color }
-  } elseif ($src -eq [Windows.Devices.Scanners.ImageScannerScanSource]::Feeder -and $null -ne $sc.FeederConfiguration) {
-    $cfg = $sc.FeederConfiguration
-    $cfg.Format = [Windows.Devices.Scanners.ImageScannerFormat]::Png
-  }
-} catch { }
+function Apply-WinRtConfig($cfg, $colorMode, $dpiVal) {
+  if ($null -eq $cfg) { return }
+  try {
+    $png = [Windows.Devices.Scanners.ImageScannerFormat]::Png
+    $jpg = [Windows.Devices.Scanners.ImageScannerFormat]::Jpeg
+    $dib = [Windows.Devices.Scanners.ImageScannerFormat]::DeviceIndependentBitmap
+    if ($cfg.IsFormatSupported($png)) { $cfg.Format = $png }
+    elseif ($cfg.IsFormatSupported($jpg)) { $cfg.Format = $jpg }
+    elseif ($cfg.IsFormatSupported($dib)) { $cfg.Format = $dib }
+  } catch { }
+  try {
+    $cm = [Windows.Devices.Scanners.ImageScannerColorMode]::Color
+    if ($colorMode -eq 'grayscale') { $cm = [Windows.Devices.Scanners.ImageScannerColorMode]::Grayscale }
+    elseif ($colorMode -eq 'bw') { $cm = [Windows.Devices.Scanners.ImageScannerColorMode]::Monochrome }
+    if ($cfg.IsColorModeSupported($cm)) { $cfg.ColorMode = $cm }
+  } catch { }
+  try {
+    $res = New-Object Windows.Devices.Scanners.ImageScannerResolution
+    $res.DpiX = [single]$dpiVal
+    $res.DpiY = [single]$dpiVal
+    $cfg.DesiredResolution = $res
+  } catch { }
+}
 
-$scanRes = ($asTaskMethod.MakeGenericMethod([Windows.Devices.Scanners.ImageScannerScanResult]).Invoke($null, @($sc.ScanFilesToFolderAsync($src, $folder)))).Result
+if ($src -eq [Windows.Devices.Scanners.ImageScannerScanSource]::Flatbed) {
+  Apply-WinRtConfig $sc.FlatbedConfiguration $env:PRINTAPP_SCAN_COLOR ([int]$env:PRINTAPP_SCAN_DPI)
+} elseif ($src -eq [Windows.Devices.Scanners.ImageScannerScanSource]::Feeder) {
+  Apply-WinRtConfig $sc.FeederConfiguration $env:PRINTAPP_SCAN_COLOR ([int]$env:PRINTAPP_SCAN_DPI)
+}
+
+$scanRes = $null
+try {
+  $scanRes = Await-OpProg ($sc.ScanFilesToFolderAsync($src, $folder)) ([Windows.Devices.Scanners.ImageScannerScanResult]) ([System.UInt32])
+} catch {
+  if ($src -ne [Windows.Devices.Scanners.ImageScannerScanSource]::AutoConfigured) {
+    $scanRes = Await-OpProg ($sc.ScanFilesToFolderAsync([Windows.Devices.Scanners.ImageScannerScanSource]::AutoConfigured, $folder)) ([Windows.Devices.Scanners.ImageScannerScanResult]) ([System.UInt32])
+  } else {
+    throw
+  }
+}
+
 $firstFile = $null
 if ($null -ne $scanRes -and $scanRes.ScannedFiles.Count -gt 0) {
   $firstFile = $scanRes.ScannedFiles[0].Path
 }
 if (-not $firstFile -or -not (Test-Path $firstFile)) {
-  throw 'WinRT ImageScanner no generó archivo de salida.'
+  $fallbackFile = Get-ChildItem -Path $env:PRINTAPP_WINRT_DIR -File | Select-Object -First 1
+  if ($null -ne $fallbackFile) { $firstFile = $fallbackFile.FullName }
 }
+if (-not $firstFile -or -not (Test-Path $firstFile)) {
+  throw 'El escáner WinRT terminó pero no entregó ninguna imagen.'
+}
+
 $bmp = [System.Drawing.Image]::FromFile($firstFile)
 try {
   $bmp.Save($env:PRINTAPP_SCAN_OUT, [System.Drawing.Imaging.ImageFormat]::Png)
@@ -971,7 +1132,7 @@ try {
   $bmp.Dispose()
 }
 Write-Output '__PRINTAPP_JSON_START__'
-Write-Output '{"canceled":false,"deviceName":"Windows ImageScanner (WSD/eSCL)","method":"winrt"}'
+Write-Output '{"canceled":false,"deviceName":"Escáner Windows (WSD/Wi-Fi)","method":"winrt"}'
 Write-Output '__PRINTAPP_JSON_END__'
 `;
     try {
@@ -981,10 +1142,12 @@ Write-Output '__PRINTAPP_JSON_END__'
           PRINTAPP_SCAN_DEVICE_ID: rawDeviceId.slice(7),
           PRINTAPP_SCAN_BED: paperSource,
           PRINTAPP_SCAN_COLOR: colorMode,
+          PRINTAPP_SCAN_DPI: String(reqDpi),
           PRINTAPP_WINRT_DIR: winrtSubDir,
           PRINTAPP_SCAN_OUT: outPath,
         },
-        110000,
+        115000,
+        false,
         false
       );
       const meta = JSON.parse(raw || '{}');
@@ -997,18 +1160,19 @@ Write-Output '__PRINTAPP_JSON_END__'
           bytes: new Uint8Array(bytes),
           mimeType: 'image/png',
           fileName: `Escaneo_${stamp}.png`,
-          deviceName: meta.deviceName || 'Escáner Windows (WSD/eSCL)',
+          deviceName: meta.deviceName || 'Escáner Windows (WSD/Wi-Fi)',
         };
       }
     } catch (error) {
+      priorEngineError = error instanceof Error ? translateWiaError(error.message) : 'Fallo escaneo WinRT.';
       if (sourceMode === 'silent') {
         return {
           ok: false,
           supported: true,
-          message: error instanceof Error ? translateWiaError(error.message) : 'Fallo escaneo WinRT.',
+          message: priorEngineError,
         };
       }
-      // Fall through to WIA dialog below if sourceMode === 'auto'
+      // Fall through to visible WIA dialog below if sourceMode === 'auto'
     } finally {
       fs.rm(winrtSubDir, { recursive: true, force: true }).catch(() => undefined);
       fs.unlink(outPath).catch(() => undefined);
@@ -1132,33 +1296,59 @@ function Try-SilentAcquire($targetId, $dpi, $intent, $bedPref) {
   }
 
   $img = $null
-  try {
-    $img = $item.Transfer()
-  } catch {
-    $pngGuid = '{B96B3CAF-0728-11D3-9D7B-0000F81EF32E}'
-    $img = $item.Transfer($pngGuid)
+  $formatsToTry = @(
+    $null,
+    '{B96B3CAB-0728-11D3-9D7B-0000F81EF32E}',
+    '{B96B3CAF-0728-11D3-9D7B-0000F81EF32E}',
+    '{B96B3CAE-0728-11D3-9D7B-0000F81EF32E}'
+  )
+  $lastTransferErr = $null
+  foreach ($fmt in $formatsToTry) {
+    try {
+      if ($null -eq $fmt) { $img = $item.Transfer() }
+      else { $img = $item.Transfer($fmt) }
+      if ($null -ne $img) { break }
+    } catch {
+      $lastTransferErr = $_.Exception.Message
+    }
+  }
+  if ($null -eq $img) {
+    if ($lastTransferErr) { throw $lastTransferErr }
+    throw 'El controlador WIA no pudo transferir la imagen.'
   }
   return @{ image = $img; deviceName = $usedName }
 }
 
+$script:dlgLastErr = $null
 function Try-DialogAcquire($intent) {
   $dlg = New-Object -ComObject WIA.CommonDialog
   $anyFormat = '{00000000-0000-0000-0000-000000000000}'
   try {
     $img = $dlg.ShowAcquireImage(0, $intent, 65536, $anyFormat, $false, $false, $false)
     if ($null -ne $img) { return $img }
-  } catch { }
-  $img2 = $dlg.ShowAcquireImage(0, 0, 65536, $anyFormat, $true, $false, $false)
-  return $img2
+  } catch {
+    $script:dlgLastErr = $_.Exception.Message
+  }
+  try {
+    $img2 = $dlg.ShowAcquireImage(0, 0, 65536, $anyFormat, $true, $false, $false)
+    if ($null -ne $img2) { return $img2 }
+  } catch {
+    if (-not $script:dlgLastErr) { $script:dlgLastErr = $_.Exception.Message }
+  }
+  return $null
 }
 
 $img = $null
 $usedName = 'Escáner WIA'
 $usedMethod = $sourceMode
+$silentErr = $env:PRINTAPP_PRIOR_ERR
 
 if ($sourceMode -eq 'dialog') {
   $img = Try-DialogAcquire $intent
   if ($null -eq $img) {
+    if ($script:dlgLastErr) {
+      throw $script:dlgLastErr
+    }
     Write-Output '__PRINTAPP_JSON_START__'
     Write-Output '{"canceled":true}'
     Write-Output '__PRINTAPP_JSON_END__'
@@ -1166,19 +1356,30 @@ if ($sourceMode -eq 'dialog') {
   }
   $usedName = 'Asistente WIA de Windows'
 } else {
-  try {
-    $res = Try-SilentAcquire $targetId $dpi $intent $paperSource
-    $img = $res.image
-    $usedName = $res.deviceName
-  } catch {
-    $silentErr = $_.Exception.Message
+  if ([string]::IsNullOrEmpty($silentErr)) {
+    try {
+      $res = Try-SilentAcquire $targetId $dpi $intent $paperSource
+      $img = $res.image
+      $usedName = $res.deviceName
+    } catch {
+      $silentErr = $_.Exception.Message
+    }
+  }
+
+  if ($null -eq $img) {
     if ($sourceMode -eq 'silent') {
       throw $silentErr
     }
     $img = Try-DialogAcquire $intent
     if ($null -eq $img) {
+      if ($silentErr -and $silentErr -ne 'NO_WIA_DEVICE_FOUND') {
+        throw $silentErr
+      }
+      if ($script:dlgLastErr) {
+        throw $script:dlgLastErr
+      }
       Write-Output '__PRINTAPP_JSON_START__'
-      Write-Output '{"canceled":true}'
+      Write-Output '{"canceled":true,"noWiaDialog":true}'
       Write-Output '__PRINTAPP_JSON_END__'
       exit 0
     }
@@ -1228,6 +1429,7 @@ Write-Output ($outObj | ConvertTo-Json -Compress)
 Write-Output '__PRINTAPP_JSON_END__'
 `;
 
+  const needsUiDialog = sourceMode === 'dialog' || Boolean(priorEngineError) || !safeDeviceId;
   try {
     const raw = await runWindowsPowerShell(
       psScript,
@@ -1239,13 +1441,29 @@ Write-Output '__PRINTAPP_JSON_END__'
         PRINTAPP_SCAN_BED: paperSource,
         PRINTAPP_SCAN_OUT: outPath,
         PRINTAPP_SCAN_RAWBASE: rawBasePath,
+        PRINTAPP_PRIOR_ERR: priorEngineError || '',
       },
-      110000,
-      use32BitWia
+      115000,
+      use32BitWia,
+      needsUiDialog
     );
     const meta = JSON.parse(raw || '{}');
     if (meta.canceled) {
-      return { ok: false, supported: true, canceled: true, message: 'Escaneo cancelado por el usuario.' };
+      if (meta.noWiaDialog && priorEngineError) {
+        return {
+          ok: false,
+          supported: true,
+          message: translateWiaError(priorEngineError),
+        };
+      }
+      return {
+        ok: false,
+        supported: true,
+        canceled: true,
+        message: meta.noWiaDialog
+          ? 'Windows no mostró el diálogo WIA para esta impresora. Usa "Abrir Escáner de Windows" o "Importar escaneo reciente".'
+          : 'Escaneo cancelado por el usuario.',
+      };
     }
     const bytes = await fs.readFile(outPath);
     if (!bytes || bytes.length < 256) {
@@ -1286,6 +1504,146 @@ Write-Output '__PRINTAPP_JSON_END__'
   }
 }
 
+function getAllowedWindowsScanDirs() {
+  if (process.platform !== 'win32') return [];
+  const docs = app.getPath('documents');
+  const pics = app.getPath('pictures');
+  const desktop = app.getPath('desktop');
+  return [
+    path.join(docs, 'Scanned Documents'),
+    path.join(docs, 'Documentos escaneados'),
+    path.join(docs, 'Escaneos'),
+    path.join(pics, 'Scanned Documents'),
+    path.join(pics, 'Documentos escaneados'),
+    path.join(pics, 'Escaneos'),
+    path.join(pics, 'Scans'),
+    pics,
+    docs,
+    desktop,
+  ];
+}
+
+async function listWindowsRecentScans() {
+  if (process.platform !== 'win32') {
+    return { ok: false, files: [] };
+  }
+  const scanDirs = Array.from(new Set(getAllowedWindowsScanDirs()));
+  const found = [];
+  const seenPaths = new Set();
+  const cutoffMs = Date.now() - 14 * 24 * 60 * 60 * 1000;
+  const validExt = /\.(png|jpe?g|webp|bmp|tiff?|pdf)$/i;
+
+  for (const dir of scanDirs) {
+    try {
+      const entries = await fs.readdir(dir, { withFileTypes: true });
+      for (const entry of entries) {
+        if (!entry.isFile() || !validExt.test(entry.name)) continue;
+        const fullPath = path.join(dir, entry.name);
+        if (seenPaths.has(fullPath)) continue;
+        try {
+          const stat = await fs.stat(fullPath);
+          if (stat.size < 512 || stat.mtimeMs < cutoffMs) continue;
+          seenPaths.add(fullPath);
+          found.push({
+            path: fullPath,
+            name: entry.name,
+            folderName: path.basename(dir),
+            sizeBytes: stat.size,
+            modifiedAt: stat.mtimeMs,
+          });
+        } catch {
+          // Ignore locked files
+        }
+      }
+    } catch {
+      // Directory does not exist
+    }
+  }
+
+  found.sort((a, b) => b.modifiedAt - a.modifiedAt);
+  return { ok: true, files: found.slice(0, 12) };
+}
+
+async function readWindowsRecentScanFile(targetPath) {
+  if (process.platform !== 'win32' || typeof targetPath !== 'string' || !targetPath.trim()) {
+    return { ok: false, message: 'Archivo no válido.' };
+  }
+  const resolved = path.resolve(targetPath);
+  const allowedRoots = [app.getPath('documents'), app.getPath('pictures'), app.getPath('desktop')].map((p) =>
+    path.resolve(p).toLowerCase()
+  );
+  const normalizedTarget = resolved.toLowerCase();
+  const isAllowed = allowedRoots.some((root) => normalizedTarget.startsWith(root + path.sep));
+  if (!isAllowed) {
+    return { ok: false, message: 'Ruta fuera de las carpetas permitidas de usuario.' };
+  }
+  try {
+    const bytes = await fs.readFile(resolved);
+    const ext = path.extname(resolved).toLowerCase();
+    const mimeType =
+      ext === '.pdf'
+        ? 'application/pdf'
+        : ext === '.png'
+          ? 'image/png'
+          : ext === '.webp'
+            ? 'image/webp'
+            : ext === '.bmp'
+              ? 'image/bmp'
+              : 'image/jpeg';
+    return {
+      ok: true,
+      fileName: path.basename(resolved),
+      mimeType,
+      bytes: new Uint8Array(bytes),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      message: err instanceof Error ? err.message : 'No se pudo leer el archivo escaneado.',
+    };
+  }
+}
+
+async function launchWindowsNativeScannerApp() {
+  if (process.platform !== 'win32') return { ok: false, launched: 'none' };
+  const psCheck = `
+$pkg = Get-AppxPackage -Name 'Microsoft.WindowsScan' -ErrorAction SilentlyContinue
+if ($null -ne $pkg) { Write-Output 'APPX_FOUND' }
+`;
+  try {
+    const res = await runWindowsPowerShell(psCheck, {}, 6000, false, false).catch(() => '');
+    if (res.includes('APPX_FOUND')) {
+      await shell.openExternal('ms-scanner:');
+      return { ok: true, launched: 'ms-scanner' };
+    }
+  } catch {
+    // Fallback below
+  }
+  const trySpawnExe = (exeName) =>
+    new Promise((resolve) => {
+      try {
+        const child = execFile(exeName, [], { windowsHide: false });
+        let settled = false;
+        const done = (ok) => {
+          if (settled) return;
+          settled = true;
+          resolve(ok);
+        };
+        child.once('error', () => done(false));
+        setTimeout(() => done(true), 250);
+      } catch {
+        resolve(false);
+      }
+    });
+  if (await trySpawnExe('wiaacmgr.exe')) {
+    return { ok: true, launched: 'wiaacmgr' };
+  }
+  if (await trySpawnExe('wfs.exe')) {
+    return { ok: true, launched: 'wfs' };
+  }
+  return { ok: false, launched: 'none' };
+}
+
 let scannerBridgeServer;
 function startLocalScannerBridge() {
   if (process.platform !== 'win32') return;
@@ -1321,6 +1679,20 @@ function startLocalScannerBridge() {
         bytes: undefined,
       });
     });
+    bridgeApp.get('/recent-scans', async (_req, res) => {
+      res.json(await listWindowsRecentScans());
+    });
+    bridgeApp.post('/read-scan-file', async (req, res) => {
+      const result = await readWindowsRecentScanFile(req.body?.filePath);
+      res.json({
+        ...result,
+        bytesBase64: result.bytes ? Buffer.from(result.bytes).toString('base64') : undefined,
+        bytes: undefined,
+      });
+    });
+    bridgeApp.post('/open-windows-scan', async (_req, res) => {
+      res.json(await launchWindowsNativeScannerApp());
+    });
     scannerBridgeServer = http.createServer(bridgeApp);
     scannerBridgeServer.on('error', () => {
       // Non-fatal if another instance already holds port 48921
@@ -1334,36 +1706,39 @@ function startLocalScannerBridge() {
 ipcMain.handle('printapp:list-scanners', async () => listWiaScanners());
 ipcMain.handle('printapp:check-scanner', async (_event, deviceId) => checkWiaScannerConnection(deviceId));
 ipcMain.handle('printapp:scan-document', async (_event, options) => acquireWiaScan(options));
-ipcMain.handle('printapp:open-windows-scan', async () => {
-  if (process.platform !== 'win32') return { ok: false };
-  try {
-    await shell.openExternal('ms-scanner:');
-    return { ok: true };
-  } catch {
-    try {
-      execFile('wiaacmgr.exe', [], { windowsHide: false });
-      return { ok: true };
-    } catch {
-      return { ok: false };
-    }
-  }
-});
+ipcMain.handle('printapp:open-windows-scan', async () => launchWindowsNativeScannerApp());
+ipcMain.handle('printapp:list-recent-scans', async () => listWindowsRecentScans());
+ipcMain.handle('printapp:read-recent-scan-file', async (_event, filePath) =>
+  readWindowsRecentScanFile(filePath)
+);
 
-app.whenReady().then(async () => {
-  try {
-    await loadUpdaterPrefs();
-    await startLocalAppServer();
-    startLocalScannerBridge();
-    await createWindow();
-    configureUpdater();
-  } catch (error) {
-    console.error('No se pudo iniciar Print App:', error);
-    app.quit();
-  }
-  app.on('activate', async () => {
-    if (BrowserWindow.getAllWindows().length === 0) await createWindow();
+const gotSingleInstanceLock = app.requestSingleInstanceLock();
+if (!gotSingleInstanceLock) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    if (mainWindow) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.focus();
+    }
   });
-});
+
+  app.whenReady().then(async () => {
+    try {
+      await loadUpdaterPrefs();
+      await startLocalAppServer();
+      startLocalScannerBridge();
+      await createWindow();
+      configureUpdater();
+    } catch (error) {
+      console.error('No se pudo iniciar Print App:', error);
+      app.quit();
+    }
+    app.on('activate', async () => {
+      if (BrowserWindow.getAllWindows().length === 0) await createWindow();
+    });
+  });
+}
 app.on('before-quit', () => {
   if (localServer) localServer.close();
   if (scannerBridgeServer) scannerBridgeServer.close();

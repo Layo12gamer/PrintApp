@@ -10,6 +10,12 @@ import type {
 } from '../types/print';
 import { DEFAULT_CURSOR_CONFIG } from './cursors';
 import { DEFAULT_PRICING_CONFIG } from './pricingCalculator';
+import {
+  loadPlatformPersistentSettings,
+  savePlatformPersistentSettings,
+} from './platformAdapter';
+
+const SETTINGS_BACKUP_STORAGE_KEY = 'printapp_settings_backup_v1';
 
 interface ProjectVersionRecord extends ProjectVersionSnapshot {
   projectId: string;
@@ -229,26 +235,81 @@ export const DEFAULT_SETTINGS: AppSettings = {
   dragDropWobbleStrength: 55,
 };
 
+function normalizeLoadedSettings(raw?: Partial<AppSettings> | null): AppSettings {
+  if (!raw || typeof raw !== 'object') return DEFAULT_SETTINGS;
+  return {
+    ...DEFAULT_SETTINGS,
+    ...raw,
+    pricingConfig: {
+      ...DEFAULT_PRICING_CONFIG,
+      ...(raw.pricingConfig || {}),
+    },
+    cursorConfig: {
+      ...DEFAULT_CURSOR_CONFIG,
+      ...(raw.cursorConfig || {}),
+    },
+  };
+}
+
+function readLocalSettingsBackup(): Partial<AppSettings> | null {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return null;
+    const raw = window.localStorage.getItem(SETTINGS_BACKUP_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<AppSettings>;
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeLocalSettingsBackup(settings: AppSettings): void {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    window.localStorage.setItem(SETTINGS_BACKUP_STORAGE_KEY, JSON.stringify(settings));
+  } catch {
+    // Ignore quota / privacy mode errors
+  }
+}
+
 export async function loadSettings(): Promise<AppSettings> {
-  return withDb(async (db) => {
-    const stored = await db.get('settings', 'default');
-    return stored
-      ? {
-          ...DEFAULT_SETTINGS,
-          ...stored,
-          cursorConfig: {
-            ...DEFAULT_CURSOR_CONFIG,
-            ...(stored.cursorConfig || {}),
-          },
-        }
-      : DEFAULT_SETTINGS;
-  });
+  const [stored, nativeBackup] = await Promise.all([
+    withDb((db) => db.get('settings', 'default')),
+    loadPlatformPersistentSettings<Partial<AppSettings>>(),
+  ]);
+
+  if (stored) {
+    const normalized = normalizeLoadedSettings(stored);
+    writeLocalSettingsBackup(normalized);
+    if (!nativeBackup) {
+      void savePlatformPersistentSettings(normalized);
+    }
+    return normalized;
+  }
+
+  const fallbackRaw = nativeBackup ?? readLocalSettingsBackup();
+  if (fallbackRaw) {
+    const restored = normalizeLoadedSettings(fallbackRaw);
+    await withDb((db) => db.put('settings', restored));
+    writeLocalSettingsBackup(restored);
+    if (!nativeBackup) {
+      void savePlatformPersistentSettings(restored);
+    }
+    return restored;
+  }
+
+  return DEFAULT_SETTINGS;
 }
 
 export async function saveSettings(settings: AppSettings): Promise<void> {
-  return withDb(async (db) => {
-    await db.put('settings', settings);
-  });
+  const normalized = normalizeLoadedSettings(settings);
+  writeLocalSettingsBackup(normalized);
+  await Promise.all([
+    withDb(async (db) => {
+      await db.put('settings', normalized);
+    }),
+    savePlatformPersistentSettings(normalized),
+  ]);
 }
 
 // Project Modification Versions (IndexedDB)
