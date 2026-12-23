@@ -172,7 +172,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   showGrid: false,
   gridSizeMm: 10,
   snapToGrid: false,
-  themeMode: 'light',
+  themeMode: 'dark',
   accentType: 'gradient',
   accentColor: '#6D28D9',
   accentGradientTo: '#7C3AED',
@@ -201,6 +201,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   customTextStyles: [],
   cursorConfig: DEFAULT_CURSOR_CONFIG,
   eraserSizeMm: 6,
+  dragDropWobbleEnabled: true,
+  dragDropWobbleStrength: 55,
 };
 
 export async function loadSettings(): Promise<AppSettings> {
@@ -284,7 +286,31 @@ export async function saveImageAsset(asset: ImageAsset): Promise<void> {
 }
 
 export async function getImageAsset(id: string): Promise<ImageAsset | undefined> {
-  return withDb((db) => db.get('images', id));
+  const found = await withDb((db) => db.get('images', id));
+  if (found) return found;
+  if (id.startsWith('/') || id.startsWith('http')) {
+    try {
+      const resp = await fetch(id);
+      if (resp.ok) {
+        const blob = await resp.blob();
+        const asset: ImageAsset = {
+          id,
+          name: id.split('/').pop() || 'Imagen',
+          blob,
+          widthPx: 800,
+          heightPx: 800,
+          mimeType: blob.type || 'image/jpeg',
+          sizeBytes: blob.size,
+          createdAt: Date.now(),
+        };
+        await withDb((db) => db.put('images', asset));
+        return asset;
+      }
+    } catch {
+      // Ignore static fetch error
+    }
+  }
+  return undefined;
 }
 
 export async function listImageAssets(): Promise<ImageAsset[]> {

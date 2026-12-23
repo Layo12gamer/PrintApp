@@ -1,0 +1,103 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp;
+    }
+
+    function hasValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidUserDoc(data, userId) {
+      return data.keys().hasOnly(['uid', 'displayName', 'photoURL', 'updatedAt'])
+        && data.uid == userId
+        && hasValidString(data.displayName, 1, 120)
+        && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 1024))
+        && isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidUserVoteDoc(data, userId, itemId) {
+      return data.keys().hasOnly(['uid', 'itemId', 'vote', 'updatedAt'])
+        && data.uid == userId
+        && data.itemId == itemId
+        && hasValidString(itemId, 1, 120)
+        && data.vote is int
+        && data.vote in [-1, 0, 1]
+        && isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidChangelogItemCreate(itemId) {
+      let votePath = /databases/$(database)/documents/users/$(request.auth.uid)/votes/$(itemId);
+      return hasValidString(itemId, 1, 120)
+        && request.resource.data.keys().hasOnly(['id', 'upVotes', 'downVotes', 'updatedAt'])
+        && request.resource.data.id == itemId
+        && isValidTimestamp(request.resource.data.updatedAt)
+        && existsAfter(votePath)
+        && (
+          (getAfter(votePath).data.vote == 1 && request.resource.data.upVotes == 1 && request.resource.data.downVotes == 0) ||
+          (getAfter(votePath).data.vote == -1 && request.resource.data.upVotes == 0 && request.resource.data.downVotes == 1)
+        );
+    }
+
+    function isValidChangelogItemUpdate(itemId) {
+      let votePath = /databases/$(database)/documents/users/$(request.auth.uid)/votes/$(itemId);
+      let prevVote = exists(votePath) ? get(votePath).data.vote : 0;
+      let nextVote = getAfter(votePath).data.vote;
+      let upDelta = (nextVote == 1 ? 1 : 0) - (prevVote == 1 ? 1 : 0);
+      let downDelta = (nextVote == -1 ? 1 : 0) - (prevVote == -1 ? 1 : 0);
+      return hasValidString(itemId, 1, 120)
+        && request.resource.data.keys().hasOnly(['id', 'upVotes', 'downVotes', 'updatedAt'])
+        && request.resource.data.id == resource.data.id
+        && isValidTimestamp(request.resource.data.updatedAt)
+        && existsAfter(votePath)
+        && nextVote != prevVote
+        && request.resource.data.upVotes is int
+        && request.resource.data.downVotes is int
+        && request.resource.data.upVotes >= 0
+        && request.resource.data.downVotes >= 0
+        && request.resource.data.upVotes == resource.data.upVotes + upDelta
+        && request.resource.data.downVotes == resource.data.downVotes + downDelta;
+    }
+
+    match /test/connection {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId);
+      allow list: if false;
+      allow create: if isOwner(userId) && isValidUserDoc(request.resource.data, userId);
+      allow update: if isOwner(userId) && isValidUserDoc(request.resource.data, userId) && request.resource.data.uid == resource.data.uid;
+      allow delete: if false;
+
+      match /votes/{itemId} {
+        allow get, list: if isOwner(userId);
+        allow create, update: if isOwner(userId)
+          && isValidUserVoteDoc(request.resource.data, userId, itemId)
+          && existsAfter(/databases/$(database)/documents/changelogItems/$(itemId));
+        allow delete: if false;
+      }
+    }
+
+    match /changelogItems/{itemId} {
+      allow get, list: if true;
+      allow create: if isSignedIn() && isValidChangelogItemCreate(itemId);
+      allow update: if isSignedIn() && isValidChangelogItemUpdate(itemId);
+      allow delete: if false;
+    }
+  }
+}

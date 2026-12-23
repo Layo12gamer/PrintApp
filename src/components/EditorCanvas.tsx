@@ -15,12 +15,19 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
+  Eraser,
+  Eye,
   FastForward,
+  Lasso,
   Maximize2,
   MessageSquarePlus,
+  MousePointer2,
   Move,
   PaintBucket,
+  PenTool,
+  Pipette,
   Plus,
+  RotateCcw,
   Scissors,
   Send,
   Sparkles,
@@ -52,13 +59,18 @@ import {
 } from '../lib/richTextRenderer';
 import {
   drawRoundedRectIndividual,
-  drawShapePathOnCtx,
   drawVectorNodesPathOnCtx,
+  isCuadroShape,
   isLineLikeShape,
   normalizeCornerRadiiMm,
+  renderCompleteShapeOnCtx,
   resolveCanvasFill,
   VECTOR_ICONS,
 } from '../lib/vectorLibrary';
+import {
+  getHeaderFooterBandRectMm,
+  resolvePageHeaderFooter,
+} from '../lib/headerFooterUtils';
 import {
   isDrawingElement,
   isIconElement,
@@ -68,12 +80,16 @@ import {
   type ConnectorMode,
   type DrawingTool,
   type FillStyle,
+  type ImageCropRect,
+  type LeftPanelTab,
   type PageDocument,
   type PageDrawingElement,
   type PageElement,
   type PageIconElement,
   type PageImageElement,
   type PageShapeElement,
+  type PageTextElement,
+  type PrintProject,
   type ShapeKind,
   type UnitType,
   type VectorPathNode,
@@ -119,13 +135,17 @@ interface EditorCanvasProps {
   onSelectElements: (ids: string[]) => void;
   onUpdateElements: (elements: PageElement[]) => void;
   onDeleteElementById: (id: string) => void;
-  onDropFiles: (files: File[]) => void;
+  onDropFiles: (
+    files: File[],
+    dropTarget?: { xMm: number; yMm: number; pageId: string }
+  ) => void;
   onThumbnailGenerated: (pageId: string, dataUrl: string) => void;
   onOpenContextMenu: (
     clientX: number,
     clientY: number,
     kind: ContextMenuKind,
-    element: PageElement | null
+    element: PageElement | null,
+    targetPage?: PageDocument | null
   ) => void;
   onSetTextEditingTarget: (target: 'none' | 'document' | string) => void;
   onChangeDocumentHtml: (html: string) => void;
@@ -176,10 +196,16 @@ interface EditorCanvasProps {
   zoomCommandRef?: React.MutableRefObject<
     ((mode: 'fit' | 'full' | 'width' | 'center') => void) | null
   >;
+  project?: PrintProject;
   allPages?: PageDocument[];
   viewLayout?: 'single' | 'double' | 'continuous';
   onSelectPage?: (pageId: string) => void;
   onAddPage?: () => void;
+  onSyncTemplateGroupSize?: (
+    groupId: string,
+    widthScaleRatio: number,
+    heightScaleRatio: number
+  ) => void;
   accentColor?: string;
   helperPendingEdit?: HelperPendingEdit | null;
   helperBusy?: boolean;
@@ -187,6 +213,7 @@ interface EditorCanvasProps {
   onHelperFinalize?: () => void;
   onHelperDiscard?: () => void;
   onHelperRequestChanges?: (refinementNote: string) => Promise<void> | void;
+  onOpenReviewModal?: () => void;
   connectorMode?: ConnectorMode;
   activeSelectionPolygonMm?: Array<{ xMm: number; yMm: number }> | null;
   onCompleteConnector?: (
@@ -197,6 +224,46 @@ interface EditorCanvasProps {
   onCompleteSelectionBrush?: (pointsMm: Array<{ xMm: number; yMm: number }>) => void;
   onClearSelectionPolygon?: () => void;
   onSelectionPolygonAction?: (action: 'move-select' | 'cut-image' | 'fill') => void;
+  croppingElementId?: string | null;
+  onFinishOnSheetCrop?: (elementId: string, crop: ImageCropRect | undefined) => void;
+  onCancelOnSheetCrop?: () => void;
+  dragDropWobbleEnabled?: boolean;
+  dragDropWobbleStrength?: number;
+  onDropStudioPayload?: (
+    payload: Record<string, unknown>,
+    xMm: number,
+    yMm: number,
+    pageId: string
+  ) => void;
+  leftTab?: LeftPanelTab;
+  onSelectDrawingTool?: (tool: DrawingTool) => void;
+  onBucketFillPageBackground?: () => void;
+}
+
+function buildPageBackgroundCss(fill?: FillStyle): string {
+  if (!fill || fill.type === 'none') return '#FFFFFF';
+  if (fill.type === 'solid') return fill.color || '#FFFFFF';
+  const c1 = fill.color || '#FFFFFF';
+  const c2 = fill.secondaryColor || c1;
+  if (fill.type === 'radial') {
+    const cx = Math.round((fill.radialCenterX ?? 0.5) * 100);
+    const cy = Math.round((fill.radialCenterY ?? 0.5) * 100);
+    if (fill.stops && fill.stops.length >= 2) {
+      const stopStr = fill.stops
+        .map((s) => `${s.color} ${Math.round(s.offset * 100)}%`)
+        .join(', ');
+      return `radial-gradient(circle at ${cx}% ${cy}%, ${stopStr})`;
+    }
+    return `radial-gradient(circle at ${cx}% ${cy}%, ${c1}, ${c2})`;
+  }
+  const angle = fill.angle ?? 135;
+  if (fill.stops && fill.stops.length >= 2) {
+    const stopStr = fill.stops
+      .map((s) => `${s.color} ${Math.round(s.offset * 100)}%`)
+      .join(', ');
+    return `linear-gradient(${angle}deg, ${stopStr})`;
+  }
+  return `linear-gradient(${angle}deg, ${c1}, ${c2})`;
 }
 
 function isPointInPolygonMm(
@@ -217,7 +284,7 @@ function isPointInPolygonMm(
   return inside;
 }
 
-type TaggedFabricObject = FabricImage & {
+type TaggedFabricObject = (FabricImage | FabricObject) & {
   dataElementId?: string;
   dataLockAspectRatio?: boolean;
 };
@@ -225,6 +292,253 @@ type TaggedFabricObject = FabricImage & {
 type TaggedGuideObject = FabricObject & {
   isPrintAppGuide?: boolean;
 };
+
+class LiveVectorShapeObject extends FabricObject {
+  shapeEl: PageShapeElement;
+  getLoadedImage?: (assetId: string) => HTMLImageElement | null;
+  dataElementId?: string;
+  dataLockAspectRatio?: boolean;
+
+  constructor(
+    el: PageShapeElement,
+    options: Record<string, unknown> = {},
+    getLoadedImage?: (assetId: string) => HTMLImageElement | null
+  ) {
+    super(options);
+    this.shapeEl = el;
+    this.getLoadedImage = getLoadedImage;
+  }
+
+  _render(ctx: CanvasRenderingContext2D) {
+    const sx = Math.abs(this.scaleX || 1);
+    const sy = Math.abs(this.scaleY || 1);
+    const flipX = (this.scaleX || 1) < 0 !== Boolean(this.shapeEl.flipX);
+    const flipY = (this.scaleY || 1) < 0 !== Boolean(this.shapeEl.flipY);
+    const wPx = Math.max(4, (this.width || 1) * sx);
+    const hPx = Math.max(4, (this.height || 1) * sy);
+
+    ctx.save();
+    // Unscale context so vector geometry renders 1:1 crisp without pixel stretching
+    ctx.scale(1 / sx, 1 / sy);
+
+    if (flipX || flipY) {
+      ctx.scale(flipX ? -1 : 1, flipY ? -1 : 1);
+    }
+
+    const loadedImg = this.shapeEl.imageFill?.assetId
+      ? this.getLoadedImage?.(this.shapeEl.imageFill.assetId) ?? null
+      : null;
+
+    renderCompleteShapeOnCtx(
+      ctx,
+      this.shapeEl,
+      0,
+      0,
+      wPx,
+      hPx,
+      SCENE_PX_PER_MM,
+      loadedImg
+    );
+    ctx.restore();
+  }
+}
+
+class LiveVectorIconObject extends FabricObject {
+  iconEl: PageIconElement;
+  parsedPaths: Path2D[] = [];
+  vbW = 24;
+  vbH = 24;
+  vbX = 0;
+  vbY = 0;
+  dataElementId?: string;
+  dataLockAspectRatio?: boolean;
+
+  constructor(el: PageIconElement, options: Record<string, unknown> = {}) {
+    super(options);
+    this.iconEl = el;
+    if (el.iconKind === 'svg') {
+      const def = VECTOR_ICONS.find((i) => i.key === el.iconKey);
+      const vb = (def?.viewBox || '0 0 24 24').trim().split(/\s+/).map(Number);
+      if (vb.length === 4 && vb.every((n) => Number.isFinite(n))) {
+        this.vbX = vb[0];
+        this.vbY = vb[1];
+        this.vbW = Math.max(1, vb[2]);
+        this.vbH = Math.max(1, vb[3]);
+      }
+      this.parsedPaths = (def?.paths ?? []).map((d) => new Path2D(d));
+    }
+  }
+
+  _render(ctx: CanvasRenderingContext2D) {
+    const sx = Math.abs(this.scaleX || 1);
+    const sy = Math.abs(this.scaleY || 1);
+    const flipX = (this.scaleX || 1) < 0 !== Boolean(this.iconEl.flipX);
+    const flipY = (this.scaleY || 1) < 0 !== Boolean(this.iconEl.flipY);
+    const wPx = Math.max(6, (this.width || 1) * sx);
+    const hPx = Math.max(6, (this.height || 1) * sy);
+
+    ctx.save();
+    ctx.scale(1 / sx, 1 / sy);
+    if (flipX || flipY) {
+      ctx.scale(flipX ? -1 : 1, flipY ? -1 : 1);
+    }
+
+    if (this.iconEl.iconKind === 'svg' && this.parsedPaths.length > 0) {
+      const strokeVal = this.iconEl.fill
+        ? resolveCanvasFill(ctx, this.iconEl.fill, -wPx / 2, -hPx / 2, wPx, hPx) ||
+          this.iconEl.color
+        : this.iconEl.color;
+
+      const scaleX = wPx / this.vbW;
+      const scaleY = hPx / this.vbH;
+      const uniformStrokePx = Math.max(1.2, Math.min(scaleX, scaleY) * 2);
+
+      ctx.strokeStyle = strokeVal || '#6D28D9';
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+
+      ctx.save();
+      ctx.translate(-wPx / 2, -hPx / 2);
+      ctx.scale(scaleX, scaleY);
+      ctx.translate(-this.vbX, -this.vbY);
+      // Compensate lineWidth against anisotropic scale so strokes never look smeared
+      const avgSvgScale = Math.max(0.01, Math.hypot(scaleX, scaleY) / Math.SQRT2);
+      ctx.lineWidth = uniformStrokePx / avgSvgScale;
+      for (const p2d of this.parsedPaths) {
+        ctx.stroke(p2d);
+      }
+      ctx.restore();
+    } else {
+      const fillVal = this.iconEl.fill
+        ? resolveCanvasFill(ctx, this.iconEl.fill, -wPx / 2, -hPx / 2, wPx, hPx)
+        : null;
+      ctx.fillStyle = fillVal || this.iconEl.color;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.font = `${Math.round(Math.min(wPx, hPx) * 0.8)}px "Segoe UI Emoji", "Apple Color Emoji", sans-serif`;
+      ctx.fillText(this.iconEl.iconKey, 0, 0);
+    }
+
+    ctx.restore();
+  }
+}
+
+class LiveVectorDrawingObject extends FabricObject {
+  drawingEl: PageDrawingElement;
+  dataElementId?: string;
+  dataLockAspectRatio?: boolean;
+
+  constructor(el: PageDrawingElement, options: Record<string, unknown> = {}) {
+    super(options);
+    this.drawingEl = el;
+  }
+
+  _render(ctx: CanvasRenderingContext2D) {
+    const sx = Math.abs(this.scaleX || 1);
+    const sy = Math.abs(this.scaleY || 1);
+    const flipX = (this.scaleX || 1) < 0 !== Boolean(this.drawingEl.flipX);
+    const flipY = (this.scaleY || 1) < 0 !== Boolean(this.drawingEl.flipY);
+    const wPx = Math.max(4, (this.width || 1) * sx);
+    const hPx = Math.max(4, (this.height || 1) * sy);
+    const pxPerMmX = wPx / Math.max(0.1, this.drawingEl.widthMm);
+    const pxPerMmY = hPx / Math.max(0.1, this.drawingEl.heightMm);
+
+    ctx.save();
+    ctx.scale(1 / sx, 1 / sy);
+    if (flipX || flipY) {
+      ctx.scale(flipX ? -1 : 1, flipY ? -1 : 1);
+    }
+
+    const swPx = Math.max(1, this.drawingEl.strokeWidthMm * SCENE_PX_PER_MM);
+    ctx.strokeStyle = this.drawingEl.strokeColor;
+    ctx.lineWidth = swPx;
+    ctx.lineCap = this.drawingEl.lineCap ?? 'round';
+    ctx.lineJoin = 'round';
+    if (this.drawingEl.strokeStyle === 'dashed') {
+      ctx.setLineDash([Math.max(4, swPx * 3), Math.max(3, swPx * 2)]);
+    } else if (this.drawingEl.strokeStyle === 'dotted') {
+      ctx.setLineDash([Math.max(1, swPx * 0.4), Math.max(3, swPx * 2.2)]);
+    }
+    if (this.drawingEl.brushStyle === 'brush') ctx.globalAlpha *= 0.85;
+
+    if (this.drawingEl.vectorNodes && this.drawingEl.vectorNodes.length > 0) {
+      drawVectorNodesPathOnCtx(
+        ctx,
+        this.drawingEl.vectorNodes,
+        Boolean(this.drawingEl.closed),
+        0,
+        0,
+        pxPerMmX,
+        pxPerMmY
+      );
+      const fillVal = this.drawingEl.fill
+        ? resolveCanvasFill(ctx, this.drawingEl.fill, -wPx / 2, -hPx / 2, wPx, hPx)
+        : null;
+      if (fillVal) {
+        ctx.fillStyle = fillVal;
+        ctx.fill();
+      }
+      if (this.drawingEl.strokeWidthMm > 0) {
+        ctx.stroke();
+      }
+    } else if (this.drawingEl.points.length > 0) {
+      ctx.beginPath();
+      this.drawingEl.points.forEach((pt, idx) => {
+        const px = pt.xMm * pxPerMmX;
+        const py = pt.yMm * pxPerMmY;
+        if (idx === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      });
+      ctx.stroke();
+    }
+
+    ctx.restore();
+  }
+}
+
+class LiveVectorTextBoxObject extends FabricObject {
+  textEl: PageTextElement;
+  cachedKey = '';
+  cachedCanvas: HTMLCanvasElement | null = null;
+  dataElementId?: string;
+  dataLockAspectRatio?: boolean;
+
+  constructor(el: PageTextElement, options: Record<string, unknown> = {}) {
+    super(options);
+    this.textEl = el;
+  }
+
+  _render(ctx: CanvasRenderingContext2D) {
+    const sx = Math.abs(this.scaleX || 1);
+    const sy = Math.abs(this.scaleY || 1);
+    const wPx = Math.max(8, (this.width || 1) * sx);
+    const hPx = Math.max(8, (this.height || 1) * sy);
+    const qW = Math.max(8, Math.round(wPx / 2) * 2);
+    const qH = Math.max(8, Math.round(hPx / 2) * 2);
+    const key = `${qW}x${qH}`;
+
+    if (!this.cachedCanvas || this.cachedKey !== key) {
+      this.cachedKey = key;
+      this.cachedCanvas = renderRichHtmlToCanvas({
+        html: this.textEl.html,
+        widthMm: qW / SCENE_PX_PER_MM,
+        heightMm: qH / SCENE_PX_PER_MM,
+        pxPerMm: Math.max(SCENE_PX_PER_MM, SCREEN_RENDER_PX_PER_MM / 1.5),
+        backgroundColor: this.textEl.backgroundColor,
+        border: this.textEl.border,
+        cornerRadiusMm: this.textEl.cornerRadiusMm ?? 0,
+        cornerRadiiMm: this.textEl.cornerRadiiMm,
+        paddingMm: this.textEl.paddingMm ?? 2,
+        verticalAlign: this.textEl.verticalAlign ?? 'top',
+      });
+    }
+
+    ctx.save();
+    ctx.scale(1 / sx, 1 / sy);
+    ctx.drawImage(this.cachedCanvas, -wPx / 2, -hPx / 2, wPx, hPx);
+    ctx.restore();
+  }
+}
 
 const SCREEN_RENDER_PX_PER_MM = 8;
 
@@ -291,191 +605,6 @@ async function renderStyledImageElementToCanvas(
   return canvas;
 }
 
-function renderShapeToCanvas(el: PageShapeElement): HTMLCanvasElement {
-  const pxPerMm = Math.min(
-    SCREEN_RENDER_PX_PER_MM,
-    1200 / Math.max(1, el.widthMm, el.heightMm)
-  );
-  const wPx = Math.max(8, Math.round(el.widthMm * pxPerMm));
-  const hPx = Math.max(8, Math.round(el.heightMm * pxPerMm));
-  const strokePx = el.stroke.enabled ? el.stroke.widthMm * pxPerMm : 0;
-  const pad = Math.ceil(strokePx / 2) + 2;
-
-  const canvas = document.createElement('canvas');
-  canvas.width = wPx + pad * 2;
-  canvas.height = hPx + pad * 2;
-  const ctx = canvas.getContext('2d')!;
-
-  const cx = pad + wPx / 2;
-  const cy = pad + hPx / 2;
-
-  ctx.save();
-  if (el.flipX || el.flipY) {
-    ctx.translate(cx, cy);
-    ctx.scale(el.flipX ? -1 : 1, el.flipY ? -1 : 1);
-    ctx.translate(-cx, -cy);
-  }
-
-  const fillVal = resolveCanvasFill(ctx, el.fill, pad, pad, wPx, hPx);
-  ctx.strokeStyle = el.stroke.color;
-  ctx.lineWidth = strokePx;
-  ctx.lineCap = el.stroke.lineCap ?? 'round';
-  ctx.lineJoin = 'round';
-  if (el.stroke.style === 'dashed' || el.shapeType === 'dashed-line') {
-    ctx.setLineDash([Math.max(4, strokePx * 3), Math.max(3, strokePx * 2)]);
-  }
-
-  drawShapePathOnCtx(ctx, el, cx, cy, wPx, hPx, pxPerMm);
-
-  if (isLineLikeShape(el.shapeType)) {
-    ctx.lineWidth = Math.max(2, strokePx || 1.2 * pxPerMm);
-    ctx.strokeStyle = el.stroke.enabled ? el.stroke.color : el.fill.color;
-    ctx.stroke();
-    ctx.restore();
-    return canvas;
-  }
-
-  if (fillVal) {
-    ctx.fillStyle = fillVal;
-    ctx.fill();
-  }
-  if (el.stroke.enabled && strokePx > 0) {
-    ctx.stroke();
-  }
-  ctx.restore();
-
-  return canvas;
-}
-
-async function renderIconToCanvas(el: PageIconElement): Promise<HTMLCanvasElement> {
-  const pxPerMm = SCREEN_RENDER_PX_PER_MM;
-  const wPx = Math.max(24, Math.round(el.widthMm * pxPerMm));
-  const hPx = Math.max(24, Math.round(el.heightMm * pxPerMm));
-  const canvas = document.createElement('canvas');
-  canvas.width = wPx;
-  canvas.height = hPx;
-  const ctx = canvas.getContext('2d')!;
-
-  ctx.save();
-  if (el.flipX || el.flipY) {
-    ctx.translate(wPx / 2, hPx / 2);
-    ctx.scale(el.flipX ? -1 : 1, el.flipY ? -1 : 1);
-    ctx.translate(-wPx / 2, -hPx / 2);
-  }
-
-  if (el.iconKind === 'svg') {
-    const def = VECTOR_ICONS.find((i) => i.key === el.iconKey);
-    const strokeHex = el.fill && el.fill.type === 'solid' ? el.fill.color : el.color;
-    const paths = (def?.paths ?? [])
-      .map(
-        (d) =>
-          `<path d="${d}" fill="none" stroke="${strokeHex}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />`
-      )
-      .join('');
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${def?.viewBox ?? '0 0 24 24'}" width="${wPx}" height="${hPx}">${paths}</svg>`;
-    const blob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    await new Promise<void>((resolve) => {
-      const img = new Image();
-      img.onload = () => {
-        ctx.drawImage(img, 0, 0, wPx, hPx);
-        URL.revokeObjectURL(url);
-        resolve();
-      };
-      img.onerror = () => {
-        URL.revokeObjectURL(url);
-        resolve();
-      };
-      img.src = url;
-    });
-
-    if (el.fill && (el.fill.type === 'linear' || el.fill.type === 'radial')) {
-      const grad = resolveCanvasFill(ctx, el.fill, 0, 0, wPx, hPx);
-      if (grad) {
-        ctx.globalCompositeOperation = 'source-in';
-        ctx.fillStyle = grad;
-        ctx.fillRect(0, 0, wPx, hPx);
-        ctx.globalCompositeOperation = 'source-over';
-      }
-    }
-  } else {
-    const fillVal = el.fill ? resolveCanvasFill(ctx, el.fill, 0, 0, wPx, hPx) : null;
-    ctx.fillStyle = fillVal || el.color;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.font = `${Math.round(Math.min(wPx, hPx) * 0.8)}px "Segoe UI Emoji", "Apple Color Emoji", sans-serif`;
-    ctx.fillText(el.iconKey, wPx / 2, hPx / 2);
-  }
-
-  ctx.restore();
-  return canvas;
-}
-
-function renderDrawingToCanvas(el: PageDrawingElement): HTMLCanvasElement {
-  const pxPerMm = SCREEN_RENDER_PX_PER_MM;
-  const wPx = Math.max(8, Math.round(el.widthMm * pxPerMm));
-  const hPx = Math.max(8, Math.round(el.heightMm * pxPerMm));
-  const pad = Math.ceil(el.strokeWidthMm * pxPerMm) + 2;
-
-  const canvas = document.createElement('canvas');
-  canvas.width = wPx + pad * 2;
-  canvas.height = hPx + pad * 2;
-  const ctx = canvas.getContext('2d')!;
-
-  const cx = pad + wPx / 2;
-  const cy = pad + hPx / 2;
-
-  ctx.save();
-  if (el.flipX || el.flipY) {
-    ctx.translate(cx, cy);
-    ctx.scale(el.flipX ? -1 : 1, el.flipY ? -1 : 1);
-    ctx.translate(-cx, -cy);
-  }
-
-  const swPx = Math.max(1, el.strokeWidthMm * pxPerMm);
-  ctx.strokeStyle = el.strokeColor;
-  ctx.lineWidth = swPx;
-  ctx.lineCap = el.lineCap ?? 'round';
-  ctx.lineJoin = 'round';
-  if (el.strokeStyle === 'dashed') {
-    ctx.setLineDash([Math.max(4, swPx * 3), Math.max(3, swPx * 2)]);
-  } else if (el.strokeStyle === 'dotted') {
-    ctx.setLineDash([Math.max(1, swPx * 0.4), Math.max(3, swPx * 2.2)]);
-  }
-  if (el.brushStyle === 'brush') ctx.globalAlpha = 0.85;
-
-  if (el.vectorNodes && el.vectorNodes.length > 0) {
-    drawVectorNodesPathOnCtx(
-      ctx,
-      el.vectorNodes,
-      Boolean(el.closed),
-      cx,
-      cy,
-      pxPerMm
-    );
-    const fillVal = el.fill ? resolveCanvasFill(ctx, el.fill, pad, pad, wPx, hPx) : null;
-    if (fillVal) {
-      ctx.fillStyle = fillVal;
-      ctx.fill();
-    }
-    if (el.strokeWidthMm > 0) {
-      ctx.stroke();
-    }
-  } else if (el.points.length > 0) {
-    ctx.beginPath();
-    el.points.forEach((pt, idx) => {
-      const px = pad + (pt.xMm + el.widthMm / 2) * pxPerMm;
-      const py = pad + (pt.yMm + el.heightMm / 2) * pxPerMm;
-      if (idx === 0) ctx.moveTo(px, py);
-      else ctx.lineTo(px, py);
-    });
-    ctx.stroke();
-  }
-
-  ctx.restore();
-  return canvas;
-}
-
 export const EditorCanvas: React.FC<EditorCanvasProps> = ({
   page,
   pageNumber,
@@ -530,10 +659,12 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
   onConvertDrawingToShape,
   onExitVectorEditing,
   zoomCommandRef,
+  project,
   allPages,
   viewLayout,
   onSelectPage,
   onAddPage,
+  onSyncTemplateGroupSize,
   accentColor = '#6D28D9',
   helperPendingEdit = null,
   helperBusy = false,
@@ -541,12 +672,22 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
   onHelperFinalize,
   onHelperDiscard,
   onHelperRequestChanges,
+  onOpenReviewModal,
   connectorMode = 'selection',
   activeSelectionPolygonMm = null,
   onCompleteConnector,
   onCompleteSelectionBrush,
   onClearSelectionPolygon,
   onSelectionPolygonAction,
+  croppingElementId = null,
+  onFinishOnSheetCrop,
+  onCancelOnSheetCrop,
+  dragDropWobbleEnabled = true,
+  dragDropWobbleStrength = 1,
+  onDropStudioPayload,
+  leftTab,
+  onSelectDrawingTool,
+  onBucketFillPageBackground,
 }) => {
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const sheetWrapperRef = useRef<HTMLDivElement | null>(null);
@@ -571,6 +712,8 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
     unit,
     zoom,
     activeSelectionPolygonMm,
+    accentColor,
+    croppingElementId,
   });
   flagsRef.current = {
     snapToGuides,
@@ -585,6 +728,8 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
     unit,
     zoom,
     activeSelectionPolygonMm,
+    accentColor,
+    croppingElementId,
   };
 
   const callbacksRef = useRef({
@@ -601,6 +746,9 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
     onBucketFillElement,
     onBucketFloodFillImage,
     onSelectionPolygonAction,
+    onSyncTemplateGroupSize,
+    onDropStudioPayload,
+    onBucketFillPageBackground,
   });
   callbacksRef.current = {
     onSelectElements,
@@ -616,9 +764,77 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
     onBucketFillElement,
     onBucketFloodFillImage,
     onSelectionPolygonAction,
+    onSyncTemplateGroupSize,
+    onDropStudioPayload,
+    onBucketFillPageBackground,
   };
 
   const [isDragOver, setIsDragOver] = useState(false);
+  const [hoveredDropCuadro, setHoveredDropCuadro] = useState<{
+    pageId: string;
+    element: PageShapeElement;
+  } | null>(null);
+  const [wobbleFlashPageId, setWobbleFlashPageId] = useState<string | null>(null);
+  const [onSheetCropState, setOnSheetCropState] = useState<ImageCropRect | null>(null);
+  const shapeImageCacheRef = useRef<Map<string, HTMLImageElement>>(new Map());
+  const cropDragRef = useRef<{
+    mode: 'move' | 'nw' | 'ne' | 'sw' | 'se' | 'n' | 's' | 'w' | 'e';
+    startX: number;
+    startY: number;
+    startRect: ImageCropRect;
+  } | null>(null);
+  const transformHudRef = useRef<HTMLDivElement | null>(null);
+  const dragDepthRef = useRef<number>(0);
+
+  useEffect(() => {
+    setOnSheetCropState(null);
+    cropDragRef.current = null;
+  }, [croppingElementId]);
+
+  useEffect(() => {
+    const onCropKey = (e: KeyboardEvent) => {
+      if (!croppingElementId) return;
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setOnSheetCropState(null);
+        onCancelOnSheetCrop?.();
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        const cropEl = pageRef.current.elements.find(
+          (el) => el.id === croppingElementId && isImageElement(el)
+        ) as PageImageElement | undefined;
+        if (cropEl) {
+          const finalCrop = onSheetCropState || cropEl.crop;
+          const isFull =
+            finalCrop &&
+            finalCrop.xPx === 0 &&
+            finalCrop.yPx === 0 &&
+            finalCrop.widthPx === cropEl.naturalWidthPx &&
+            finalCrop.heightPx === cropEl.naturalHeightPx;
+          onFinishOnSheetCrop?.(cropEl.id, isFull ? undefined : finalCrop);
+          setOnSheetCropState(null);
+        }
+      }
+    };
+    window.addEventListener('keydown', onCropKey);
+    return () => window.removeEventListener('keydown', onCropKey);
+  }, [croppingElementId, onSheetCropState, onCancelOnSheetCrop, onFinishOnSheetCrop]);
+
+  useEffect(() => {
+    const handleDragClean = () => {
+      dragDepthRef.current = 0;
+      setIsDragOver(false);
+      setHoveredDropCuadro(null);
+    };
+    window.addEventListener('dragend', handleDragClean);
+    window.addEventListener('drop', handleDragClean);
+    window.addEventListener('blur', handleDragClean);
+    return () => {
+      window.removeEventListener('dragend', handleDragClean);
+      window.removeEventListener('drop', handleDragClean);
+      window.removeEventListener('blur', handleDragClean);
+    };
+  }, []);
   const exactZoomRef = useRef<number>(zoom);
   useEffect(() => {
     if (Math.abs(exactZoomRef.current - zoom) >= 0.015) {
@@ -648,11 +864,9 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
     clientY: number;
     hadTarget: boolean;
   } | null>(null);
-
-  const [transformHud, setTransformHud] = useState<{
-    xPx: number;
-    yPx: number;
-    label: string;
+  const pendingDocumentFocusRef = useRef<{
+    clientX: number;
+    clientY: number;
   } | null>(null);
   const [measureBox, setMeasureBox] = useState<{
     active: boolean;
@@ -685,6 +899,17 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
     setHelperBubbleOpen(false);
     setHelperBubbleInput('');
   }, [helperPendingEdit?.id]);
+
+  useEffect(() => {
+    if (textEditingTarget === 'document' && pendingDocumentFocusRef.current) {
+      const pt = pendingDocumentFocusRef.current;
+      pendingDocumentFocusRef.current = null;
+      const raf = requestAnimationFrame(() => {
+        richTextApiRef.current?.focusAtClientPoint(pt.clientX, pt.clientY);
+      });
+      return () => cancelAnimationFrame(raf);
+    }
+  }, [textEditingTarget]);
 
   useEffect(() => {
     if (drawingTool !== 'connector') {
@@ -985,6 +1210,8 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
       uniformScaling: true,
       snapAngle: 15,
       snapThreshold: 4,
+      stopContextMenu: false,
+      fireRightClick: true,
     });
 
     canvas.setZoom(flagsRef.current.zoom);
@@ -1030,6 +1257,9 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
     const activeSnapLines: Array<Line & { isPrintAppGuide?: boolean }> = [];
 
     const clearSnapLines = () => {
+      if (transformHudRef.current) {
+        transformHudRef.current.style.display = 'none';
+      }
       if (activeSnapLines.length > 0) {
         canvas.remove(...activeSnapLines);
         activeSnapLines.length = 0;
@@ -1085,16 +1315,17 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
         const objCenterY = br.top + br.height / 2;
         const objBottom = br.top + br.height;
 
+        const guideAccent = flagsRef.current.accentColor || '#6D28D9';
         type SnapCandidate = { pos: number; color: string };
         const xTargets: SnapCandidate[] = [
-          { pos: mmToScenePx(curPage.marginsMm.left), color: '#6D28D9' },
-          { pos: pageWpx / 2, color: '#6D28D9' },
-          { pos: mmToScenePx(curPage.widthMm - curPage.marginsMm.right), color: '#6D28D9' },
+          { pos: mmToScenePx(curPage.marginsMm.left), color: guideAccent },
+          { pos: pageWpx / 2, color: guideAccent },
+          { pos: mmToScenePx(curPage.widthMm - curPage.marginsMm.right), color: guideAccent },
         ];
         const yTargets: SnapCandidate[] = [
-          { pos: mmToScenePx(curPage.marginsMm.top), color: '#6D28D9' },
-          { pos: pageHpx / 2, color: '#6D28D9' },
-          { pos: mmToScenePx(curPage.heightMm - curPage.marginsMm.bottom), color: '#6D28D9' },
+          { pos: mmToScenePx(curPage.marginsMm.top), color: guideAccent },
+          { pos: pageHpx / 2, color: guideAccent },
+          { pos: mmToScenePx(curPage.heightMm - curPage.marginsMm.bottom), color: guideAccent },
         ];
 
         const activeIds = new Set(
@@ -1162,11 +1393,13 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
       const finalBr = target.getBoundingRect();
       const xStr = fromMm(scenePxToMm(finalBr.left), curUnit);
       const yStr = fromMm(scenePxToMm(finalBr.top), curUnit);
-      setTransformHud({
-        xPx: (finalBr.left + finalBr.width / 2) * z,
-        yPx: Math.max(8, finalBr.top * z - 28),
-        label: `X: ${xStr} · Y: ${yStr} ${curUnit}`,
-      });
+      if (transformHudRef.current) {
+        const hud = transformHudRef.current;
+        hud.style.display = 'block';
+        hud.style.left = `${(finalBr.left + finalBr.width / 2) * z}px`;
+        hud.style.top = `${Math.max(8, finalBr.top * z - 28)}px`;
+        hud.textContent = `X: ${xStr} · Y: ${yStr} ${curUnit}`;
+      }
     };
 
     const handleScaling = (opt: { target?: FabricObject }) => {
@@ -1177,11 +1410,13 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
       const wMm = scenePxToMm(target.getScaledWidth());
       const hMm = scenePxToMm(target.getScaledHeight());
       const br = target.getBoundingRect();
-      setTransformHud({
-        xPx: (br.left + br.width / 2) * z,
-        yPx: Math.max(8, br.top * z - 28),
-        label: `${fromMm(wMm, curUnit)} × ${fromMm(hMm, curUnit)} ${curUnit}`,
-      });
+      if (transformHudRef.current) {
+        const hud = transformHudRef.current;
+        hud.style.display = 'block';
+        hud.style.left = `${(br.left + br.width / 2) * z}px`;
+        hud.style.top = `${Math.max(8, br.top * z - 28)}px`;
+        hud.textContent = `${fromMm(wMm, curUnit)} × ${fromMm(hMm, curUnit)} ${curUnit}`;
+      }
     };
 
     const handleRotating = (opt: { target?: FabricObject }) => {
@@ -1190,11 +1425,13 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
       const z = flagsRef.current.zoom;
       const br = target.getBoundingRect();
       const deg = ((((target.angle ?? 0) % 360) + 360) % 360).toFixed(1);
-      setTransformHud({
-        xPx: (br.left + br.width / 2) * z,
-        yPx: Math.max(8, br.top * z - 28),
-        label: `Rotación: ${deg}°`,
-      });
+      if (transformHudRef.current) {
+        const hud = transformHudRef.current;
+        hud.style.display = 'block';
+        hud.style.left = `${(br.left + br.width / 2) * z}px`;
+        hud.style.top = `${Math.max(8, br.top * z - 28)}px`;
+        hud.textContent = `Rotación: ${deg}°`;
+      }
     };
 
     const commitCanvasTransformsToState = (opt?: {
@@ -1202,7 +1439,9 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
       e?: MouseEvent | PointerEvent | TouchEvent;
     }) => {
       clearSnapLines();
-      setTransformHud(null);
+      if (transformHudRef.current) {
+        transformHudRef.current.style.display = 'none';
+      }
       if (isSyncingFromPropsRef.current) return;
 
       const curPage = pageRef.current;
@@ -1250,10 +1489,18 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
           heightScaleRatio = nextH / Math.max(1, prev.heightMm);
         }
 
+        const rawCx = Number(scenePxToMm(decomposed.translateX).toFixed(2));
+        const rawCy = Number(scenePxToMm(decomposed.translateY).toFixed(2));
+        const isText = isTextElement(prev);
+        const deltaMove = Math.hypot(rawCx - prev.centerXMm, rawCy - prev.centerYMm);
+        // Avoid accidental position jitter on text boxes during double-click or selection clicks
+        const centerXMm = isText && deltaMove < 1.2 ? prev.centerXMm : rawCx;
+        const centerYMm = isText && deltaMove < 1.2 ? prev.centerYMm : rawCy;
+
         updatedElements.push({
           ...prev,
-          centerXMm: Number(scenePxToMm(decomposed.translateX).toFixed(2)),
-          centerYMm: Number(scenePxToMm(decomposed.translateY).toFixed(2)),
+          centerXMm,
+          centerYMm,
           widthMm: nextW,
           heightMm: nextH,
           angle: Number((((decomposed.angle % 360) + 360) % 360).toFixed(1)),
@@ -1278,12 +1525,35 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
           })
         : updatedElements;
 
+      if (resizedGroupId) {
+        callbacksRef.current.onSyncTemplateGroupSize?.(
+          resizedGroupId,
+          widthScaleRatio,
+          heightScaleRatio
+        );
+      }
+
       // Preserve any hidden elements (visible === false) that weren't rendered on canvas
       const hiddenElements = curPage.elements.filter((e) => e.visible === false);
-      callbacksRef.current.onUpdateElements([
-        ...finalElements,
-        ...hiddenElements,
-      ]);
+      const nextList = [...finalElements, ...hiddenElements];
+
+      const hasTransformDelta =
+        nextList.length !== curPage.elements.length ||
+        nextList.some((nextEl) => {
+          const prevEl = elementMap.get(nextEl.id);
+          if (!prevEl) return true;
+          return (
+            Math.abs(nextEl.centerXMm - prevEl.centerXMm) > 0.005 ||
+            Math.abs(nextEl.centerYMm - prevEl.centerYMm) > 0.005 ||
+            Math.abs(nextEl.widthMm - prevEl.widthMm) > 0.005 ||
+            Math.abs(nextEl.heightMm - prevEl.heightMm) > 0.005 ||
+            Math.abs((nextEl.angle ?? 0) - (prevEl.angle ?? 0)) > 0.05
+          );
+        });
+
+      if (hasTransformDelta) {
+        callbacksRef.current.onUpdateElements(nextList);
+      }
       generateThumbnail(canvas, curPage.id);
     };
 
@@ -1454,28 +1724,43 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
             .reverse();
           tagged = objs.find((o) => o.containsPoint(pt));
         }
-        if (tagged?.dataElementId) {
-          const found = pageRef.current.elements.find(
-            (e) => e.id === tagged!.dataElementId
+        let found: PageElement | null = tagged?.dataElementId
+          ? pageRef.current.elements.find((e) => e.id === tagged!.dataElementId) ?? null
+          : null;
+        if (!found) {
+          found = hitTestElementsInMm(
+            pageRef.current.elements,
+            clickMm.xMm,
+            clickMm.yMm,
+            8
           );
-          if (found) {
-            if (isImageElement(found)) {
-              const clickXMm = scenePxToMm(pt.x);
-              const clickYMm = scenePxToMm(pt.y);
-              const dx = clickXMm - found.centerXMm;
-              const dy = clickYMm - found.centerYMm;
-              const rad = (-(found.angle || 0) * Math.PI) / 180;
-              const rx = dx * Math.cos(rad) - dy * Math.sin(rad);
-              const ry = dx * Math.sin(rad) + dy * Math.cos(rad);
-              const fx = found.flipX ? -rx : rx;
-              const fy = found.flipY ? -ry : ry;
-              const u = Math.max(0, Math.min(1, fx / Math.max(0.1, found.widthMm) + 0.5));
-              const v = Math.max(0, Math.min(1, fy / Math.max(0.1, found.heightMm) + 0.5));
-              callbacksRef.current.onBucketFloodFillImage(found.id, u, v);
-            } else {
-              callbacksRef.current.onBucketFillElement(found.id);
-            }
+        }
+        if (found) {
+          if (isImageElement(found)) {
+            const clickXMm = clickMm.xMm;
+            const clickYMm = clickMm.yMm;
+            const dx = clickXMm - found.centerXMm;
+            const dy = clickYMm - found.centerYMm;
+            const rad = (-(found.angle || 0) * Math.PI) / 180;
+            const rx = dx * Math.cos(rad) - dy * Math.sin(rad);
+            const ry = dx * Math.sin(rad) + dy * Math.cos(rad);
+            const fx = found.flipX ? -rx : rx;
+            const fy = found.flipY ? -ry : ry;
+            const u = Math.max(0, Math.min(1, fx / Math.max(0.1, found.widthMm) + 0.5));
+            const v = Math.max(0, Math.min(1, fy / Math.max(0.1, found.heightMm) + 0.5));
+            callbacksRef.current.onBucketFloodFillImage(found.id, u, v);
+          } else {
+            callbacksRef.current.onBucketFillElement(found.id);
           }
+          return;
+        }
+        if (
+          clickMm.xMm >= 0 &&
+          clickMm.xMm <= pageRef.current.widthMm &&
+          clickMm.yMm >= 0 &&
+          clickMm.yMm <= pageRef.current.heightMm
+        ) {
+          callbacksRef.current.onBucketFillPageBackground?.();
         }
         return;
       }
@@ -1530,21 +1815,21 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
       e?: MouseEvent | PointerEvent | TouchEvent;
     }) => {
       if (flagsRef.current.drawingTool !== 'select') return;
-      if (opt.target) {
-        const tagged = opt.target as TaggedFabricObject;
+      let hitTarget = opt.target as TaggedFabricObject | undefined;
+      if (!hitTarget && opt.e) {
+        const pt = canvas.getScenePoint(opt.e as MouseEvent);
+        const objs = (canvas.getObjects() as TaggedFabricObject[])
+          .filter((o) => !(o as TaggedGuideObject).isPrintAppGuide && o.dataElementId)
+          .reverse();
+        hitTarget = objs.find((o) => o.containsPoint(pt));
+      }
+      if (hitTarget?.dataElementId) {
         const found = pageRef.current.elements.find(
-          (e) => e.id === tagged.dataElementId
+          (e) => e.id === hitTarget!.dataElementId
         );
         if (found && isTextElement(found)) {
+          callbacksRef.current.onSelectElements([found.id]);
           callbacksRef.current.onSetTextEditingTarget(found.id);
-        }
-      } else {
-        callbacksRef.current.onSetTextEditingTarget('document');
-        if (opt.e && 'clientX' in opt.e) {
-          const ev = opt.e as MouseEvent;
-          requestAnimationFrame(() =>
-            richTextApiRef.current?.focusAtClientPoint(ev.clientX, ev.clientY)
-          );
         }
       }
     };
@@ -1566,7 +1851,9 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
 
     const handleMouseUp = (opt: { e?: MouseEvent | PointerEvent | TouchEvent }) => {
       clearSnapLines();
-      setTransformHud(null);
+      if (transformHudRef.current) {
+        transformHudRef.current.style.display = 'none';
+      }
       eraserSweepRef.current = false;
 
       if (blankClickStartRef.current && opt.e && 'clientX' in opt.e) {
@@ -1580,24 +1867,31 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
           flagsRef.current.drawingTool === 'select' &&
           !flagsRef.current.pendingShapeToDraw
         ) {
-          const curPage = pageRef.current;
-          const ptMm = {
-            xMm: scenePxToMm(canvas.getScenePoint(ev).x),
-            yMm: scenePxToMm(canvas.getScenePoint(ev).y),
-          };
-          const insidePrintable =
-            ptMm.xMm >= curPage.marginsMm.left - 2 &&
-            ptMm.xMm <= curPage.widthMm - curPage.marginsMm.right + 2 &&
-            ptMm.yMm >= curPage.marginsMm.top - 2 &&
-            ptMm.yMm <= curPage.heightMm - curPage.marginsMm.bottom + 2;
-
-          if (insidePrintable) {
-            callbacksRef.current.onSelectElements([]);
-            callbacksRef.current.onSetTextEditingTarget('document');
-            requestAnimationFrame(() =>
-              richTextApiRef.current?.focusAtClientPoint(ev.clientX, ev.clientY)
-            );
+          callbacksRef.current.onSelectElements([]);
+          const sheetRect = sheetWrapperRef.current?.getBoundingClientRect();
+          const insideSheet = Boolean(
+            sheetRect &&
+              ev.clientX >= sheetRect.left &&
+              ev.clientX <= sheetRect.right &&
+              ev.clientY >= sheetRect.top &&
+              ev.clientY <= sheetRect.bottom
+          );
+          const docEnabled = pageRef.current.documentContent?.enabled ?? true;
+          if (insideSheet && docEnabled) {
+            const pt = canvas.getScenePoint(ev);
+            const hitAny = (canvas.getObjects() as TaggedFabricObject[])
+              .filter((o) => !(o as TaggedGuideObject).isPrintAppGuide && o.dataElementId)
+              .some((o) => o.containsPoint(pt));
+            if (!hitAny) {
+              pendingDocumentFocusRef.current = {
+                clientX: ev.clientX,
+                clientY: ev.clientY,
+              };
+              callbacksRef.current.onSetTextEditingTarget('document');
+              return;
+            }
           }
+          callbacksRef.current.onSetTextEditingTarget('none');
         }
       }
     };
@@ -1668,11 +1962,12 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
       canvas.isDrawingMode = false;
       canvas.selection =
         drawingTool === 'select' && !spacePressed && !pendingShapeToDraw;
-      // CRITICAL: Eyedropper & pending shape creation NEVER select objects!
+      // CRITICAL: Eyedropper, bucket & pending shape creation NEVER select objects!
       canvas.skipTargetFind =
         Boolean(pendingShapeToDraw) ||
         spacePressed ||
         drawingTool === 'eyedropper' ||
+        drawingTool === 'bucket' ||
         drawingTool === 'eraser' ||
         drawingTool === 'pan' ||
         drawingTool === 'zoom' ||
@@ -1804,7 +2099,7 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
               )) as TaggedFabricObject;
 
               if (cancelled) return;
-              const origSize = fabObj.getOriginalSize();
+              const origSize = (fabObj as FabricImage).getOriginalSize();
               if (el.crop) {
                 fabObj.set({
                   cropX: el.crop.xPx,
@@ -1831,85 +2126,86 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
             if (editingVectorElementId === el.id) {
               continue;
             }
-            const c = renderShapeToCanvas(el);
-            fabObj = new FabricImage(c, {
-              originX: 'center',
-              originY: 'center',
-              left: mmToScenePx(el.centerXMm),
-              top: mmToScenePx(el.centerYMm),
-              angle: el.angle,
-              opacity: el.opacity ?? 1,
-              scaleX: (el.widthMm * SCENE_PX_PER_MM) / c.width,
-              scaleY: (el.heightMm * SCENE_PX_PER_MM) / c.height,
-            }) as TaggedFabricObject;
+            const imgAssetId = el.imageFill?.assetId;
+            if (imgAssetId && !shapeImageCacheRef.current.has(imgAssetId)) {
+              void getAssetObjectUrl(imgAssetId).then((url) => {
+                if (!url) return;
+                const im = new Image();
+                im.onload = () => {
+                  shapeImageCacheRef.current.set(imgAssetId, im);
+                  fabricRef.current?.requestRenderAll();
+                };
+                im.src = url;
+              });
+            }
+            fabObj = new LiveVectorShapeObject(
+              el,
+              {
+                originX: 'center',
+                originY: 'center',
+                left: mmToScenePx(el.centerXMm),
+                top: mmToScenePx(el.centerYMm),
+                width: el.widthMm * SCENE_PX_PER_MM,
+                height: el.heightMm * SCENE_PX_PER_MM,
+                angle: el.angle,
+                opacity: el.opacity ?? 1,
+              },
+              (id) => shapeImageCacheRef.current.get(id) ?? null
+            ) as TaggedFabricObject;
           } else if (isIconElement(el)) {
-            const c = await renderIconToCanvas(el);
-            if (cancelled) return;
-            fabObj = new FabricImage(c, {
+            fabObj = new LiveVectorIconObject(el, {
               originX: 'center',
               originY: 'center',
               left: mmToScenePx(el.centerXMm),
               top: mmToScenePx(el.centerYMm),
+              width: el.widthMm * SCENE_PX_PER_MM,
+              height: el.heightMm * SCENE_PX_PER_MM,
               angle: el.angle,
               opacity: el.opacity ?? 1,
-              scaleX: (el.widthMm * SCENE_PX_PER_MM) / c.width,
-              scaleY: (el.heightMm * SCENE_PX_PER_MM) / c.height,
             }) as TaggedFabricObject;
           } else if (isDrawingElement(el)) {
             if (editingVectorElementId === el.id) {
               continue;
             }
-            const c = renderDrawingToCanvas(el);
-            fabObj = new FabricImage(c, {
+            fabObj = new LiveVectorDrawingObject(el, {
               originX: 'center',
               originY: 'center',
               left: mmToScenePx(el.centerXMm),
               top: mmToScenePx(el.centerYMm),
+              width: el.widthMm * SCENE_PX_PER_MM,
+              height: el.heightMm * SCENE_PX_PER_MM,
               angle: el.angle,
               opacity: el.opacity ?? 1,
-              scaleX: (el.widthMm * SCENE_PX_PER_MM) / c.width,
-              scaleY: (el.heightMm * SCENE_PX_PER_MM) / c.height,
             }) as TaggedFabricObject;
           } else if (isTextElement(el)) {
             if (textEditingTarget === el.id) {
               continue;
             }
-            const c = renderRichHtmlToCanvas({
-              html: el.html,
-              widthMm: el.widthMm,
-              heightMm: el.heightMm,
-              pxPerMm: SCREEN_RENDER_PX_PER_MM,
-              backgroundColor: el.backgroundColor,
-              border: el.border,
-              cornerRadiusMm: el.cornerRadiusMm ?? 0,
-              cornerRadiiMm: el.cornerRadiiMm,
-              paddingMm: el.paddingMm ?? 2,
-              verticalAlign: el.verticalAlign ?? 'top',
-            });
-            fabObj = new FabricImage(c, {
+            fabObj = new LiveVectorTextBoxObject(el, {
               originX: 'center',
               originY: 'center',
               left: mmToScenePx(el.centerXMm),
               top: mmToScenePx(el.centerYMm),
+              width: el.widthMm * SCENE_PX_PER_MM,
+              height: el.heightMm * SCENE_PX_PER_MM,
               angle: el.angle,
               opacity: el.opacity ?? 1,
-              scaleX: (el.widthMm * SCENE_PX_PER_MM) / c.width,
-              scaleY: (el.heightMm * SCENE_PX_PER_MM) / c.height,
             }) as TaggedFabricObject;
           }
 
           if (!fabObj) continue;
 
           const fullyLocked = lockPos && lockSz;
+          const customAccent = flagsRef.current.accentColor || '#6D28D9';
           fabObj.set({
-            cornerColor: fullyLocked ? '#F59E0B' : '#6D28D9',
+            cornerColor: fullyLocked ? '#F59E0B' : customAccent,
             cornerStrokeColor: '#FFFFFF',
             cornerStyle: 'circle',
-            cornerSize: 9,
+            cornerSize: 10,
             transparentCorners: false,
-            borderColor: fullyLocked ? '#F59E0B' : '#6D28D9',
+            borderColor: fullyLocked ? '#F59E0B' : customAccent,
             borderDashArray: fullyLocked ? [5, 3] : undefined,
-            borderScaleFactor: 1.5,
+            borderScaleFactor: 1.8,
             padding: 0,
             hasControls: !fullyLocked,
             hoverCursor: fullyLocked ? CURSOR_URI['not-allowed'] : CURSOR_URI.move,
@@ -2172,12 +2468,72 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
           endYMm: coords.yMm,
         });
       }
+      return;
+    }
+
+    if (
+      e.button === 0 &&
+      !(e.target as HTMLElement).closest('[data-page-sheet="true"]')
+    ) {
+      onSelectElements([]);
+      if (textEditingTarget !== 'none') {
+        onSetTextEditingTarget('none');
+      }
     }
   };
 
   const handleViewportPointerMove = (e: React.PointerEvent) => {
     const coords = getSheetCoordsMm(e.clientX, e.clientY);
     if (coords) setCursorMm(coords);
+
+    if (cropDragRef.current && croppingElementId) {
+      const drag = cropDragRef.current;
+      const cropEl = pageRef.current.elements.find(
+        (el) => el.id === croppingElementId && isImageElement(el)
+      ) as PageImageElement | undefined;
+      if (cropEl) {
+        const scale = SCENE_PX_PER_MM * zoom;
+        const boxWidthPx = cropEl.widthMm * scale;
+        const boxHeightPx = cropEl.heightMm * scale;
+        const pxScaleX = cropEl.naturalWidthPx / Math.max(1, boxWidthPx);
+        const pxScaleY = cropEl.naturalHeightPx / Math.max(1, boxHeightPx);
+        const dxPx = (e.clientX - drag.startX) * pxScaleX;
+        const dyPx = (e.clientY - drag.startY) * pxScaleY;
+        const s = drag.startRect;
+        const natW = cropEl.naturalWidthPx;
+        const natH = cropEl.naturalHeightPx;
+        const minSz = 20;
+
+        if (drag.mode === 'move') {
+          const nx = Math.max(0, Math.min(natW - s.widthPx, s.xPx + dxPx));
+          const ny = Math.max(0, Math.min(natH - s.heightPx, s.yPx + dyPx));
+          setOnSheetCropState({
+            ...s,
+            xPx: Math.round(nx),
+            yPx: Math.round(ny),
+          });
+          return;
+        }
+
+        let left = s.xPx;
+        let top = s.yPx;
+        let right = s.xPx + s.widthPx;
+        let bottom = s.yPx + s.heightPx;
+
+        if (drag.mode.includes('w')) left = Math.max(0, Math.min(right - minSz, s.xPx + dxPx));
+        if (drag.mode.includes('e')) right = Math.min(natW, Math.max(left + minSz, s.xPx + s.widthPx + dxPx));
+        if (drag.mode.includes('n')) top = Math.max(0, Math.min(bottom - minSz, s.yPx + dyPx));
+        if (drag.mode.includes('s')) bottom = Math.min(natH, Math.max(top + minSz, s.yPx + s.heightPx + dyPx));
+
+        setOnSheetCropState({
+          xPx: Math.round(left),
+          yPx: Math.round(top),
+          widthPx: Math.max(minSz, Math.round(right - left)),
+          heightPx: Math.max(minSz, Math.round(bottom - top)),
+        });
+        return;
+      }
+    }
 
     if (panDragRef.current.active && viewportRef.current) {
       const dx = e.clientX - panDragRef.current.startX;
@@ -2219,6 +2575,7 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
   };
 
   const handleViewportPointerUp = () => {
+    cropDragRef.current = null;
     panDragRef.current.active = false;
     setIsPanning(false);
     measureDragRef.current = false;
@@ -2247,48 +2604,164 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
     }
   };
 
-  // Right-click Context Menu Handler (only inside canvas/sheet, never blocking normal UI inputs/text edit)
-  const handleContextMenu = (e: React.MouseEvent) => {
-    const targetDom = e.target as HTMLElement | null;
-    if (
-      targetDom &&
-      (targetDom.tagName === 'INPUT' ||
-        targetDom.tagName === 'TEXTAREA' ||
-        targetDom.tagName === 'SELECT' ||
-        targetDom.closest('[contenteditable="true"]'))
-    ) {
-      return;
+  const hitTestElementsInMm = (
+    elements: PageElement[],
+    xMm: number,
+    yMm: number,
+    lineToleranceMm = 1.2
+  ): PageElement | null => {
+    for (let i = elements.length - 1; i >= 0; i--) {
+      const el = elements[i];
+      if (el.visible === false) continue;
+      const dx = xMm - el.centerXMm;
+      const dy = yMm - el.centerYMm;
+      const rad = ((-el.angle || 0) * Math.PI) / 180;
+      const cos = Math.cos(rad);
+      const sin = Math.sin(rad);
+      const lx = dx * cos - dy * sin;
+      const ly = dx * sin + dy * cos;
+      const pad =
+        isShapeElement(el) && isLineLikeShape(el.shapeType)
+          ? Math.max(4, lineToleranceMm)
+          : 1.5;
+      if (
+        Math.abs(lx) <= el.widthMm / 2 + pad &&
+        Math.abs(ly) <= el.heightMm / 2 + pad
+      ) {
+        return el;
+      }
     }
+    return null;
+  };
 
-    e.preventDefault();
+  const findHitElementAtPoint = (
+    clientX: number,
+    clientY: number,
+    targetPg: PageDocument = page
+  ): PageElement | null => {
     const canvas = fabricRef.current;
-    if (!canvas) {
-      onOpenContextMenu(e.clientX, e.clientY, 'empty', null);
-      return;
-    }
+    if (canvas && targetPg.id === page.id) {
+      const pt = canvas.getScenePoint({
+        clientX,
+        clientY,
+      } as unknown as MouseEvent);
+      if (Number.isFinite(pt.x) && Number.isFinite(pt.y)) {
+        const objs = (canvas.getObjects() as TaggedFabricObject[])
+          .filter((o) => !(o as TaggedGuideObject).isPrintAppGuide && o.dataElementId)
+          .reverse();
 
-    const pt = canvas.getScenePoint(e.nativeEvent);
-    const objs = (canvas.getObjects() as TaggedFabricObject[])
-      .filter((o) => !(o as TaggedGuideObject).isPrintAppGuide && o.dataElementId)
-      .reverse();
-
-    let hitEl: PageElement | null = null;
-    for (const obj of objs) {
-      if (obj.containsPoint(pt)) {
-        const found = page.elements.find((el) => el.id === obj.dataElementId);
-        if (found) {
-          hitEl = found;
-          break;
+        for (const obj of objs) {
+          if (obj.containsPoint(pt)) {
+            const found = page.elements.find((el) => el.id === obj.dataElementId);
+            if (found) return found;
+          }
         }
       }
     }
 
+    // Geometric mm fallback (covers behind/locked elements, editing mode, or inactive pages)
+    const sheetEl = sheetWrapperRef.current;
+    if (sheetEl && targetPg.id === page.id) {
+      const rect = sheetEl.getBoundingClientRect();
+      if (
+        clientX >= rect.left &&
+        clientX <= rect.right &&
+        clientY >= rect.top &&
+        clientY <= rect.bottom
+      ) {
+        const scale = SCENE_PX_PER_MM * zoom;
+        const xMm = (clientX - rect.left) / scale;
+        const yMm = (clientY - rect.top) / scale;
+        return hitTestElementsInMm(targetPg.elements, xMm, yMm);
+      }
+    }
+    return null;
+  };
+
+  // Right-click Context Menu Handler (reacts across all canvas cases, excluding UI menus/controls)
+  const handleContextMenu = (
+    e: React.MouseEvent,
+    targetPageOverride?: PageDocument | null
+  ) => {
+    const targetDom = e.target as HTMLElement | null;
+    if (targetDom) {
+      const inEditable = Boolean(targetDom.closest('[contenteditable="true"]'));
+      if (
+        !inEditable &&
+        targetDom.closest(
+          'button, input, textarea, select, a, [role="menu"], [data-no-context-menu]'
+        )
+      ) {
+        return;
+      }
+    }
+
+    e.preventDefault();
+    e.stopPropagation();
+
+    // Inactive page clicked in Double / Continuous view
+    if (targetPageOverride && targetPageOverride.id !== page.id) {
+      const sheetRect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+      const scale = SCENE_PX_PER_MM * zoom;
+      const xMm = (e.clientX - sheetRect.left) / scale;
+      const yMm = (e.clientY - sheetRect.top) / scale;
+      const hitInactive = hitTestElementsInMm(targetPageOverride.elements, xMm, yMm);
+      if (hitInactive) {
+        onSelectPage?.(targetPageOverride.id);
+        onSelectElements([hitInactive.id]);
+        const kind: ContextMenuKind = hitInactive.templateGroupId
+          ? 'grid'
+          : isImageElement(hitInactive)
+            ? 'image'
+            : isTextElement(hitInactive)
+              ? 'text'
+              : 'shape';
+        onOpenContextMenu(e.clientX, e.clientY, kind, hitInactive, targetPageOverride);
+        return;
+      }
+      onOpenContextMenu(e.clientX, e.clientY, 'page', null, targetPageOverride);
+      return;
+    }
+
+    // Active text selection inside RichTextSurface takes priority
+    if (
+      textEditingTarget !== 'none' &&
+      targetDom?.closest('[contenteditable="true"]')
+    ) {
+      const sel = window.getSelection();
+      if (sel && !sel.isCollapsed && sel.toString().trim().length > 0) {
+        const editingBox =
+          textEditingTarget !== 'document'
+            ? page.elements.find((el) => el.id === textEditingTarget) ?? null
+            : null;
+        onOpenContextMenu(e.clientX, e.clientY, 'text-selection', editingBox, page);
+        return;
+      }
+    }
+
+    const canvas = fabricRef.current;
+    if (!canvas) {
+      onOpenContextMenu(e.clientX, e.clientY, 'empty', null, page);
+      return;
+    }
+
+    const pt = canvas.getScenePoint(e.nativeEvent);
+    const ptMm = {
+      xMm: scenePxToMm(pt.x),
+      yMm: scenePxToMm(pt.y),
+    };
+
+    // 1. Foreground or background element under pointer
+    const hitEl = findHitElementAtPoint(e.clientX, e.clientY);
     if (hitEl) {
+      if (textEditingTarget === 'document') {
+        onSetTextEditingTarget('none');
+      }
       let effectiveSelectedIds = selectedElementIds;
       if (!selectedElementIds.includes(hitEl.id)) {
         if (hitEl.groupId) {
           effectiveSelectedIds = page.elements
-            .filter((el) => el.groupId === hitEl!.groupId && el.visible !== false)
+            .filter((el) => el.groupId === hitEl.groupId && el.visible !== false)
             .map((el) => el.id);
         } else {
           effectiveSelectedIds = [hitEl.id];
@@ -2297,7 +2770,7 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
       }
 
       if (effectiveSelectedIds.length > 1) {
-        onOpenContextMenu(e.clientX, e.clientY, 'multi', hitEl);
+        onOpenContextMenu(e.clientX, e.clientY, 'multi', hitEl, page);
         return;
       }
 
@@ -2308,19 +2781,36 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
           : isTextElement(hitEl)
             ? 'text'
             : 'shape';
-      onOpenContextMenu(e.clientX, e.clientY, kind, hitEl);
+      onOpenContextMenu(e.clientX, e.clientY, kind, hitEl, page);
+      return;
+    }
+
+    // 2. Header or Footer region
+    const inHeader =
+      ptMm.xMm >= 0 &&
+      ptMm.xMm <= page.widthMm &&
+      ptMm.yMm >= 0 &&
+      ptMm.yMm <= Math.max(14, page.marginsMm.top);
+    const inFooter =
+      ptMm.xMm >= 0 &&
+      ptMm.xMm <= page.widthMm &&
+      ptMm.yMm >= page.heightMm - Math.max(14, page.marginsMm.bottom) &&
+      ptMm.yMm <= page.heightMm;
+
+    if (inHeader || inFooter) {
+      onOpenContextMenu(e.clientX, e.clientY, 'page', null, page);
       return;
     }
 
     if (selectedElementIds.length > 1) {
       const activeObj = canvas.getActiveObject();
       if (activeObj && activeObj.containsPoint(pt)) {
-        onOpenContextMenu(e.clientX, e.clientY, 'multi', null);
+        onOpenContextMenu(e.clientX, e.clientY, 'multi', null, page);
         return;
       }
     }
 
-    onOpenContextMenu(e.clientX, e.clientY, 'empty', null);
+    onOpenContextMenu(e.clientX, e.clientY, 'empty', null, page);
   };
 
   // Rulers tick calculations
@@ -2342,11 +2832,17 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
     : null;
 
   return (
-    <div className="flex-1 flex flex-col min-w-0 bg-[#F1EFF9] dark:bg-slate-950 relative overflow-hidden">
+    <div
+      onContextMenu={(e) => handleContextMenu(e)}
+      className="flex-1 flex flex-col min-w-0 bg-gradient-to-br from-[#F3F1FA] via-[#EFECF8] to-[#F7F5FC] dark:from-[#050507] dark:via-[#07070A] dark:to-[#09090D] relative overflow-hidden"
+    >
       {/* Top Horizontal Ruler */}
       {showRulers && (
-        <div className="h-6 bg-[#F8F7FC] dark:bg-slate-900 border-b border-[#EDE9FE] dark:border-slate-800 flex shrink-0 select-none overflow-hidden">
-          <div className="w-6 h-6 border-r border-[#EDE9FE] dark:border-slate-800 flex items-center justify-center text-[9px] font-mono text-slate-500 shrink-0">
+        <div
+          data-no-context-menu="true"
+          className="h-6 bg-gradient-to-r from-[#F9F8FE] via-[#F6F4FD] to-[#FAF8FF] dark:from-[#0B0B0F] dark:via-[#0B0B0F] dark:to-[#0E0E14] border-b border-[#EDE9FE]/80 dark:border-[#252531] flex shrink-0 select-none overflow-hidden"
+        >
+          <div className="w-6 h-6 border-r border-[#EDE9FE]/80 dark:border-[#252531] flex items-center justify-center text-[9px] font-mono text-slate-500 shrink-0">
             {unit}
           </div>
           <div className="relative flex-1 overflow-hidden">
@@ -2356,7 +2852,7 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
                 <div
                   key={mm}
                   style={{ left: px }}
-                  className="absolute top-0 bottom-0 border-l border-slate-300 dark:border-slate-700"
+                  className="absolute top-0 bottom-0 border-l border-slate-300 dark:border-[#2A2A38]"
                 >
                   <span className="pl-1 text-[9px] font-mono tabular-nums text-slate-500 leading-none">
                     {fromMm(mm, unit)}
@@ -2370,8 +2866,64 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
 
       {/* Middle Area: Vertical Ruler + Scrollable Canvas */}
       <div className="flex-1 flex min-h-0 relative">
+        {(leftTab === 'draw' ||
+          (drawingTool !== 'select' && drawingTool !== 'pan' && !pendingShapeToDraw)) && (
+          <div
+            data-no-context-menu="true"
+            onPointerDown={(ev) => ev.stopPropagation()}
+            className="absolute top-2.5 left-1/2 -translate-x-1/2 z-[60] flex items-center gap-1 px-2 py-1.5 rounded-2xl bg-white/95 dark:bg-[#0B0B0F]/95 border border-[#DDD6FE] dark:border-[#252531] shadow-2xl backdrop-blur-md text-[11px] whitespace-nowrap"
+          >
+            <span
+              className="w-4 h-4 rounded-full border border-slate-300 dark:border-slate-600 shrink-0 mr-0.5"
+              title={`Color activo: ${activeFill.type === 'none' ? 'Sin relleno' : activeFill.color}`}
+              style={{
+                background:
+                  activeFill.type === 'none'
+                    ? 'repeating-conic-gradient(#cbd5e1 0% 25%, #fff 0% 50%) 50% / 8px 8px'
+                    : activeFill.type === 'linear'
+                      ? `linear-gradient(${activeFill.angle ?? 90}deg, ${activeFill.color}, ${activeFill.secondaryColor || activeFill.color})`
+                      : activeFill.color,
+              }}
+            />
+            {(
+              [
+                ['bucket', 'Cubeta', PaintBucket],
+                ['select', 'Seleccionar', MousePointer2],
+                ['pen', 'Pluma', PenTool],
+                ['selection-brush', 'Lazo', Lasso],
+                ['eyedropper', 'Gotero', Pipette],
+                ['eraser', 'Borrador', Eraser],
+              ] as const
+            ).map(([tId, tLabel, Icon]) => {
+              const active = drawingTool === tId;
+              return (
+                <button
+                  key={tId}
+                  type="button"
+                  onClick={() => onSelectDrawingTool?.(tId)}
+                  title={
+                    active && tId !== 'select'
+                      ? `${tLabel} activa · Clic otra vez para volver a Seleccionar`
+                      : tLabel
+                  }
+                  className={`h-7 px-2.5 rounded-xl flex items-center gap-1.5 font-medium transition-colors cursor-pointer ${
+                    active
+                      ? 'layco-pill-active font-semibold ring-1 ring-[var(--layco-accent)]'
+                      : 'text-slate-600 dark:text-zinc-300 hover:bg-[#F5F3FF] dark:hover:bg-[#191922]'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">{tLabel}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
         {showRulers && (
-          <div className="w-6 bg-slate-100 dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 relative overflow-hidden shrink-0 select-none">
+          <div
+            data-no-context-menu="true"
+            className="w-6 bg-gradient-to-b from-[#F9F8FE] via-[#F4F2FB] to-[#F9F7FD] dark:from-[#0B0B0F] dark:via-[#0B0B0F] dark:to-[#0E0E14] border-r border-[#EDE9FE]/80 dark:border-[#252531] relative overflow-hidden shrink-0 select-none"
+          >
             {yTicks.map((mm) => {
               const py = sheetOffset.top + mmToScenePx(mm) * zoom;
               return (
@@ -2398,6 +2950,12 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
           onPointerUp={handleViewportPointerUp}
           onPointerLeave={() => setCursorMm(null)}
           onContextMenu={handleContextMenu}
+          onDragEnter={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            dragDepthRef.current += 1;
+            if (!isDragOver) setIsDragOver(true);
+          }}
           onDragOver={(e) => {
             e.preventDefault();
             e.stopPropagation();
@@ -2406,11 +2964,13 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
           onDragLeave={(e) => {
             e.preventDefault();
             e.stopPropagation();
-            setIsDragOver(false);
+            dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+            if (dragDepthRef.current === 0) setIsDragOver(false);
           }}
           onDrop={(e) => {
             e.preventDefault();
             e.stopPropagation();
+            dragDepthRef.current = 0;
             setIsDragOver(false);
             const files = Array.from(e.dataTransfer.files);
             if (files.length > 0) onDropFiles(files);
@@ -2425,7 +2985,7 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
               hasPendingShape: Boolean(pendingShapeToDraw),
             }),
           }}
-          className="flex-1 overflow-auto flex items-start justify-center p-6 select-none bg-[#F0EEF8] dark:bg-slate-900"
+          className="flex-1 overflow-auto flex items-start justify-center p-6 select-none bg-transparent"
         >
           <div
             className={`py-4 w-full ${
@@ -2504,11 +3064,82 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
                       </div>
                       <div
                         ref={isActive ? sheetWrapperRef : undefined}
-                        onClick={() => {
-                          if (!isActive) onSelectPage?.(p.id);
+                        data-page-sheet="true"
+                        onClick={(e) => {
+                          if (!isActive) {
+                            onSelectPage?.(p.id);
+                          } else if (textEditingTarget === 'document') {
+                            const targetEl = e.target as HTMLElement;
+                            if (!targetEl.closest('.layco-richtext-content')) {
+                              richTextApiRef.current?.focusAtClientPoint(e.clientX, e.clientY);
+                            }
+                          }
+                        }}
+                        onDragOver={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          if (e.dataTransfer.types.includes('application/x-printapp-drag')) {
+                            e.dataTransfer.dropEffect = 'copy';
+                          }
+                          const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+                          const scale = SCENE_PX_PER_MM * zoom;
+                          const xMm = (e.clientX - rect.left) / scale;
+                          const yMm = (e.clientY - rect.top) / scale;
+                          const hitCuadro = [...p.elements]
+                            .reverse()
+                            .find((el): el is PageShapeElement => {
+                              if (el.visible === false || !isShapeElement(el)) return false;
+                              if (!isCuadroShape(el.shapeType) && !el.imageFill) return false;
+                              const rad = (-(el.angle || 0) * Math.PI) / 180;
+                              const dx = xMm - el.centerXMm;
+                              const dy = yMm - el.centerYMm;
+                              const lx = dx * Math.cos(rad) - dy * Math.sin(rad);
+                              const ly = dx * Math.sin(rad) + dy * Math.cos(rad);
+                              return Math.abs(lx) <= el.widthMm / 2 && Math.abs(ly) <= el.heightMm / 2;
+                            });
+                          if (hitCuadro) {
+                            if (hoveredDropCuadro?.element.id !== hitCuadro.id || hoveredDropCuadro?.pageId !== p.id) {
+                              setHoveredDropCuadro({ pageId: p.id, element: hitCuadro });
+                            }
+                          } else if (hoveredDropCuadro) {
+                            setHoveredDropCuadro(null);
+                          }
+                        }}
+                        onDrop={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          dragDepthRef.current = 0;
+                          setIsDragOver(false);
+                          setHoveredDropCuadro(null);
+
+                          const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+                          const scale = SCENE_PX_PER_MM * zoom;
+                          const xMm = Number(Math.max(0, Math.min(p.widthMm, (e.clientX - rect.left) / scale)).toFixed(2));
+                          const yMm = Number(Math.max(0, Math.min(p.heightMm, (e.clientY - rect.top) / scale)).toFixed(2));
+
+                          const customPayloadStr = e.dataTransfer.getData('application/x-printapp-drag');
+                          if (customPayloadStr) {
+                            try {
+                              const payload = JSON.parse(customPayloadStr);
+                              callbacksRef.current.onDropStudioPayload?.(payload, xMm, yMm, p.id);
+                              if (dragDropWobbleEnabled) {
+                                setWobbleFlashPageId(p.id);
+                                setTimeout(() => setWobbleFlashPageId((prev) => (prev === p.id ? null : prev)), 650);
+                              }
+                              return;
+                            } catch {
+                              // Fall through to files
+                            }
+                          }
+
+                          const files = Array.from(e.dataTransfer.files);
+                          if (files.length > 0) {
+                            onDropFiles(files, { xMm, yMm, pageId: p.id });
+                          }
                         }}
                         onMouseDownCapture={(e) => {
-                          if (!isActive || textEditingTarget !== 'document') return;
+                          if (!isActive || e.button !== 0) return;
+                          if (drawingTool !== 'select' || pendingShapeToDraw) return;
                           const canvas = fabricRef.current;
                           if (!canvas) return;
                           const pt = canvas.getScenePoint(e.nativeEvent);
@@ -2523,12 +3154,20 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
                             return true;
                           });
                           if (hitObj && hitObj.dataElementId) {
-                            onSetTextEditingTarget('none');
-                            onSelectElements([hitObj.dataElementId]);
+                            if (textEditingTarget === 'document') {
+                              onSetTextEditingTarget('none');
+                            }
+                            if (!selectedElementIds.includes(hitObj.dataElementId)) {
+                              onSelectElements([hitObj.dataElementId]);
+                            }
                           }
                         }}
-                        onContextMenu={handleContextMenu}
-                        className={`relative bg-white transition-shadow duration-150 ${
+                        onContextMenu={(e) => handleContextMenu(e, p)}
+                        className={`relative transition-shadow duration-150 ${
+                          wobbleFlashPageId === p.id && dragDropWobbleEnabled
+                            ? 'layco-wobble-drop'
+                            : ''
+                        } ${
                           isActive
                             ? isDragOver
                               ? 'ring-2 ring-[#6D28D9] shadow-xl'
@@ -2538,6 +3177,7 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
                         style={{
                           width: pWidthPx,
                           height: pHeightPx,
+                          background: buildPageBackgroundCss(p.backgroundFill),
                           cursor: isActive
                             ? getCanvasToolCursor(drawingTool, {
                                 spacePressed,
@@ -2552,6 +3192,81 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
                       >
                         {isActive ? (
                           <>
+                            {/* Live Header & Footer Preview / Right-click layer */}
+                            {(() => {
+                              const resolvedHf = resolvePageHeaderFooter(
+                                project,
+                                page,
+                                pageNumber - 1,
+                                allPages
+                              );
+                              const renderBand = (
+                                bandKey: 'header' | 'footer',
+                                bandState: typeof resolvedHf.header
+                              ) => {
+                                if (!bandState.visible) return null;
+                                const rect = getHeaderFooterBandRectMm(page, bandKey);
+                                const { style } = bandState;
+                                const hasFill = Boolean(
+                                  style.fillColor && style.fillColor !== 'transparent'
+                                );
+                                return (
+                                  <div
+                                    key={bandKey}
+                                    onContextMenu={(ev) => {
+                                      ev.preventDefault();
+                                      ev.stopPropagation();
+                                      onOpenContextMenu(ev.clientX, ev.clientY, 'page', null);
+                                    }}
+                                      className="absolute z-[16] flex items-center justify-between gap-2 select-none px-1.5 cursor-context-menu"
+                                      style={{
+                                        left: `${(rect.xMm / page.widthMm) * 100}%`,
+                                        top: `${(rect.yMm / page.heightMm) * 100}%`,
+                                        width: `${(rect.widthMm / page.widthMm) * 100}%`,
+                                        height: `${(rect.heightMm / page.heightMm) * 100}%`,
+                                        color: style.color || '#000000',
+                                        fontFamily: style.fontFamily || 'Arial, Helvetica, sans-serif',
+                                        fontWeight: style.bold ? 700 : 500,
+                                        fontStyle: style.italic ? 'italic' : 'normal',
+                                        fontSize: `${Math.max(4, (style.fontSizePt ?? 9) * ((SCENE_PX_PER_MM * 25.4 * zoom) / 72))}px`,
+                                        backgroundColor: hasFill ? style.fillColor : 'transparent',
+                                        border:
+                                          style.borderEnabled && !style.bottomBorderOnly
+                                            ? `${Math.max(1, 0.35 * SCENE_PX_PER_MM * zoom)}px solid ${style.borderColor || '#000000'}`
+                                            : undefined,
+                                        borderBottom:
+                                          style.borderEnabled && style.bottomBorderOnly && bandKey === 'header'
+                                            ? `${Math.max(1, 0.35 * SCENE_PX_PER_MM * zoom)}px solid ${style.borderColor || '#000000'}`
+                                            : undefined,
+                                        borderTop:
+                                          style.borderEnabled && style.bottomBorderOnly && bandKey === 'footer'
+                                            ? `${Math.max(1, 0.35 * SCENE_PX_PER_MM * zoom)}px solid ${style.borderColor || '#000000'}`
+                                            : undefined,
+                                        borderRadius: style.cornerRadiusMm
+                                          ? `${style.cornerRadiusMm * SCENE_PX_PER_MM * zoom}px`
+                                          : undefined,
+                                        boxShadow: style.shadowEnabled
+                                          ? `0 ${0.7 * SCENE_PX_PER_MM * zoom}px ${1.8 * SCENE_PX_PER_MM * zoom}px rgba(15,23,42,0.16)`
+                                          : undefined,
+                                      }}
+                                    title="Clic derecho para opciones de encabezado y pie"
+                                  >
+                                    <span className="truncate flex-1 text-left">{bandState.leftText}</span>
+                                    {bandState.centerText && (
+                                      <span className="truncate flex-1 text-center">{bandState.centerText}</span>
+                                    )}
+                                    <span className="truncate flex-1 text-right">{bandState.rightText}</span>
+                                  </div>
+                                );
+                              };
+                              return (
+                                <>
+                                  {renderBand('header', resolvedHf.header)}
+                                  {renderBand('footer', resolvedHf.footer)}
+                                </>
+                              );
+                            })()}
+
                             {/* Document Body Layer */}
                             {(page.documentContent?.enabled ?? true) && (
                               <div
@@ -2579,8 +3294,9 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
                                   zoom={zoom}
                                   leftMm={page.marginsMm.left}
                                   topMm={page.marginsMm.top}
+                                  defaultFontSizePt={11}
                                   spellCheck={spellCheckEnabled}
-                                  interactive={textEditingTarget === 'document'}
+                                  interactive={textEditingTarget === 'document' && drawingTool === 'select'}
                                   wrapObstacles={extractWrapObstaclesForPage(page)}
                                   autoPaginateOverflow={true}
                                   formatPainterArmed={formatPainterArmed}
@@ -2591,14 +3307,56 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
                                   onRequestPageBreak={onDocumentPageBreak}
                                   onRequestMergePreviousPage={onDocumentMergePrevious}
                                   onPasteImageBlob={onPasteImageBlob}
-                                  onContextMenuRequested={(ev, hasSel) =>
-                                    onOpenContextMenu(
-                                      ev.clientX,
-                                      ev.clientY,
-                                      hasSel ? 'text-selection' : 'empty',
-                                      null
-                                    )
-                                  }
+                                  onContextMenuRequested={(ev, hasSel) => {
+                                    if (hasSel) {
+                                      onOpenContextMenu(
+                                        ev.clientX,
+                                        ev.clientY,
+                                        'text-selection',
+                                        null,
+                                        page
+                                      );
+                                      return;
+                                    }
+                                    const hit = findHitElementAtPoint(ev.clientX, ev.clientY);
+                                    if (hit) {
+                                      onSetTextEditingTarget('none');
+                                      let nextIds = selectedElementIds;
+                                      if (!selectedElementIds.includes(hit.id)) {
+                                        nextIds = hit.groupId
+                                          ? page.elements
+                                              .filter((x) => x.groupId === hit.groupId && x.visible !== false)
+                                              .map((x) => x.id)
+                                          : [hit.id];
+                                        onSelectElements(nextIds);
+                                      }
+                                      const kind: ContextMenuKind =
+                                        nextIds.length > 1
+                                          ? 'multi'
+                                          : hit.templateGroupId
+                                            ? 'grid'
+                                            : isImageElement(hit)
+                                              ? 'image'
+                                              : isTextElement(hit)
+                                                ? 'text'
+                                                : 'shape';
+                                      onOpenContextMenu(ev.clientX, ev.clientY, kind, hit, page);
+                                    } else {
+                                      const ptMm = getSheetCoordsMm(ev.clientX, ev.clientY);
+                                      const inBand =
+                                        ptMm &&
+                                        (ptMm.yMm <= Math.max(14, page.marginsMm.top) ||
+                                          ptMm.yMm >=
+                                            page.heightMm - Math.max(14, page.marginsMm.bottom));
+                                      onOpenContextMenu(
+                                        ev.clientX,
+                                        ev.clientY,
+                                        inBand ? 'page' : 'empty',
+                                        null,
+                                        page
+                                      );
+                                    }
+                                  }}
                                   className={
                                     textEditingTarget === 'document'
                                       ? 'ring-1 ring-[#6D28D9]/35 bg-transparent'
@@ -2614,7 +3372,9 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
                               className="relative z-10"
                               style={{
                                 pointerEvents:
-                                  textEditingTarget === 'document' ? 'none' : 'auto',
+                                  textEditingTarget === 'document' && drawingTool === 'select'
+                                    ? 'none'
+                                    : 'auto',
                               }}
                             />
 
@@ -2826,11 +3586,12 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
                                 className="pointer-events-auto"
                               >
                                 <div
+                                  data-no-context-menu="true"
                                   onPointerDown={(ev) => ev.stopPropagation()}
                                   className="absolute top-2.5 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2 px-3 py-1 rounded-xl bg-white/95 dark:bg-slate-900/95 border border-[#DDD6FE] dark:border-slate-700 shadow-lg text-[11px] text-slate-700 dark:text-slate-200 whitespace-nowrap"
                                 >
                                   <span className="font-semibold text-[#6D28D9] dark:text-[#C4B5FD]">
-                                    Brocha de selección
+                                    Lazo
                                   </span>
                                   <span className="text-slate-400">
                                     Traza libremente alrededor de formas o imágenes
@@ -2935,6 +3696,7 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
                                     />
                                   </svg>
                                   <div
+                                    data-no-context-menu="true"
                                     onPointerDown={(ev) => ev.stopPropagation()}
                                     onClick={(ev) => ev.stopPropagation()}
                                     style={{ left: barLeft, top: barTop }}
@@ -3000,7 +3762,7 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
                                 );
                                 const controlsLeftPx = Math.max(
                                   6,
-                                  Math.min(pWidthPx - 320, boxLeftPx)
+                                  Math.min(pWidthPx - 360, boxLeftPx)
                                 );
 
                                 return (
@@ -3012,9 +3774,9 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
                                       } as React.CSSProperties
                                     }
                                   >
-                                    {/* Subtle Pulsing Region Contour */}
+                                    {/* Refined Multi-Layer Animated Region Contour */}
                                     <div
-                                      className="helper-accent-pulse absolute rounded-lg border-2"
+                                      className="helper-accent-pulse absolute rounded-xl border-[1.5px]"
                                       style={{
                                         left: boxLeftPx,
                                         top: boxTopPx,
@@ -3023,14 +3785,30 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
                                         borderColor: accentColor || '#6D28D9',
                                       }}
                                     >
+                                      {/* Crisp corner reticle ticks */}
                                       <span
-                                        className="absolute -top-5 left-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-t-md text-[10px] font-semibold text-white shadow-xs whitespace-nowrap"
-                                        style={{ backgroundColor: accentColor || '#6D28D9' }}
+                                        className="absolute -top-0.5 -left-0.5 w-3 h-3 rounded-tl-xl border-t-2 border-l-2"
+                                        style={{ borderColor: accentColor || '#6D28D9' }}
+                                      />
+                                      <span
+                                        className="absolute -top-0.5 -right-0.5 w-3 h-3 rounded-tr-xl border-t-2 border-r-2"
+                                        style={{ borderColor: accentColor || '#6D28D9' }}
+                                      />
+                                      <span
+                                        className="absolute -bottom-0.5 -left-0.5 w-3 h-3 rounded-bl-xl border-b-2 border-l-2"
+                                        style={{ borderColor: accentColor || '#6D28D9' }}
+                                      />
+                                      <span
+                                        className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-br-xl border-b-2 border-r-2"
+                                        style={{ borderColor: accentColor || '#6D28D9' }}
+                                      />
+                                      <span
+                                        className="helper-accent-badge absolute -top-6 left-0 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-semibold text-white shadow-md whitespace-nowrap"
                                       >
-                                        <Sparkles className="w-2.5 h-2.5" />
+                                        <Sparkles className={`w-2.5 h-2.5 ${helperPendingEdit.isAnimating ? 'animate-spin' : ''}`} />
                                         <span>
                                           {helperPendingEdit.isAnimating
-                                            ? 'Helper aplicando...'
+                                            ? 'Helper editando hoja...'
                                             : 'Helper · Revisar cambio'}
                                         </span>
                                       </span>
@@ -3038,6 +3816,7 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
 
                                     {/* Floating Controls Directly Below Modified Area */}
                                     <div
+                                      data-no-context-menu="true"
                                       onMouseDown={(ev) => ev.stopPropagation()}
                                       onClick={(ev) => ev.stopPropagation()}
                                       style={{
@@ -3067,7 +3846,7 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
                                           style={{ backgroundColor: accentColor || '#6D28D9' }}
                                         >
                                           <Check className="w-3 h-3" />
-                                          <span>Finalizar tarea</span>
+                                          <span>Aceptar</span>
                                         </button>
 
                                         <button
@@ -3081,17 +3860,31 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
                                           }`}
                                         >
                                           <MessageSquarePlus className="w-3 h-3" />
-                                          <span>Pedir cambios</span>
+                                          <span>Re-editar</span>
                                         </button>
+
+                                        {onOpenReviewModal && (
+                                          <button
+                                            type="button"
+                                            disabled={helperBusy}
+                                            onClick={() => onOpenReviewModal()}
+                                            className="h-7 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-[11px] font-semibold flex items-center gap-1 cursor-pointer whitespace-nowrap disabled:opacity-50"
+                                            title="Ver contexto y comparación completa"
+                                          >
+                                            <Eye className="w-3 h-3" />
+                                            <span>Contexto</span>
+                                          </button>
+                                        )}
 
                                         <button
                                           type="button"
                                           disabled={helperBusy}
                                           onClick={() => onHelperDiscard?.()}
-                                          title="Descartar edición de Helper"
-                                          className="h-7 w-7 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-500 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40 flex items-center justify-center cursor-pointer disabled:opacity-50"
+                                          title="Cancelar edición de Helper"
+                                          className="h-7 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40 text-[11px] font-semibold flex items-center gap-1 cursor-pointer whitespace-nowrap disabled:opacity-50"
                                         >
-                                          <X className="w-3.5 h-3.5" />
+                                          <X className="w-3 h-3" />
+                                          <span>Cancelar</span>
                                         </button>
                                       </div>
 
@@ -3152,6 +3945,400 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
                                   </div>
                                 );
                               })()}
+
+                            {/* RichTextSurface Overlay positioned directly relative to sheetWrapperRef */}
+                            {(() => {
+                              const editingBox =
+                                textEditingTarget !== 'none' && textEditingTarget !== 'document'
+                                  ? page.elements.find(
+                                      (el) => el.id === textEditingTarget && isTextElement(el)
+                                    )
+                                  : undefined;
+                              if (!editingBox || !isTextElement(editingBox)) return null;
+                              return (
+                                <div
+                                  style={{
+                                    position: 'absolute',
+                                    inset: 0,
+                                    zIndex: 35,
+                                    pointerEvents: 'none',
+                                  }}
+                                >
+                                  <RichTextSurface
+                                    ref={richTextApiRef}
+                                    html={editingBox.html}
+                                    widthMm={editingBox.widthMm}
+                                    heightMm={editingBox.heightMm}
+                                    zoom={zoom}
+                                    leftMm={editingBox.centerXMm - editingBox.widthMm / 2}
+                                    topMm={editingBox.centerYMm - editingBox.heightMm / 2}
+                                    angle={editingBox.angle}
+                                    paddingMm={editingBox.paddingMm ?? 2}
+                                    verticalAlign={editingBox.verticalAlign ?? 'top'}
+                                    backgroundColor={editingBox.backgroundColor || 'transparent'}
+                                    border={editingBox.border}
+                                    cornerRadiusMm={editingBox.cornerRadiusMm ?? 0}
+                                    cornerRadiiMm={editingBox.cornerRadiiMm}
+                                    spellCheck={spellCheckEnabled}
+                                    interactive={true}
+                                    formatPainterArmed={formatPainterArmed}
+                                    onConsumeFormatPainter={onConsumeFormatPainter}
+                                    onChangeHtml={(nextHtml) =>
+                                      onChangeTextBoxHtml(editingBox.id, nextHtml)
+                                    }
+                                    onSelectionFormatChange={onSelectionFormatChange}
+                                    onContextMenuRequested={(ev, hasSel) => {
+                                      onOpenContextMenu(
+                                        ev.clientX,
+                                        ev.clientY,
+                                        hasSel ? 'text-selection' : 'text',
+                                        editingBox,
+                                        page
+                                      );
+                                    }}
+                                    className="ring-2 ring-[var(--layco-accent,#6D28D9)] shadow-sm"
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={() => onSetTextEditingTarget('none')}
+                                    style={{
+                                      position: 'absolute',
+                                      left:
+                                        (editingBox.centerXMm - editingBox.widthMm / 2) *
+                                        SCENE_PX_PER_MM *
+                                        zoom,
+                                      top: Math.max(
+                                        4,
+                                        (editingBox.centerYMm - editingBox.heightMm / 2) *
+                                          SCENE_PX_PER_MM *
+                                          zoom -
+                                          26
+                                      ),
+                                      pointerEvents: 'auto',
+                                      backgroundColor: accentColor || '#6D28D9',
+                                    }}
+                                    className="h-6 px-2.5 rounded-lg text-white text-[10px] font-medium shadow cursor-pointer transition hover:brightness-110"
+                                  >
+                                    Finalizar texto (Esc)
+                                  </button>
+                                </div>
+                              );
+                            })()}
+
+                            {/* Direct On-Sheet Crop Overlay */}
+                            {croppingElementId && (() => {
+                              const cropEl = page.elements.find(
+                                (el) => el.id === croppingElementId && isImageElement(el)
+                              ) as PageImageElement | undefined;
+                              if (!cropEl) return null;
+
+                              const scale = SCENE_PX_PER_MM * zoom;
+                              const boxWidthPx = cropEl.widthMm * scale;
+                              const boxHeightPx = cropEl.heightMm * scale;
+                              const boxLeftPx = (cropEl.centerXMm - cropEl.widthMm / 2) * scale;
+                              const boxTopPx = (cropEl.centerYMm - cropEl.heightMm / 2) * scale;
+
+                              const activeCrop: ImageCropRect = onSheetCropState || cropEl.crop || {
+                                xPx: 0,
+                                yPx: 0,
+                                widthPx: cropEl.naturalWidthPx,
+                                heightPx: cropEl.naturalHeightPx,
+                              };
+
+                              const natW = Math.max(1, cropEl.naturalWidthPx);
+                              const natH = Math.max(1, cropEl.naturalHeightPx);
+
+                              const rectLeftPx = (activeCrop.xPx / natW) * boxWidthPx;
+                              const rectTopPx = (activeCrop.yPx / natH) * boxHeightPx;
+                              const rectWidthPx = (activeCrop.widthPx / natW) * boxWidthPx;
+                              const rectHeightPx = (activeCrop.heightPx / natH) * boxHeightPx;
+
+                              const handleMouseDownMode = (mode: 'nw' | 'ne' | 'se' | 'sw' | 'n' | 's' | 'e' | 'w' | 'move') => (e: React.MouseEvent) => {
+                                e.stopPropagation();
+                                e.preventDefault();
+                                cropDragRef.current = {
+                                  startX: e.clientX,
+                                  startY: e.clientY,
+                                  startRect: { ...activeCrop },
+                                  mode,
+                                };
+                              };
+
+                              return (
+                                <div
+                                  style={{
+                                    position: 'absolute',
+                                    left: boxLeftPx,
+                                    top: boxTopPx,
+                                    width: boxWidthPx,
+                                    height: boxHeightPx,
+                                    transform: `rotate(${cropEl.angle}deg)`,
+                                    transformOrigin: 'center center',
+                                    zIndex: 50,
+                                  }}
+                                  className="select-none"
+                                >
+                                  {/* Dimmed background of image outside crop rect */}
+                                  <div className="absolute inset-0 bg-black/60 pointer-events-none" />
+
+                                  {/* Clear highlighted crop rectangle with rule of thirds */}
+                                  <div
+                                    style={{
+                                      position: 'absolute',
+                                      left: rectLeftPx,
+                                      top: rectTopPx,
+                                      width: rectWidthPx,
+                                      height: rectHeightPx,
+                                    }}
+                                    className="border-2 border-white shadow-[0_0_0_1px_rgba(0,0,0,0.8),inset_0_0_0_1px_rgba(0,0,0,0.8)] cursor-move"
+                                    onMouseDown={handleMouseDownMode('move')}
+                                  >
+                                    {/* 3x3 Grid overlay */}
+                                    <div className="pointer-events-none absolute inset-0 grid grid-cols-3 grid-rows-3 opacity-30">
+                                      <div className="border-r border-b border-white" />
+                                      <div className="border-r border-b border-white" />
+                                      <div className="border-b border-white" />
+                                      <div className="border-r border-b border-white" />
+                                      <div className="border-r border-b border-white" />
+                                      <div className="border-b border-white" />
+                                      <div className="border-r border-white" />
+                                      <div className="border-r border-white" />
+                                      <div />
+                                    </div>
+
+                                    {/* 8 Resizing handles */}
+                                    <div
+                                      onMouseDown={handleMouseDownMode('nw')}
+                                      className="absolute -top-1.5 -left-1.5 w-3.5 h-3.5 bg-white border border-black/80 rounded-xs cursor-nwse-resize shadow-sm hover:scale-125 transition-transform"
+                                    />
+                                    <div
+                                      onMouseDown={handleMouseDownMode('n')}
+                                      className="absolute -top-1.5 left-1/2 -translate-x-1/2 w-3.5 h-3.5 bg-white border border-black/80 rounded-xs cursor-ns-resize shadow-sm hover:scale-125 transition-transform"
+                                    />
+                                    <div
+                                      onMouseDown={handleMouseDownMode('ne')}
+                                      className="absolute -top-1.5 -right-1.5 w-3.5 h-3.5 bg-white border border-black/80 rounded-xs cursor-nesw-resize shadow-sm hover:scale-125 transition-transform"
+                                    />
+                                    <div
+                                      onMouseDown={handleMouseDownMode('e')}
+                                      className="absolute top-1/2 -translate-y-1/2 -right-1.5 w-3.5 h-3.5 bg-white border border-black/80 rounded-xs cursor-ew-resize shadow-sm hover:scale-125 transition-transform"
+                                    />
+                                    <div
+                                      onMouseDown={handleMouseDownMode('se')}
+                                      className="absolute -bottom-1.5 -right-1.5 w-3.5 h-3.5 bg-white border border-black/80 rounded-xs cursor-nwse-resize shadow-sm hover:scale-125 transition-transform"
+                                    />
+                                    <div
+                                      onMouseDown={handleMouseDownMode('s')}
+                                      className="absolute -bottom-1.5 left-1/2 -translate-x-1/2 w-3.5 h-3.5 bg-white border border-black/80 rounded-xs cursor-ns-resize shadow-sm hover:scale-125 transition-transform"
+                                    />
+                                    <div
+                                      onMouseDown={handleMouseDownMode('sw')}
+                                      className="absolute -bottom-1.5 -left-1.5 w-3.5 h-3.5 bg-white border border-black/80 rounded-xs cursor-nesw-resize shadow-sm hover:scale-125 transition-transform"
+                                    />
+                                    <div
+                                      onMouseDown={handleMouseDownMode('w')}
+                                      className="absolute top-1/2 -translate-y-1/2 -left-1.5 w-3.5 h-3.5 bg-white border border-black/80 rounded-xs cursor-ew-resize shadow-sm hover:scale-125 transition-transform"
+                                    />
+                                  </div>
+
+                                  {/* Floating action bar below crop target */}
+                                  <div
+                                    data-no-context-menu="true"
+                                    style={{
+                                      position: 'absolute',
+                                      left: '50%',
+                                      transform: 'translateX(-50%)',
+                                      bottom: -46,
+                                    }}
+                                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#0B0B0F]/95 border border-[#252531] text-white shadow-2xl backdrop-blur-md pointer-events-auto z-50 text-xs whitespace-nowrap"
+                                  >
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setOnSheetCropState({
+                                          xPx: 0,
+                                          yPx: 0,
+                                          widthPx: cropEl.naturalWidthPx,
+                                          heightPx: cropEl.naturalHeightPx,
+                                        });
+                                      }}
+                                      className="px-2 py-1 rounded-md text-slate-300 hover:text-white hover:bg-white/10 transition cursor-pointer font-medium"
+                                    >
+                                      Restablecer
+                                    </button>
+                                    <span className="w-px h-3.5 bg-white/20" />
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setOnSheetCropState(null);
+                                        onCancelOnSheetCrop?.();
+                                      }}
+                                      className="px-2 py-1 rounded-md text-slate-400 hover:text-white hover:bg-white/10 transition cursor-pointer font-medium"
+                                    >
+                                      Cancelar (Esc)
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        const finalCrop = onSheetCropState || cropEl.crop;
+                                        const isFull =
+                                          finalCrop &&
+                                          finalCrop.xPx === 0 &&
+                                          finalCrop.yPx === 0 &&
+                                          finalCrop.widthPx === cropEl.naturalWidthPx &&
+                                          finalCrop.heightPx === cropEl.naturalHeightPx;
+                                        onFinishOnSheetCrop?.(cropEl.id, isFull ? undefined : finalCrop);
+                                        setOnSheetCropState(null);
+                                      }}
+                                      style={{ backgroundColor: accentColor || '#6D28D9' }}
+                                      className="px-3 py-1 rounded-md text-white font-semibold hover:brightness-110 transition cursor-pointer shadow-sm"
+                                    >
+                                      Aplicar recorte (Enter)
+                                    </button>
+                                  </div>
+                                </div>
+                              );
+                            })()}
+
+                            {/* Interactive Draw-to-Create Shape Preview on Active Sheet */}
+                            {pendingShapeToDraw && shapeDraftBox && shapeDraftBox.active && (
+                              <div className="pointer-events-none absolute inset-0 z-35">
+                                {(() => {
+                                  const x1 = Math.min(shapeDraftBox.startXMm, shapeDraftBox.endXMm);
+                                  const y1 = Math.min(shapeDraftBox.startYMm, shapeDraftBox.endYMm);
+                                  const wMm = Math.max(1, Math.abs(shapeDraftBox.endXMm - shapeDraftBox.startXMm));
+                                  const hMm = Math.max(1, Math.abs(shapeDraftBox.endYMm - shapeDraftBox.startYMm));
+                                  return (
+                                    <div
+                                      style={{
+                                        left: mmToScenePx(x1) * zoom,
+                                        top: mmToScenePx(y1) * zoom,
+                                        width: mmToScenePx(wMm) * zoom,
+                                        height: mmToScenePx(hMm) * zoom,
+                                        borderColor: accentColor || '#6D28D9',
+                                        backgroundColor: `${accentColor || '#6D28D9'}15`,
+                                      }}
+                                      className="absolute border-2 border-dashed rounded-xs"
+                                    >
+                                      <div className="absolute -top-6 left-0 px-1.5 py-0.5 rounded bg-[#0B0B0F] border border-[#252531] text-white text-[10px] font-mono tabular-nums whitespace-nowrap">
+                                        {fromMm(wMm, unit)} × {fromMm(hMm, unit)} {unit}
+                                      </div>
+                                    </div>
+                                  );
+                                })()}
+                              </div>
+                            )}
+
+                            {/* Measure Tool Line & HUD */}
+                            {drawingTool === 'measure' && measureBox && (
+                              <div className="pointer-events-none absolute inset-0 z-35">
+                                <svg width={pWidthPx} height={pHeightPx} className="block">
+                                  <line
+                                    x1={mmToScenePx(measureBox.startXMm) * zoom}
+                                    y1={mmToScenePx(measureBox.startYMm) * zoom}
+                                    x2={mmToScenePx(measureBox.endXMm) * zoom}
+                                    y2={mmToScenePx(measureBox.endYMm) * zoom}
+                                    stroke={accentColor || '#6D28D9'}
+                                    strokeWidth="2"
+                                    strokeDasharray="5 3"
+                                  />
+                                  <circle
+                                    cx={mmToScenePx(measureBox.startXMm) * zoom}
+                                    cy={mmToScenePx(measureBox.startYMm) * zoom}
+                                    r="4"
+                                    fill={accentColor || '#6D28D9'}
+                                    stroke="#FFFFFF"
+                                    strokeWidth="1.5"
+                                  />
+                                  <circle
+                                    cx={mmToScenePx(measureBox.endXMm) * zoom}
+                                    cy={mmToScenePx(measureBox.endYMm) * zoom}
+                                    r="4"
+                                    fill="#EC4899"
+                                    stroke="#FFFFFF"
+                                    strokeWidth="1.5"
+                                  />
+                                </svg>
+                                {(() => {
+                                  const dx = Math.abs(measureBox.endXMm - measureBox.startXMm);
+                                  const dy = Math.abs(measureBox.endYMm - measureBox.startYMm);
+                                  const dist = Math.hypot(dx, dy);
+                                  const angle =
+                                    (Math.atan2(
+                                      measureBox.endYMm - measureBox.startYMm,
+                                      measureBox.endXMm - measureBox.startXMm
+                                    ) *
+                                      180) /
+                                    Math.PI;
+                                  return (
+                                    <div
+                                      style={{
+                                        left: Math.max(
+                                          8,
+                                          Math.min(
+                                            pWidthPx - 190,
+                                            mmToScenePx((measureBox.startXMm + measureBox.endXMm) / 2) * zoom - 70
+                                          )
+                                        ),
+                                        top: Math.max(
+                                          8,
+                                          mmToScenePx((measureBox.startYMm + measureBox.endYMm) / 2) * zoom - 30
+                                        ),
+                                      }}
+                                      className="absolute px-2.5 py-1 rounded-md bg-[#0B0B0F]/95 border border-[#252531] text-white text-[10px] font-mono tabular-nums shadow-lg whitespace-nowrap"
+                                    >
+                                      D: {fromMm(dist, unit)} {unit} · ΔX: {fromMm(dx, unit)} · ΔY:{' '}
+                                      {fromMm(dy, unit)} · {angle.toFixed(1)}°
+                                    </div>
+                                  );
+                                })()}
+                              </div>
+                            )}
+
+                            {/* Direct DOM Transform HUD to eliminate re-render jitter */}
+                            <div
+                              ref={transformHudRef}
+                              style={{ display: 'none' }}
+                              className="pointer-events-none absolute z-40 px-2 py-0.5 rounded bg-[#0B0B0F]/95 border border-[#252531] text-white text-[10px] font-mono tabular-nums shadow-md whitespace-nowrap"
+                            />
+
+                            {/* Cuadro Drop Target Ring */}
+                            {hoveredDropCuadro && hoveredDropCuadro.pageId === p.id && (() => {
+                              const target = hoveredDropCuadro.element;
+                              const scale = SCENE_PX_PER_MM * zoom;
+                              return (
+                                <div
+                                  style={{
+                                    left: (target.centerXMm - target.widthMm / 2) * scale,
+                                    top: (target.centerYMm - target.heightMm / 2) * scale,
+                                    width: target.widthMm * scale,
+                                    height: target.heightMm * scale,
+                                    transform: `rotate(${target.angle || 0}deg)`,
+                                    borderColor: accentColor || '#6D28D9',
+                                    backgroundColor: `${accentColor || '#6D28D9'}1A`,
+                                  }}
+                                  className="pointer-events-none absolute z-40 border-2 border-dashed rounded-md flex items-center justify-center shadow-lg"
+                                >
+                                  <span
+                                    style={{ backgroundColor: accentColor || '#6D28D9' }}
+                                    className="px-2 py-0.5 rounded-full text-white text-[10px] font-semibold shadow-sm whitespace-nowrap"
+                                  >
+                                    Soltar imagen aquí
+                                  </span>
+                                </div>
+                              );
+                            })()}
+
+                            {/* Drag & Drop Visual Target Indicator */}
+                            {isDragOver && (
+                              <div className="pointer-events-none absolute inset-0 z-40 bg-[#6D28D9]/10 border-2 border-dashed border-[#6D28D9] flex items-center justify-center">
+                                <div className="bg-[#0B0B0F] border border-[#252531] px-4 py-2.5 rounded-xl shadow-lg">
+                                  <p className="text-sm font-semibold text-violet-400">
+                                    Suelta aquí en la hoja
+                                  </p>
+                                </div>
+                              </div>
+                            )}
                           </>
                         ) : (
                           <PageSheetRenderer
@@ -3182,103 +4369,6 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
               </>
             );
           })()}
-
-            {/* Active Floating Text Box Inline Editor Overlay */}
-            {(() => {
-              const editingBox =
-                textEditingTarget !== 'none' && textEditingTarget !== 'document'
-                  ? page.elements.find(
-                      (e) => e.id === textEditingTarget && isTextElement(e)
-                    )
-                  : undefined;
-              if (!editingBox || !isTextElement(editingBox)) return null;
-              return (
-                <div
-                  style={{
-                    position: 'absolute',
-                    inset: 0,
-                    zIndex: 30,
-                    pointerEvents: 'none',
-                  }}
-                >
-                  <RichTextSurface
-                    ref={richTextApiRef}
-                    html={editingBox.html}
-                    widthMm={editingBox.widthMm}
-                    heightMm={editingBox.heightMm}
-                    zoom={zoom}
-                    leftMm={editingBox.centerXMm - editingBox.widthMm / 2}
-                    topMm={editingBox.centerYMm - editingBox.heightMm / 2}
-                    angle={editingBox.angle}
-                    paddingMm={editingBox.paddingMm ?? 2}
-                    verticalAlign={editingBox.verticalAlign ?? 'top'}
-                    backgroundColor={editingBox.backgroundColor || 'transparent'}
-                    border={editingBox.border}
-                    cornerRadiusMm={editingBox.cornerRadiusMm ?? 0}
-                    cornerRadiiMm={editingBox.cornerRadiiMm}
-                    spellCheck={spellCheckEnabled}
-                    interactive={true}
-                    formatPainterArmed={formatPainterArmed}
-                    onConsumeFormatPainter={onConsumeFormatPainter}
-                    onChangeHtml={(nextHtml) =>
-                      onChangeTextBoxHtml(editingBox.id, nextHtml)
-                    }
-                    onSelectionFormatChange={onSelectionFormatChange}
-                    className="ring-2 ring-[#6D28D9] shadow-sm"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => onSetTextEditingTarget('none')}
-                    style={{
-                      position: 'absolute',
-                      left:
-                        (editingBox.centerXMm - editingBox.widthMm / 2) *
-                        SCENE_PX_PER_MM *
-                        zoom,
-                      top: Math.max(
-                        4,
-                        (editingBox.centerYMm - editingBox.heightMm / 2) *
-                          SCENE_PX_PER_MM *
-                          zoom -
-                          26
-                      ),
-                      pointerEvents: 'auto',
-                    }}
-                    className="h-6 px-2.5 rounded-lg bg-[#6D28D9] text-white text-[10px] font-medium shadow cursor-pointer"
-                  >
-                    Finalizar texto (Esc)
-                  </button>
-                </div>
-              );
-            })()}
-
-            {/* Interactive Draw-to-Create Shape Preview */}
-            {pendingShapeToDraw && shapeDraftBox && shapeDraftBox.active && (
-              <div className="pointer-events-none absolute inset-0 z-35">
-                {(() => {
-                  const x1 = Math.min(shapeDraftBox.startXMm, shapeDraftBox.endXMm);
-                  const y1 = Math.min(shapeDraftBox.startYMm, shapeDraftBox.endYMm);
-                  const wMm = Math.max(1, Math.abs(shapeDraftBox.endXMm - shapeDraftBox.startXMm));
-                  const hMm = Math.max(1, Math.abs(shapeDraftBox.endYMm - shapeDraftBox.startYMm));
-                  return (
-                    <div
-                      style={{
-                        left: mmToScenePx(x1) * zoom,
-                        top: mmToScenePx(y1) * zoom,
-                        width: mmToScenePx(wMm) * zoom,
-                        height: mmToScenePx(hMm) * zoom,
-                      }}
-                      className="absolute border-2 border-dashed border-violet-600 bg-violet-500/10 rounded-xs"
-                    >
-                      <div className="absolute -top-6 left-0 px-1.5 py-0.5 rounded bg-slate-900 text-white text-[10px] font-mono tabular-nums whitespace-nowrap">
-                        {fromMm(wMm, unit)} × {fromMm(hMm, unit)} {unit}
-                      </div>
-                    </div>
-                  );
-                })()}
-              </div>
-            )}
-
             {/* Eyedropper Floating Color Loupe with Rounded Swatch */}
             {drawingTool === 'eyedropper' && eyedropperSample && (
               <div
@@ -3287,7 +4377,7 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
                   left: eyedropperSample.xPx + 18,
                   top: eyedropperSample.yPx - 44,
                 }}
-                className="pointer-events-none z-[130] flex items-center gap-2.5 p-2 pr-3 rounded-2xl bg-slate-900/95 text-white shadow-2xl border border-white/20 backdrop-blur-xs"
+                className="pointer-events-none z-[130] flex items-center gap-2.5 p-2 pr-3 rounded-2xl bg-[#0B0B0F]/95 text-white shadow-2xl border border-[#252531] backdrop-blur-md"
               >
                 <div
                   className="w-8 h-8 rounded-xl border-2 border-white shadow-inner shrink-0"
@@ -3305,104 +4395,20 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
             )}
 
             {pendingShapeToDraw && (
-              <div className="absolute top-3 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-900/90 text-white text-xs shadow-lg">
+              <div
+                data-no-context-menu="true"
+                className="absolute top-3 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#0B0B0F]/95 border border-[#252531] text-white text-xs shadow-xl backdrop-blur-md"
+              >
                 <span>
                   Arrastra en la hoja para dibujar la forma (Shift = 1:1)
                 </span>
                 <button
                   type="button"
                   onClick={() => onCancelPendingShape?.()}
-                  className="px-2 py-0.5 rounded bg-white/15 hover:bg-white/25 text-[11px] font-semibold"
+                  className="px-2 py-0.5 rounded bg-white/10 hover:bg-white/20 text-[11px] font-semibold text-slate-200 hover:text-white transition cursor-pointer"
                 >
                   Cancelar
                 </button>
-              </div>
-            )}
-
-            {transformHud && (
-              <div
-                style={{
-                  left: Math.max(8, Math.min(sheetPxW - 140, transformHud.xPx - 56)),
-                  top: transformHud.yPx,
-                }}
-                className="pointer-events-none absolute z-40 px-2 py-0.5 rounded bg-slate-900/90 text-white text-[10px] font-mono tabular-nums shadow-md whitespace-nowrap"
-              >
-                {transformHud.label}
-              </div>
-            )}
-
-            {drawingTool === 'measure' && measureBox && (
-              <div className="pointer-events-none absolute inset-0 z-35">
-                <svg width={sheetPxW} height={sheetPxH} className="block">
-                  <line
-                    x1={mmToScenePx(measureBox.startXMm) * zoom}
-                    y1={mmToScenePx(measureBox.startYMm) * zoom}
-                    x2={mmToScenePx(measureBox.endXMm) * zoom}
-                    y2={mmToScenePx(measureBox.endYMm) * zoom}
-                    stroke="#1E40AF"
-                    strokeWidth="2"
-                    strokeDasharray="5 3"
-                  />
-                  <circle
-                    cx={mmToScenePx(measureBox.startXMm) * zoom}
-                    cy={mmToScenePx(measureBox.startYMm) * zoom}
-                    r="4"
-                    fill="#1E40AF"
-                    stroke="#FFFFFF"
-                    strokeWidth="1.5"
-                  />
-                  <circle
-                    cx={mmToScenePx(measureBox.endXMm) * zoom}
-                    cy={mmToScenePx(measureBox.endYMm) * zoom}
-                    r="4"
-                    fill="#EC4899"
-                    stroke="#FFFFFF"
-                    strokeWidth="1.5"
-                  />
-                </svg>
-                {(() => {
-                  const dx = Math.abs(measureBox.endXMm - measureBox.startXMm);
-                  const dy = Math.abs(measureBox.endYMm - measureBox.startYMm);
-                  const dist = Math.hypot(dx, dy);
-                  const angle =
-                    (Math.atan2(
-                      measureBox.endYMm - measureBox.startYMm,
-                      measureBox.endXMm - measureBox.startXMm
-                    ) *
-                      180) /
-                    Math.PI;
-                  return (
-                    <div
-                      style={{
-                        left: Math.max(
-                          8,
-                          Math.min(
-                            sheetPxW - 190,
-                            mmToScenePx((measureBox.startXMm + measureBox.endXMm) / 2) * zoom - 70
-                          )
-                        ),
-                        top: Math.max(
-                          8,
-                          mmToScenePx((measureBox.startYMm + measureBox.endYMm) / 2) * zoom - 30
-                        ),
-                      }}
-                      className="absolute px-2.5 py-1 rounded-md bg-slate-900/95 text-white text-[10px] font-mono tabular-nums shadow-lg whitespace-nowrap"
-                    >
-                      D: {fromMm(dist, unit)} {unit} · ΔX: {fromMm(dx, unit)} · ΔY:{' '}
-                      {fromMm(dy, unit)} · {angle.toFixed(1)}°
-                    </div>
-                  );
-                })()}
-              </div>
-            )}
-
-            {isDragOver && (
-              <div className="pointer-events-none absolute inset-0 z-30 bg-[#2563EB]/10 border-2 border-dashed border-[#2563EB] flex items-center justify-center">
-                <div className="bg-white border border-slate-200 px-4 py-2.5 rounded-lg shadow-sm">
-                  <p className="text-sm font-medium text-[#1E40AF]">
-                    Suelta las imágenes aquí
-                  </p>
-                </div>
               </div>
             )}
           </div>
@@ -3410,7 +4416,10 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
       </div>
 
       {/* Bottom Workspace Zoom & Navigation Status Bar */}
-      <div className="h-8 bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 px-3 flex items-center justify-between gap-3 text-[11px] text-slate-600 dark:text-slate-300 shrink-0 select-none">
+      <div
+        data-no-context-menu="true"
+        className="h-8 bg-gradient-to-r from-white via-[#FAF8FF] to-white dark:from-[#0B0B0F] dark:via-[#0E0E14] dark:to-[#0B0B0F] border-t border-[#EDE9FE]/80 dark:border-[#252531] px-3 flex items-center justify-between gap-3 text-[11px] text-slate-600 dark:text-slate-300 shrink-0 select-none"
+      >
         <div className="flex items-center gap-2.5 font-mono tabular-nums truncate">
           <span>
             Página {pageNumber} de {totalPages}

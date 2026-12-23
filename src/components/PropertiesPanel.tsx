@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlignCenter,
   AlignCenterHorizontal,
@@ -36,6 +36,7 @@ import {
 import {
   DEFAULT_IMAGE_ADJUSTMENTS,
   detectOrientationLabel,
+  getAssetObjectUrl,
 } from '../lib/imageUtils';
 import {
   createUniformMargins,
@@ -43,8 +44,15 @@ import {
   PAPER_PRESETS,
   toMm,
 } from '../lib/paperFormats';
-import { AVAILABLE_FONTS, FONT_SIZES_PT } from '../lib/textStyles';
 import {
+  HEADER_STYLE_PRESETS,
+  normalizeHeaderFooterSettings,
+  PAGE_NUMBER_FORMAT_OPTIONS,
+} from '../lib/headerFooterUtils';
+import { FONT_SIZES_PT } from '../lib/textStyles';
+import { buildHtmlFromTextTemplateMeta } from '../lib/textTemplates';
+import {
+  isCuadroShape,
   isLineLikeShape,
   normalizeCornerRadiiMm,
 } from '../lib/vectorLibrary';
@@ -59,17 +67,29 @@ import {
   type CornerRadiiMm,
   type CustomColorPalette,
   type FillStyle,
+  type HeaderFooterSettings,
   type ImageAnchorMode,
+  type ImageAsset,
   type ImageWrapMode,
-  type MarginsMm,
   type PageDocument,
   type PageElement,
+  type PageNumberFormat,
+  type PageNumberPosition,
+  type PageShapeElement,
+  type PageTextElement,
   type PaperOrientation,
   type PaperPresetId,
+  type ShapeImageFill,
+  type TextTemplateField,
   type UnitType,
 } from '../types/print';
-import { ColorWheelPicker } from './ColorWheelPicker';
+import {
+  ColorWheelPicker,
+  fillStyleToCss,
+  parseCssToFillStyle,
+} from './ColorWheelPicker';
 import type { AlignAction } from './EditorToolbar';
+import { FontFamilyPicker } from './FontFamilyPicker';
 import type {
   ActiveTextFormatState,
   RichTextCommandApi,
@@ -116,11 +136,15 @@ interface PropertiesPanelProps {
     >,
     applyToAllPages?: boolean
   ) => void;
+  projectHeaderFooter?: HeaderFooterSettings;
+  onUpdateProjectHeaderFooter?: (hf: HeaderFooterSettings) => void;
+  onUpdatePageDocument?: (patch: Partial<PageDocument>) => void;
+  onOpenLabelEditor?: () => void;
   onRecordRecentColor: (hex: string) => void;
   onAddFavoriteColor: (hex: string) => void;
   onSaveCustomPalettes?: (palettes: CustomColorPalette[]) => void;
   onActivateEyedropper?: () => void;
-  onEditTextBox?: (elementId: string) => void;
+  onEditTextBox?: (elementId: string, selectAll?: boolean) => void;
   onEditVectorNodes?: (elementId: string) => void;
   onFlipSelected?: (axis: 'x' | 'y') => void;
   onSaveElementAsImage?: (el: PageElement) => void;
@@ -135,7 +159,126 @@ interface PropertiesPanelProps {
   onDuplicateSelected?: () => void;
   onDeleteSelected?: () => void;
   onChangeImageWrapMode?: (elementId: string, mode: ImageWrapMode) => void;
+  assets?: ImageAsset[];
+  onImportCuadroImageFile?: (shapeId: string, file: File) => void | Promise<void>;
 }
+
+const ColorField: React.FC<{
+  value: string;
+  onChange: (cssColor: string) => void;
+  onClear?: () => void;
+  clearLabel?: string;
+  allowGradient?: boolean;
+  recentColors?: string[];
+  favoriteColors?: string[];
+  customPalettes?: CustomColorPalette[];
+  onRecordRecentColor?: (hex: string) => void;
+  onAddFavoriteColor?: (hex: string) => void;
+  onSaveCustomPalettes?: (palettes: CustomColorPalette[]) => void;
+  onActivateEyedropper?: () => void;
+}> = ({
+  value,
+  onChange,
+  onClear,
+  clearLabel = 'Sin',
+  allowGradient = false,
+  recentColors,
+  favoriteColors,
+  customPalettes,
+  onRecordRecentColor,
+  onAddFavoriteColor,
+  onSaveCustomPalettes,
+  onActivateEyedropper,
+}) => {
+  const [open, setOpen] = useState(false);
+  const isNone = !value || value === 'transparent';
+  const isGrad = !isNone && value.includes('gradient(');
+  const displayCss = isNone ? '#000000' : value;
+  const parsedFill = useMemo(
+    () =>
+      isNone
+        ? ({ type: 'none', color: '#000000' } as FillStyle)
+        : parseCssToFillStyle(displayCss),
+    [isNone, displayCss]
+  );
+
+  return (
+    <div className="relative w-full">
+      <div className="flex items-center gap-1.5 w-full">
+        <button
+          type="button"
+          onClick={() => setOpen((prev) => !prev)}
+          className="flex-1 h-7 px-2 rounded-lg border border-slate-200 dark:border-[#252531] bg-white dark:bg-[#121218] flex items-center gap-2 cursor-pointer hover:border-[var(--layco-accent)] transition-colors shadow-2xs"
+        >
+          <span
+            className="w-4 h-4 rounded-sm border border-slate-300 dark:border-[#2E2E3D] shrink-0"
+            style={{
+              backgroundColor: isNone || isGrad ? 'transparent' : displayCss,
+              backgroundImage: isNone
+                ? 'linear-gradient(45deg, #ccc 25%, transparent 25%), linear-gradient(-45deg, #ccc 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #ccc 75%), linear-gradient(-45deg, transparent 75%, #ccc 75%)'
+                : isGrad
+                  ? displayCss
+                  : undefined,
+              backgroundSize: isNone ? '6px 6px' : undefined,
+            }}
+          />
+          <span className="font-mono text-[11px] text-slate-700 dark:text-slate-200 truncate uppercase">
+            {isNone ? 'Ninguno' : isGrad ? 'Degradado' : displayCss}
+          </span>
+        </button>
+
+        {onClear && (
+          <button
+            type="button"
+            onClick={onClear}
+            className="h-7 px-2 rounded-lg border border-slate-200 dark:border-[#252531] text-[10px] text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-[#191922] cursor-pointer"
+          >
+            {clearLabel}
+          </button>
+        )}
+      </div>
+
+      {open && (
+        <div className="fixed sm:absolute top-8 right-0 left-auto w-[252px] z-50 p-2.5 rounded-xl border border-slate-200 dark:border-[#252531] bg-white dark:bg-[#0B0B0F] shadow-2xl space-y-2">
+          <div className="flex items-center justify-between pb-1 border-b border-slate-100 dark:border-[#252531]">
+            <span className="text-[10px] font-semibold text-slate-600 dark:text-slate-200">
+              {allowGradient ? 'Color, degradado y gotero' : 'Selector de color en vivo'}
+            </span>
+            <button
+              type="button"
+              onClick={() => setOpen(false)}
+              className="p-0.5 rounded hover:bg-slate-100 dark:hover:bg-[#191922] text-slate-400 hover:text-slate-600 dark:hover:text-white cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+          <ColorWheelPicker
+            value={parsedFill}
+            allowGradient={allowGradient}
+            recentColors={recentColors}
+            favoriteColors={favoriteColors}
+            customPalettes={customPalettes}
+            onChange={(next) => {
+              if (next.type === 'none') {
+                if (onClear) onClear();
+                else onChange('transparent');
+              } else if (next.type === 'linear' || next.type === 'radial') {
+                onChange(fillStyleToCss(next));
+              } else {
+                onChange(next.color);
+              }
+            }}
+            onRecordRecentColor={onRecordRecentColor}
+            onAddFavoriteColor={onAddFavoriteColor}
+            onSaveCustomPalettes={onSaveCustomPalettes}
+            onActivateEyedropper={onActivateEyedropper}
+            allowNone={Boolean(onClear)}
+          />
+        </div>
+      )}
+    </div>
+  );
+};
 
 const SectionBlock: React.FC<{
   title: string;
@@ -144,7 +287,7 @@ const SectionBlock: React.FC<{
 }> = ({ title, defaultOpen = true, children }) => {
   const [open, setOpen] = useState(defaultOpen);
   return (
-    <div className="border-b border-[#EDE9FE] dark:border-slate-800 pb-3 last:border-b-0">
+    <div className="border-b border-[#EDE9FE] dark:border-[#252531] pb-3 last:border-b-0">
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
@@ -209,24 +352,43 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
   onDuplicateSelected,
   onDeleteSelected,
   onChangeImageWrapMode,
+  projectHeaderFooter,
+  onUpdateProjectHeaderFooter,
+  onUpdatePageDocument,
+  onOpenLabelEditor,
+  assets = [],
+  onImportCuadroImageFile,
 }) => {
   const [applyPaperToAll, setApplyPaperToAll] = useState(false);
   const [lockCornersUniform, setLockCornersUniform] = useState(true);
+  const [templatePanelTab, setTemplatePanelTab] = useState<'template' | 'normal'>('template');
+  const [hfNumQuery, setHfNumQuery] = useState('');
+  const [cuadroAssetPickerOpen, setCuadroAssetPickerOpen] = useState(false);
+  const [cuadroThumbUrls, setCuadroThumbUrls] = useState<Record<string, string>>({});
+  const cuadroFileInputRef = useRef<HTMLInputElement | null>(null);
 
-  if (collapsed) {
-    return (
-      <aside className="w-10 bg-white dark:bg-slate-900 border-l border-[#EDE9FE] dark:border-slate-800 flex flex-col items-center py-2.5 gap-2 shrink-0">
-        <button
-          type="button"
-          onClick={onToggleCollapse}
-          title="Mostrar propiedades"
-          className="p-1.5 rounded-lg text-[#6D28D9] hover:bg-[#F5F3FF] dark:hover:bg-slate-800 cursor-pointer"
-        >
-          <SlidersHorizontal className="w-4 h-4" />
-        </button>
-      </aside>
-    );
-  }
+  useEffect(() => {
+    if (!cuadroAssetPickerOpen || assets.length === 0) return;
+    let active = true;
+    const loadThumbs = async () => {
+      const entries = await Promise.all(
+        assets.slice(0, 24).map(async (asset) => {
+          const url = await getAssetObjectUrl(asset.id);
+          return [asset.id, url ?? ''] as const;
+        })
+      );
+      if (!active) return;
+      const map: Record<string, string> = {};
+      for (const [id, url] of entries) {
+        if (url) map[id] = url;
+      }
+      setCuadroThumbUrls(map);
+    };
+    loadThumbs();
+    return () => {
+      active = false;
+    };
+  }, [cuadroAssetPickerOpen, assets]);
 
   const primary = selectedElements.length === 1 ? selectedElements[0] : null;
   const primaryImage = primary && isImageElement(primary) ? primary : null;
@@ -234,23 +396,63 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
   const primaryIcon = primary && isIconElement(primary) ? primary : null;
   const primaryDrawing = primary && isDrawingElement(primary) ? primary : null;
   const primaryText = primary && isTextElement(primary) ? primary : null;
+  const templateTargetText: PageTextElement | null =
+    primaryText?.textTemplateMeta
+      ? primaryText
+      : primary?.groupId
+        ? (page.elements.find(
+            (el): el is PageTextElement =>
+              isTextElement(el) &&
+              el.groupId === primary.groupId &&
+              Boolean(el.textTemplateMeta)
+          ) ?? null)
+        : null;
+
+  const templateSiblingShapes: PageShapeElement[] = useMemo(() => {
+    if (!templateTargetText?.groupId) return [];
+    return page.elements.filter(
+      (el): el is PageShapeElement =>
+        isShapeElement(el) && el.groupId === templateTargetText.groupId
+    );
+  }, [page.elements, templateTargetText?.groupId]);
+
+  useEffect(() => {
+    setTemplatePanelTab('template');
+  }, [templateTargetText?.id]);
+
+  if (collapsed) {
+    return (
+      <aside className="w-10 bg-white dark:bg-[#0B0B0F] border-l border-[#EDE9FE] dark:border-[#252531] flex flex-col items-center py-2.5 gap-2 shrink-0">
+        <button
+          type="button"
+          onClick={onToggleCollapse}
+          title="Mostrar propiedades"
+          className="p-1.5 rounded-lg layco-accent-text hover:bg-[#F5F3FF] dark:hover:bg-[#191922] dark:hover:bg-[#191922] cursor-pointer"
+        >
+          <SlidersHorizontal className="w-4 h-4" />
+        </button>
+      </aside>
+    );
+  }
 
   const isTextContext =
     textEditingTarget !== 'none' || Boolean(primaryText);
   const isEditingInlineText = textEditingTarget !== 'none';
+  const showTemplateTab =
+    Boolean(templateTargetText?.textTemplateMeta) && templatePanelTab === 'template';
 
-  const ensureTextEditable = (cb: () => void) => {
+  const ensureTextEditable = (cb: () => void, selectAllIfInactive = true) => {
     if (textEditingTarget !== 'none') {
       cb();
       return;
     }
     if (primaryText && onEditTextBox) {
-      onEditTextBox(primaryText.id);
-      setTimeout(cb, 60);
+      onEditTextBox(primaryText.id, selectAllIfInactive);
+      setTimeout(cb, 75);
       return;
     }
     onToggleDocumentBodyMode();
-    setTimeout(cb, 60);
+    setTimeout(cb, 75);
   };
 
   const updateDimension = (axis: 'width' | 'height', displayVal: number) => {
@@ -338,17 +540,36 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
 
   const adj = primaryImage?.adjustments ?? DEFAULT_IMAGE_ADJUSTMENTS;
 
+  const updateTemplateField = (
+    targetEl: PageTextElement,
+    fieldKey: string,
+    patch: Partial<TextTemplateField>
+  ) => {
+    onUpdateSelectedElement(targetEl.id, (el) => {
+      if (!isTextElement(el) || !el.textTemplateMeta) return el;
+      const nextFields = el.textTemplateMeta.fields.map((f) =>
+        f.key === fieldKey ? { ...f, ...patch } : f
+      );
+      const nextMeta = { ...el.textTemplateMeta, fields: nextFields };
+      return {
+        ...el,
+        textTemplateMeta: nextMeta,
+        html: buildHtmlFromTextTemplateMeta(nextMeta),
+      };
+    });
+  };
+
   return (
-    <aside className="w-[276px] bg-white dark:bg-slate-900 border-l border-[#EDE9FE] dark:border-slate-800 flex flex-col shrink-0 h-full select-none">
+    <aside className="w-[276px] bg-gradient-to-b from-white via-[#FEFDFF] to-[#F8F6FE] dark:from-[#0B0B0F] dark:via-[#0B0B0F] dark:to-[#07070A] border-l border-[#EDE9FE]/80 dark:border-[#252531] flex flex-col shrink-0 h-full select-none">
       {/* Contextual Header */}
-      <div className="h-11 px-3.5 border-b border-[#EDE9FE] dark:border-slate-800 flex items-center justify-between shrink-0">
+      <div className="h-11 px-3.5 border-b border-[#EDE9FE]/70 dark:border-[#252531] bg-gradient-to-r from-white to-[#FAF8FF] dark:from-[#0B0B0F] dark:to-[#121218] flex items-center justify-between shrink-0">
         <div className="flex items-center gap-2 min-w-0">
-          <Sparkles className="w-4 h-4 text-[#6D28D9] shrink-0" />
+          <Sparkles className="w-4 h-4 layco-accent-text shrink-0" />
           <div className="min-w-0">
             <h2 className="text-xs font-bold text-slate-900 dark:text-white leading-tight">
               Propiedades
             </h2>
-            <p className="text-[10px] text-[#6D28D9] dark:text-violet-300 truncate leading-tight">
+            <p className="text-[10px] layco-accent-text truncate leading-tight">
               {contextSubtitle}
             </p>
           </div>
@@ -357,7 +578,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
           type="button"
           onClick={onToggleCollapse}
           title="Ocultar propiedades"
-          className="p-1 rounded-md text-slate-400 hover:text-slate-700 hover:bg-[#F5F3FF] dark:hover:bg-slate-800 cursor-pointer"
+          className="p-1 rounded-md text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-[#F5F3FF] dark:hover:bg-[#191922] cursor-pointer"
         >
           <X className="w-4 h-4" />
         </button>
@@ -365,13 +586,256 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
 
       {/* Contextual Body */}
       <div className="flex-1 overflow-y-auto px-3.5 py-3 space-y-3 text-xs">
+        {/* Split Header Tabs when editing a composite text template (e.g. Signature, Letterhead, Stamp) */}
+        {templateTargetText?.textTemplateMeta && (
+          <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#F5F3FF] dark:bg-[#121218] border border-[#EDE9FE] dark:border-[#252531]">
+            <button
+              type="button"
+              onClick={() => setTemplatePanelTab('template')}
+              className={`h-7 rounded-lg text-[11px] font-semibold cursor-pointer transition-all ${
+                templatePanelTab === 'template'
+                  ? 'bg-white dark:bg-[#1F1F2B] layco-accent-text shadow-xs'
+                  : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-white'
+              }`}
+            >
+              Plantilla
+            </button>
+            <button
+              type="button"
+              onClick={() => setTemplatePanelTab('normal')}
+              className={`h-7 rounded-lg text-[11px] font-semibold cursor-pointer transition-all ${
+                templatePanelTab === 'normal'
+                  ? 'bg-white dark:bg-[#1F1F2B] layco-accent-text shadow-xs'
+                  : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-white'
+              }`}
+            >
+              Normal
+            </button>
+          </div>
+        )}
+
+        {/* PLANTILLA TAB: Structured Fields + Sibling Vector Line/Shape Controls */}
+        {showTemplateTab && templateTargetText?.textTemplateMeta && (
+          <>
+            <SectionBlock title={templateTargetText.textTemplateMeta.title}>
+              <p className="text-[10px] text-slate-500 dark:text-slate-400 leading-snug">
+                Llena cada campo automáticamente sin desalinear la plantilla ni mover su línea vectorizada.
+              </p>
+              <div className="space-y-2.5">
+                {templateTargetText.textTemplateMeta.fields.map((field) => (
+                  <div
+                    key={field.key}
+                    className="p-2.5 rounded-xl border border-slate-200 dark:border-[#252531] bg-slate-50/70 dark:bg-[#121218] space-y-2"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10px] font-semibold text-slate-800 dark:text-slate-100">
+                        {field.label}
+                      </span>
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          title="Negrita"
+                          onClick={() =>
+                            updateTemplateField(templateTargetText, field.key, {
+                              bold: !field.bold,
+                            })
+                          }
+                          className={`w-5.5 h-5.5 rounded border flex items-center justify-center cursor-pointer ${
+                            field.bold
+                              ? 'layco-pill-active'
+                              : 'border-slate-200 dark:border-[#252531] text-slate-500'
+                          }`}
+                        >
+                          <Bold className="w-3 h-3" />
+                        </button>
+                        <button
+                          type="button"
+                          title="Cursiva"
+                          onClick={() =>
+                            updateTemplateField(templateTargetText, field.key, {
+                              italic: !field.italic,
+                            })
+                          }
+                          className={`w-5.5 h-5.5 rounded border flex items-center justify-center cursor-pointer ${
+                            field.italic
+                              ? 'layco-pill-active'
+                              : 'border-slate-200 dark:border-[#252531] text-slate-500'
+                          }`}
+                        >
+                          <Italic className="w-3 h-3" />
+                        </button>
+                      </div>
+                    </div>
+
+                    <input
+                      type="text"
+                      value={field.value}
+                      onChange={(e) =>
+                        updateTemplateField(templateTargetText, field.key, {
+                          value: e.target.value,
+                        })
+                      }
+                      className="w-full h-7 px-2 rounded-lg border border-slate-200 dark:border-[#252531] bg-white dark:bg-[#0B0B0F] text-[11px] text-slate-900 dark:text-slate-100"
+                    />
+
+                    <div className="grid grid-cols-3 gap-1.5 items-center">
+                      <div className="col-span-2">
+                        <FontFamilyPicker
+                          value={field.fontFamily}
+                          compact
+                          onChange={(fam) =>
+                            updateTemplateField(templateTargetText, field.key, {
+                              fontFamily: fam,
+                            })
+                          }
+                        />
+                      </div>
+                      <input
+                        type="number"
+                        min="6"
+                        max="72"
+                        step="0.5"
+                        value={field.fontSizePt}
+                        onChange={(e) =>
+                          updateTemplateField(templateTargetText, field.key, {
+                            fontSizePt: Math.max(6, parseFloat(e.target.value) || 10),
+                          })
+                        }
+                        className="h-6.5 px-1.5 rounded-md border border-slate-200 dark:border-[#252531] bg-white dark:bg-[#0B0B0F] text-[10px] font-mono tabular-nums text-slate-900 dark:text-slate-100"
+                      />
+                    </div>
+
+                    <ColorField
+                      value={field.color || '#000000'}
+                      allowGradient={true}
+                      recentColors={settings.recentColors}
+                      favoriteColors={settings.favoriteColors}
+                      customPalettes={settings.customPalettes}
+                      onChange={(cssColor) =>
+                        updateTemplateField(templateTargetText, field.key, {
+                          color: cssColor,
+                        })
+                      }
+                      onRecordRecentColor={onRecordRecentColor}
+                      onAddFavoriteColor={onAddFavoriteColor}
+                      onSaveCustomPalettes={onSaveCustomPalettes}
+                      onActivateEyedropper={onActivateEyedropper}
+                    />
+                  </div>
+                ))}
+              </div>
+            </SectionBlock>
+
+            {templateSiblingShapes.length > 0 && (
+              <SectionBlock title="Línea o barra separadora del bloque">
+                {templateSiblingShapes.map((shp) => (
+                  <div
+                    key={shp.id}
+                    className="p-2 rounded-xl border border-slate-200 dark:border-[#252531] bg-slate-50/70 dark:bg-[#121218] space-y-2"
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10.5px] font-semibold text-slate-700 dark:text-slate-200">
+                        {shp.name}
+                      </span>
+                      <label className="inline-flex items-center gap-1 text-[10px] text-slate-500 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={shp.visible !== false}
+                          onChange={(e) =>
+                            onUpdateSelectedElement(shp.id, (el) => ({
+                              ...el,
+                              visible: e.target.checked,
+                            }))
+                          }
+                        />
+                        <span>Visible</span>
+                      </label>
+                    </div>
+                    <PropRow label="Color">
+                      <ColorField
+                        value={
+                          isLineLikeShape(shp.shapeType)
+                            ? shp.stroke?.color || '#000000'
+                            : shp.fill?.color || '#000000'
+                        }
+                        recentColors={settings.recentColors}
+                        favoriteColors={settings.favoriteColors}
+                        customPalettes={settings.customPalettes}
+                        onChange={(hex) =>
+                          onUpdateSelectedElement(shp.id, (el) =>
+                            isShapeElement(el)
+                              ? isLineLikeShape(el.shapeType)
+                                ? { ...el, stroke: { ...el.stroke, color: hex } }
+                                : { ...el, fill: { ...el.fill, type: 'solid' as const, color: hex } }
+                              : el
+                          )
+                        }
+                        onRecordRecentColor={onRecordRecentColor}
+                        onAddFavoriteColor={onAddFavoriteColor}
+                        onSaveCustomPalettes={onSaveCustomPalettes}
+                        onActivateEyedropper={onActivateEyedropper}
+                      />
+                    </PropRow>
+                    {isLineLikeShape(shp.shapeType) && (
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <label>
+                          <span className="text-[9.5px] text-slate-500">Largo (mm)</span>
+                          <input
+                            type="number"
+                            min="10"
+                            max="260"
+                            step="2"
+                            value={Math.round(shp.widthMm)}
+                            onChange={(e) =>
+                              onUpdateSelectedElement(shp.id, (el) => ({
+                                ...el,
+                                widthMm: Math.max(10, parseFloat(e.target.value) || 60),
+                              }))
+                            }
+                            className="mt-0.5 w-full h-6.5 px-1.5 rounded-md border border-slate-200 dark:border-[#252531] bg-white dark:bg-[#0B0B0F] font-mono text-[10px]"
+                          />
+                        </label>
+                        <label>
+                          <span className="text-[9.5px] text-slate-500">Grosor (mm)</span>
+                          <input
+                            type="number"
+                            min="0.2"
+                            max="6"
+                            step="0.1"
+                            value={shp.stroke.widthMm}
+                            onChange={(e) =>
+                              onUpdateSelectedElement(shp.id, (el) =>
+                                isShapeElement(el)
+                                  ? {
+                                      ...el,
+                                      stroke: {
+                                        ...el.stroke,
+                                        enabled: true,
+                                        widthMm: Math.max(0.2, parseFloat(e.target.value) || 0.5),
+                                      },
+                                    }
+                                  : el
+                              )
+                            }
+                            className="mt-0.5 w-full h-6.5 px-1.5 rounded-md border border-slate-200 dark:border-[#252531] bg-white dark:bg-[#0B0B0F] font-mono text-[10px]"
+                          />
+                        </label>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </SectionBlock>
+            )}
+          </>
+        )}
+
         {/* ==================== 1. TEXT CONTEXT ==================== */}
-        {isTextContext && (
+        {!showTemplateTab && isTextContext && (
           <>
             {primaryText && !isEditingInlineText && (
               <button
                 type="button"
-                onClick={() => onEditTextBox?.(primaryText.id)}
+                onClick={() => onEditTextBox?.(primaryText.id, false)}
                 className="w-full h-8 px-3 rounded-xl layco-accent-btn font-semibold cursor-pointer"
               >
                 Editar texto en el lienzo
@@ -380,22 +844,15 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
 
             <SectionBlock title="Tipografía">
               <PropRow label="Familia">
-                <select
+                <FontFamilyPicker
                   value={activeTextFormat.fontFamily}
-                  onChange={(e) => {
-                    const fam = e.target.value;
-                    ensureTextEditable(() =>
-                      onRichTextCommand((api) => api.setFontFamily(fam))
-                    );
-                  }}
-                  className="w-full h-7 px-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-[11px]"
-                >
-                  {AVAILABLE_FONTS.map((f) => (
-                    <option key={f.label} value={f.value}>
-                      {f.label}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(fam) =>
+                    ensureTextEditable(
+                      () => onRichTextCommand((api) => api.setFontFamily(fam)),
+                      true
+                    )
+                  }
+                />
               </PropRow>
 
               <PropRow label="Tamaño">
@@ -403,11 +860,12 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                   value={activeTextFormat.fontSizePt}
                   onChange={(e) => {
                     const pt = Number(e.target.value) || 12;
-                    ensureTextEditable(() =>
-                      onRichTextCommand((api) => api.setFontSizePt(pt))
+                    ensureTextEditable(
+                      () => onRichTextCommand((api) => api.setFontSizePt(pt)),
+                      true
                     );
                   }}
-                  className="w-full h-7 px-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-[11px] font-mono tabular-nums"
+                  className="w-full h-7 px-2 rounded-lg border border-slate-200 dark:border-[#252531] bg-white dark:bg-[#121218] text-[11px] font-mono tabular-nums"
                 >
                   {FONT_SIZES_PT.map((pt) => (
                     <option key={pt} value={pt}>
@@ -429,8 +887,8 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                     }
                     className={`h-7 rounded-lg border flex items-center justify-center cursor-pointer ${
                       activeTextFormat.bold
-                        ? 'border-[#6D28D9] bg-[#EDE9FE] text-[#6D28D9]'
-                        : 'border-slate-200 dark:border-slate-700 hover:bg-[#F5F3FF]'
+                        ? 'layco-pill-active'
+                        : 'border-slate-200 dark:border-[#252531] hover:bg-[#F5F3FF] dark:hover:bg-[#191922]'
                     }`}
                   >
                     <Bold className="w-3.5 h-3.5" />
@@ -445,8 +903,8 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                     }
                     className={`h-7 rounded-lg border flex items-center justify-center cursor-pointer ${
                       activeTextFormat.italic
-                        ? 'border-[#6D28D9] bg-[#EDE9FE] text-[#6D28D9]'
-                        : 'border-slate-200 dark:border-slate-700 hover:bg-[#F5F3FF]'
+                        ? 'layco-pill-active'
+                        : 'border-slate-200 dark:border-[#252531] hover:bg-[#F5F3FF] dark:hover:bg-[#191922]'
                     }`}
                   >
                     <Italic className="w-3.5 h-3.5" />
@@ -461,8 +919,8 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                     }
                     className={`h-7 rounded-lg border flex items-center justify-center cursor-pointer ${
                       activeTextFormat.underline
-                        ? 'border-[#6D28D9] bg-[#EDE9FE] text-[#6D28D9]'
-                        : 'border-slate-200 dark:border-slate-700 hover:bg-[#F5F3FF]'
+                        ? 'layco-pill-active'
+                        : 'border-slate-200 dark:border-[#252531] hover:bg-[#F5F3FF] dark:hover:bg-[#191922]'
                     }`}
                   >
                     <Underline className="w-3.5 h-3.5" />
@@ -471,50 +929,45 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
               </PropRow>
 
               <PropRow label="Color de texto">
-                <input
-                  type="color"
-                  value={activeTextFormat.color || '#1E293B'}
-                  onChange={(e) => {
-                    const hex = e.target.value;
+                <ColorField
+                  value={activeTextFormat.color || '#000000'}
+                  allowGradient={true}
+                  recentColors={settings.recentColors}
+                  favoriteColors={settings.favoriteColors}
+                  customPalettes={settings.customPalettes}
+                  onChange={(hex) => {
                     ensureTextEditable(() =>
                       onRichTextCommand((api) => api.setTextColor(hex))
                     );
                   }}
-                  className="w-full h-7 rounded-lg border border-slate-200 dark:border-slate-700 cursor-pointer"
+                  onRecordRecentColor={onRecordRecentColor}
+                  onAddFavoriteColor={onAddFavoriteColor}
+                  onSaveCustomPalettes={onSaveCustomPalettes}
+                  onActivateEyedropper={onActivateEyedropper}
                 />
               </PropRow>
 
               <PropRow label="Resaltado">
-                <div className="flex items-center gap-1 w-full">
-                  <input
-                    type="color"
-                    value={
-                      activeTextFormat.highlightColor &&
-                      activeTextFormat.highlightColor !== 'transparent'
-                        ? activeTextFormat.highlightColor
-                        : '#EDE9FE'
-                    }
-                    onChange={(e) => {
-                      const hex = e.target.value;
-                      ensureTextEditable(() =>
-                        onRichTextCommand((api) => api.setHighlightColor(hex))
-                      );
-                    }}
-                    className="flex-1 h-7 rounded-lg border border-slate-200 dark:border-slate-700 cursor-pointer"
-                  />
-                  <button
-                    type="button"
-                    title="Quitar resaltado"
-                    onClick={() =>
-                      ensureTextEditable(() =>
-                        onRichTextCommand((api) => api.setHighlightColor(null))
-                      )
-                    }
-                    className="h-7 px-2 rounded-lg border border-slate-200 dark:border-slate-700 text-[10px] hover:bg-slate-50 cursor-pointer"
-                  >
-                    Sin
-                  </button>
-                </div>
+                <ColorField
+                  value={activeTextFormat.highlightColor || 'transparent'}
+                  recentColors={settings.recentColors}
+                  favoriteColors={settings.favoriteColors}
+                  customPalettes={settings.customPalettes}
+                  onChange={(hex) => {
+                    ensureTextEditable(() =>
+                      onRichTextCommand((api) => api.setHighlightColor(hex))
+                    );
+                  }}
+                  onClear={() => {
+                    ensureTextEditable(() =>
+                      onRichTextCommand((api) => api.setHighlightColor(null))
+                    );
+                  }}
+                  onRecordRecentColor={onRecordRecentColor}
+                  onAddFavoriteColor={onAddFavoriteColor}
+                  onSaveCustomPalettes={onSaveCustomPalettes}
+                  onActivateEyedropper={onActivateEyedropper}
+                />
               </PropRow>
             </SectionBlock>
 
@@ -522,37 +975,29 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
               {primaryText ? (
                 <>
                   <PropRow label="Color de fondo">
-                    <div className="flex items-center gap-1 w-full">
-                      <input
-                        type="color"
-                        value={
-                          primaryText.backgroundColor &&
-                          primaryText.backgroundColor !== 'transparent'
-                            ? primaryText.backgroundColor
-                            : '#F5F3FF'
-                        }
-                        onChange={(e) => {
-                          const hex = e.target.value;
-                          onUpdateSelectedElement(primaryText.id, (el) =>
-                            isTextElement(el) ? { ...el, backgroundColor: hex } : el
-                          );
-                        }}
-                        className="flex-1 h-7 rounded-lg border border-slate-200 dark:border-slate-700 cursor-pointer"
-                      />
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onUpdateSelectedElement(primaryText.id, (el) =>
-                            isTextElement(el)
-                              ? { ...el, backgroundColor: 'transparent' }
-                              : el
-                          )
-                        }
-                        className="h-7 px-2 rounded-lg border border-slate-200 dark:border-slate-700 text-[10px] cursor-pointer"
-                      >
-                        Sin
-                      </button>
-                    </div>
+                    <ColorField
+                      value={primaryText.backgroundColor || 'transparent'}
+                      allowGradient={true}
+                      recentColors={settings.recentColors}
+                      favoriteColors={settings.favoriteColors}
+                      customPalettes={settings.customPalettes}
+                      onChange={(hex) => {
+                        onUpdateSelectedElement(primaryText.id, (el) =>
+                          isTextElement(el) ? { ...el, backgroundColor: hex } : el
+                        );
+                      }}
+                      onClear={() => {
+                        onUpdateSelectedElement(primaryText.id, (el) =>
+                          isTextElement(el)
+                            ? { ...el, backgroundColor: 'transparent' }
+                            : el
+                        );
+                      }}
+                      onRecordRecentColor={onRecordRecentColor}
+                      onAddFavoriteColor={onAddFavoriteColor}
+                      onSaveCustomPalettes={onSaveCustomPalettes}
+                      onActivateEyedropper={onActivateEyedropper}
+                    />
                   </PropRow>
                   <div>
                     <div className="flex justify-between text-[11px] mb-1">
@@ -574,37 +1019,24 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                           opacity: Number(e.target.value) / 100,
                         }))
                       }
-                      className="w-full accent-[#6D28D9] cursor-pointer"
+                      className="w-full accent-[var(--layco-accent)] cursor-pointer"
                     />
                   </div>
                 </>
               ) : (
                 <PropRow label="Fondo párrafo">
-                  <div className="flex items-center gap-1 w-full">
-                    <input
-                      type="color"
-                      value={
-                        activeTextFormat.paragraphBgColor &&
-                        activeTextFormat.paragraphBgColor !== 'transparent'
-                          ? activeTextFormat.paragraphBgColor
-                          : '#F5F3FF'
-                      }
-                      onChange={(e) => {
-                        const hex = e.target.value;
-                        onRichTextCommand((api) => api.setParagraphBackground(hex));
-                      }}
-                      className="flex-1 h-7 rounded-lg border border-slate-200 dark:border-slate-700 cursor-pointer"
-                    />
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onRichTextCommand((api) => api.setParagraphBackground(null))
-                      }
-                      className="h-7 px-2 rounded-lg border border-slate-200 dark:border-slate-700 text-[10px] cursor-pointer"
-                    >
-                      Sin
-                    </button>
-                  </div>
+                  <ColorField
+                    value={activeTextFormat.paragraphBgColor || 'transparent'}
+                    onChange={(hex) => {
+                      onRichTextCommand((api) => api.setParagraphBackground(hex));
+                    }}
+                    onClear={() => {
+                      onRichTextCommand((api) => api.setParagraphBackground(null));
+                    }}
+                    onRecordRecentColor={onRecordRecentColor}
+                    onAddFavoriteColor={onAddFavoriteColor}
+                    onActivateEyedropper={onActivateEyedropper}
+                  />
                 </PropRow>
               )}
             </SectionBlock>
@@ -619,7 +1051,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                       onRichTextCommand((api) => api.setLineHeight(lh))
                     );
                   }}
-                  className="w-full h-7 px-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 font-mono text-[11px]"
+                  className="w-full h-7 px-2 rounded-lg border border-slate-200 dark:border-[#252531] bg-white dark:bg-[#121218] font-mono text-[11px]"
                 >
                   {[1.0, 1.15, 1.35, 1.5, 1.75, 2.0].map((v) => (
                     <option key={v} value={v}>
@@ -647,7 +1079,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                       )
                     );
                   }}
-                  className="w-full h-7 px-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 font-mono text-[11px] tabular-nums"
+                  className="w-full h-7 px-2 rounded-lg border border-slate-200 dark:border-[#252531] bg-white dark:bg-[#121218] font-mono text-[11px] tabular-nums"
                 />
               </PropRow>
 
@@ -672,8 +1104,8 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                       }
                       className={`h-7 rounded-lg border flex items-center justify-center cursor-pointer ${
                         activeTextFormat.align === align
-                          ? 'border-[#6D28D9] bg-[#EDE9FE] text-[#6D28D9]'
-                          : 'border-slate-200 dark:border-slate-700 hover:bg-[#F5F3FF]'
+                          ? 'layco-pill-active'
+                          : 'border-slate-200 dark:border-[#252531] hover:bg-[#F5F3FF] dark:hover:bg-[#191922]'
                       }`}
                     >
                       <Icon className="w-3.5 h-3.5" />
@@ -694,8 +1126,8 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                   }
                   className={`w-9 h-5 rounded-full transition-colors p-0.5 cursor-pointer ${
                     activeTextFormat.hasTextShadow
-                      ? 'bg-[#6D28D9]'
-                      : 'bg-slate-200 dark:bg-slate-700'
+                      ? 'bg-[var(--layco-accent)]'
+                      : 'bg-slate-200 dark:bg-[#252531]'
                   }`}
                 >
                   <span
@@ -716,8 +1148,8 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                   }
                   className={`w-9 h-5 rounded-full transition-colors p-0.5 cursor-pointer ${
                     activeTextFormat.hasTextOutline
-                      ? 'bg-[#6D28D9]'
-                      : 'bg-slate-200 dark:bg-slate-700'
+                      ? 'bg-[var(--layco-accent)]'
+                      : 'bg-slate-200 dark:bg-[#252531]'
                   }`}
                 >
                   <span
@@ -741,16 +1173,23 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                       onRichTextCommand((api) => api.setLetterSpacingPt(pt))
                     );
                   }}
-                  className="w-full h-7 px-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 font-mono text-[11px] tabular-nums"
+                  className="w-full h-7 px-2 rounded-lg border border-slate-200 dark:border-[#252531] bg-white dark:bg-[#121218] font-mono text-[11px] tabular-nums"
                 />
               </PropRow>
 
               {/* Live Specimen Preview Box (matching reference Aa) */}
-              <div className="mt-2 h-11 rounded-xl border border-[#E9D5FF] dark:border-violet-800 bg-linear-to-r from-[#F5F3FF] via-white to-[#F5F3FF] dark:from-slate-800 dark:to-slate-900 flex items-center justify-center overflow-hidden">
+              <div className="mt-2 h-11 rounded-xl border border-[#E9D5FF] dark:border-[#252531] bg-linear-to-r from-[#F5F3FF] via-white to-[#F5F3FF] dark:from-[#121218] dark:to-[#0B0B0F] flex items-center justify-center overflow-hidden">
                 <span
                   style={{
                     fontFamily: activeTextFormat.fontFamily,
-                    color: activeTextFormat.color || '#1E293B',
+                    ...(activeTextFormat.color?.includes('gradient(')
+                      ? {
+                          backgroundImage: activeTextFormat.color,
+                          WebkitBackgroundClip: 'text',
+                          backgroundClip: 'text',
+                          color: 'transparent',
+                        }
+                      : { color: activeTextFormat.color || '#000000' }),
                     fontWeight: activeTextFormat.bold ? 700 : 500,
                     fontStyle: activeTextFormat.italic ? 'italic' : 'normal',
                     textDecoration: activeTextFormat.underline
@@ -758,7 +1197,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                       : 'none',
                     letterSpacing: `${activeTextFormat.letterSpacingPt}pt`,
                     textShadow: activeTextFormat.hasTextShadow
-                      ? '0 2px 6px rgba(109, 40, 217, 0.45)'
+                      ? '0 2px 6px var(--layco-accent-glow)'
                       : 'none',
                   }}
                   className="text-lg"
@@ -782,7 +1221,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                       onChange={(e) =>
                         updateDimension('width', parseFloat(e.target.value) || 10)
                       }
-                      className="mt-0.5 w-full h-7 px-2 rounded-lg border border-slate-200 dark:border-slate-700 font-mono tabular-nums"
+                      className="mt-0.5 w-full h-7 px-2 rounded-lg border border-slate-200 dark:border-[#252531] dark:bg-[#121218] dark:text-slate-100 font-mono tabular-nums"
                     />
                   </label>
                   <label>
@@ -824,7 +1263,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
         )}
 
         {/* ==================== 2. IMAGE CONTEXT ==================== */}
-        {!isTextContext && primaryImage && (
+        {!showTemplateTab && !isTextContext && primaryImage && (
           <>
             <SectionBlock title="Dimensiones y recorte">
               <div className="flex items-center justify-between text-[11px] text-slate-500">
@@ -846,7 +1285,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                   }
                   className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] cursor-pointer ${
                     primaryImage.lockAspectRatio
-                      ? 'border-[#DDD6FE] bg-[#F5F3FF] text-[#6D28D9]'
+                      ? 'layco-pill-active'
                       : 'border-slate-200 text-slate-500'
                   }`}
                 >
@@ -955,7 +1394,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                       }}
                       className={`h-7 px-1 rounded-lg border text-[10px] font-medium truncate cursor-pointer transition-colors ${
                         active
-                          ? 'border-[#6D28D9] bg-[#EDE9FE] text-[#6D28D9] dark:bg-violet-950/60 dark:text-violet-200'
+                          ? 'layco-pill-active dark:bg-[var(--layco-accent-soft)] dark:text-white'
                           : 'border-slate-200 dark:border-slate-700 hover:bg-[#F5F3FF]'
                       }`}
                     >
@@ -978,7 +1417,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                       isImageElement(el) ? { ...el, anchorMode } : el
                     );
                   }}
-                  className="w-full h-7 px-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-[11px]"
+                  className="w-full h-7 px-2 rounded-lg border border-slate-200 dark:border-[#252531] dark:bg-[#121218] text-[11px]"
                 >
                   <option value="fixed">Fijo en página</option>
                   <option value="move-with-text">Mover con texto</option>
@@ -1061,7 +1500,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                     onClick={() => onFlipSelected('x')}
                     className={`h-7 rounded-lg border text-[11px] inline-flex items-center justify-center gap-1 cursor-pointer ${
                       primaryImage.flipX
-                        ? 'border-[#6D28D9] bg-[#F5F3FF] text-[#6D28D9]'
+                        ? 'layco-pill-active'
                         : 'border-slate-200 dark:border-slate-700'
                     }`}
                   >
@@ -1073,7 +1512,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                     onClick={() => onFlipSelected('y')}
                     className={`h-7 rounded-lg border text-[11px] inline-flex items-center justify-center gap-1 cursor-pointer ${
                       primaryImage.flipY
-                        ? 'border-[#6D28D9] bg-[#F5F3FF] text-[#6D28D9]'
+                        ? 'border-[#6D28D9] bg-[#F5F3FF] layco-accent-text'
                         : 'border-slate-200 dark:border-slate-700'
                     }`}
                   >
@@ -1180,22 +1619,25 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
               </div>
 
               {primaryImage.border?.enabled && (
-                <div className="grid grid-cols-3 gap-1.5">
-                  <input
-                    type="color"
-                    value={primaryImage.border.color}
-                    onChange={(e) =>
-                      onUpdateSelectedElement(primaryImage.id, (el) =>
-                        isImageElement(el)
-                          ? {
-                              ...el,
-                              border: { ...el.border!, color: e.target.value },
-                            }
-                          : el
-                      )
-                    }
-                    className="w-full h-7 rounded-lg border border-slate-200 cursor-pointer"
-                  />
+                <div className="grid grid-cols-3 gap-1.5 items-center">
+                  <div className="col-span-1">
+                    <ColorField
+                      value={primaryImage.border.color}
+                      onChange={(hex) =>
+                        onUpdateSelectedElement(primaryImage.id, (el) =>
+                          isImageElement(el)
+                            ? {
+                                ...el,
+                                border: { ...el.border!, color: hex },
+                              }
+                            : el
+                        )
+                      }
+                      onRecordRecentColor={onRecordRecentColor}
+                      onAddFavoriteColor={onAddFavoriteColor}
+                      onActivateEyedropper={onActivateEyedropper}
+                    />
+                  </div>
                   <input
                     type="number"
                     min="0.2"
@@ -1425,10 +1867,328 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
         )}
 
         {/* ==================== 3. SHAPE / ICON / DRAWING CONTEXT ==================== */}
-        {!isTextContext &&
+        {!showTemplateTab &&
+          !isTextContext &&
           primary &&
           (primaryShape || primaryIcon || primaryDrawing) && (
             <>
+              {primaryShape &&
+                (isCuadroShape(primaryShape.shapeType) ||
+                  Boolean(primaryShape.imageFill?.assetId)) && (
+                  <SectionBlock title="Imagen del cuadro">
+                    <input
+                      ref={cuadroFileInputRef}
+                      type="file"
+                      accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
+                      className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (file && onImportCuadroImageFile) {
+                          void onImportCuadroImageFile(primaryShape.id, file);
+                        }
+                        e.target.value = '';
+                      }}
+                    />
+
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => cuadroFileInputRef.current?.click()}
+                        className="h-7 px-2 rounded-lg layco-accent-btn text-[11px] font-medium cursor-pointer truncate"
+                      >
+                        {primaryShape.imageFill?.assetId ? 'Cambiar foto' : 'Subir foto'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setCuadroAssetPickerOpen((v) => !v)}
+                        className="h-7 px-2 rounded-lg border border-slate-200 dark:border-[#252531] hover:bg-slate-50 dark:hover:bg-[#191922] text-[11px] font-medium cursor-pointer truncate"
+                      >
+                        Desde Assets
+                      </button>
+                    </div>
+
+                    {cuadroAssetPickerOpen && (
+                      <div className="p-1.5 rounded-lg border border-slate-200 dark:border-[#252531] bg-slate-50 dark:bg-[#121218] max-h-40 overflow-y-auto">
+                        {assets.length === 0 ? (
+                          <p className="text-[10px] text-slate-400 text-center py-2">
+                            No hay fotos guardadas en Assets.
+                          </p>
+                        ) : (
+                          <div className="grid grid-cols-4 gap-1">
+                            {assets.slice(0, 36).map((a) => (
+                              <button
+                                key={a.id}
+                                type="button"
+                                title={a.name}
+                                onClick={() => {
+                                  const nextFill: ShapeImageFill = {
+                                    fit: primaryShape.imageFill?.fit ?? 'cover',
+                                    offsetX: primaryShape.imageFill?.offsetX ?? 0,
+                                    offsetY: primaryShape.imageFill?.offsetY ?? 0,
+                                    zoom: primaryShape.imageFill?.zoom ?? 1,
+                                    rotationDeg: primaryShape.imageFill?.rotationDeg ?? 0,
+                                    flipX: primaryShape.imageFill?.flipX ?? false,
+                                    flipY: primaryShape.imageFill?.flipY ?? false,
+                                    assetId: a.id,
+                                  };
+                                  onUpdateSelectedElement(primaryShape.id, (el) =>
+                                    isShapeElement(el) ? { ...el, imageFill: nextFill } : el
+                                  );
+                                  setCuadroAssetPickerOpen(false);
+                                }}
+                                className="aspect-square rounded border border-slate-200 dark:border-[#252531] overflow-hidden hover:border-[var(--layco-accent)] cursor-pointer bg-white dark:bg-[#0B0B0F]"
+                              >
+                                {cuadroThumbUrls[a.id] ? (
+                                  <img
+                                    src={cuadroThumbUrls[a.id]}
+                                    alt={a.name}
+                                    className="w-full h-full object-cover"
+                                  />
+                                ) : (
+                                  <span className="text-[9px] text-slate-400">IMG</span>
+                                )}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {primaryShape.imageFill?.assetId ? (
+                      <div className="space-y-2 pt-1.5 border-t border-slate-100 dark:border-[#252531]">
+                        <div className="grid grid-cols-2 gap-1 p-0.5 rounded-lg bg-slate-100 dark:bg-[#121218]">
+                          {(
+                            [
+                              ['cover', 'Cubrir'],
+                              ['contain', 'Contener'],
+                            ] as const
+                          ).map(([fitMode, label]) => (
+                            <button
+                              key={fitMode}
+                              type="button"
+                              onClick={() =>
+                                onUpdateSelectedElement(primaryShape.id, (el) =>
+                                  isShapeElement(el) && el.imageFill
+                                    ? {
+                                        ...el,
+                                        imageFill: { ...el.imageFill, fit: fitMode },
+                                      }
+                                    : el
+                                )
+                              }
+                              className={`h-6 rounded-md text-[10px] font-medium cursor-pointer transition-colors ${
+                                primaryShape.imageFill?.fit === fitMode
+                                  ? 'bg-white dark:bg-[#252531] text-[var(--layco-accent)] shadow-2xs'
+                                  : 'text-slate-500 dark:text-slate-400'
+                              }`}
+                            >
+                              {label}
+                            </button>
+                          ))}
+                        </div>
+
+                        <div className="space-y-1">
+                          <div className="flex justify-between text-[10px] text-slate-500 dark:text-slate-400">
+                            <span>Zoom interno</span>
+                            <span className="font-mono tabular-nums">
+                              {Math.round((primaryShape.imageFill.zoom || 1) * 100)}%
+                            </span>
+                          </div>
+                          <input
+                            type="range"
+                            min="0.5"
+                            max="3"
+                            step="0.05"
+                            value={primaryShape.imageFill.zoom ?? 1}
+                            onChange={(e) => {
+                              const z = parseFloat(e.target.value) || 1;
+                              onUpdateSelectedElement(primaryShape.id, (el) =>
+                                isShapeElement(el) && el.imageFill
+                                  ? { ...el, imageFill: { ...el.imageFill, zoom: z } }
+                                  : el
+                              );
+                            }}
+                            className="w-full accent-[var(--layco-accent)] cursor-pointer"
+                          />
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2">
+                          <div>
+                            <div className="flex justify-between text-[10px] text-slate-500 dark:text-slate-400">
+                              <span>Posición X</span>
+                              <span className="font-mono tabular-nums">
+                                {Math.round((primaryShape.imageFill.offsetX || 0) * 100)}%
+                              </span>
+                            </div>
+                            <input
+                              type="range"
+                              min="-1"
+                              max="1"
+                              step="0.02"
+                              value={primaryShape.imageFill.offsetX ?? 0}
+                              onChange={(e) => {
+                                const v = parseFloat(e.target.value) || 0;
+                                onUpdateSelectedElement(primaryShape.id, (el) =>
+                                  isShapeElement(el) && el.imageFill
+                                    ? { ...el, imageFill: { ...el.imageFill, offsetX: v } }
+                                    : el
+                                );
+                              }}
+                              className="w-full accent-[var(--layco-accent)] cursor-pointer"
+                            />
+                          </div>
+                          <div>
+                            <div className="flex justify-between text-[10px] text-slate-500 dark:text-slate-400">
+                              <span>Posición Y</span>
+                              <span className="font-mono tabular-nums">
+                                {Math.round((primaryShape.imageFill.offsetY || 0) * 100)}%
+                              </span>
+                            </div>
+                            <input
+                              type="range"
+                              min="-1"
+                              max="1"
+                              step="0.02"
+                              value={primaryShape.imageFill.offsetY ?? 0}
+                              onChange={(e) => {
+                                const v = parseFloat(e.target.value) || 0;
+                                onUpdateSelectedElement(primaryShape.id, (el) =>
+                                  isShapeElement(el) && el.imageFill
+                                    ? { ...el, imageFill: { ...el.imageFill, offsetY: v } }
+                                    : el
+                                );
+                              }}
+                              className="w-full accent-[var(--layco-accent)] cursor-pointer"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="space-y-1">
+                          <div className="flex justify-between text-[10px] text-slate-500 dark:text-slate-400">
+                            <span>Rotación de foto</span>
+                            <span className="font-mono tabular-nums">
+                              {Math.round(primaryShape.imageFill.rotationDeg ?? 0)}°
+                            </span>
+                          </div>
+                          <input
+                            type="range"
+                            min="-180"
+                            max="180"
+                            step="1"
+                            value={primaryShape.imageFill.rotationDeg ?? 0}
+                            onChange={(e) => {
+                              const deg = parseFloat(e.target.value) || 0;
+                              onUpdateSelectedElement(primaryShape.id, (el) =>
+                                isShapeElement(el) && el.imageFill
+                                  ? {
+                                      ...el,
+                                      imageFill: { ...el.imageFill, rotationDeg: deg },
+                                    }
+                                  : el
+                              );
+                            }}
+                            className="w-full accent-[var(--layco-accent)] cursor-pointer"
+                          />
+                        </div>
+
+                        <div className="flex items-center gap-1 pt-0.5">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onUpdateSelectedElement(primaryShape.id, (el) =>
+                                isShapeElement(el) && el.imageFill
+                                  ? {
+                                      ...el,
+                                      imageFill: {
+                                        ...el.imageFill,
+                                        flipX: !el.imageFill.flipX,
+                                      },
+                                    }
+                                  : el
+                              )
+                            }
+                            className={`flex-1 h-7 rounded-lg border text-[10px] font-medium flex items-center justify-center gap-1 cursor-pointer ${
+                              primaryShape.imageFill.flipX
+                                ? 'layco-pill-active'
+                                : 'border-slate-200 dark:border-[#252531]'
+                            }`}
+                          >
+                            <FlipHorizontal2 className="w-3 h-3" />
+                            <span>Voltear H</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onUpdateSelectedElement(primaryShape.id, (el) =>
+                                isShapeElement(el) && el.imageFill
+                                  ? {
+                                      ...el,
+                                      imageFill: {
+                                        ...el.imageFill,
+                                        flipY: !el.imageFill.flipY,
+                                      },
+                                    }
+                                  : el
+                              )
+                            }
+                            className={`flex-1 h-7 rounded-lg border text-[10px] font-medium flex items-center justify-center gap-1 cursor-pointer ${
+                              primaryShape.imageFill.flipY
+                                ? 'layco-pill-active'
+                                : 'border-slate-200 dark:border-[#252531]'
+                            }`}
+                          >
+                            <FlipVertical2 className="w-3 h-3" />
+                            <span>Voltear V</span>
+                          </button>
+                        </div>
+
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onUpdateSelectedElement(primaryShape.id, (el) =>
+                                isShapeElement(el) && el.imageFill
+                                  ? {
+                                      ...el,
+                                      imageFill: {
+                                        ...el.imageFill,
+                                        offsetX: 0,
+                                        offsetY: 0,
+                                        zoom: 1,
+                                        rotationDeg: 0,
+                                        flipX: false,
+                                        flipY: false,
+                                      },
+                                    }
+                                  : el
+                              )
+                            }
+                            className="flex-1 h-7 rounded-lg border border-slate-200 dark:border-[#252531] hover:bg-slate-50 dark:hover:bg-[#191922] text-[10px] font-medium flex items-center justify-center gap-1 cursor-pointer"
+                          >
+                            <RotateCcw className="w-3 h-3" />
+                            <span>Centrar</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onUpdateSelectedElement(primaryShape.id, (el) =>
+                                isShapeElement(el) ? { ...el, imageFill: undefined } : el
+                              )
+                            }
+                            className="h-7 px-2.5 rounded-lg border border-red-200 dark:border-red-900/50 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 text-[10px] font-medium cursor-pointer"
+                          >
+                            Quitar
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <p className="text-[10px] text-slate-400 leading-relaxed">
+                        Arrastra una imagen desde Assets o desde tu equipo directo sobre este cuadro.
+                      </p>
+                    )}
+                  </SectionBlock>
+                )}
+
               <SectionBlock title="Relleno y contorno">
                 {primaryShape && !isLineLikeShape(primaryShape.shapeType) && (
                     <ColorWheelPicker
@@ -1461,7 +2221,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                           }
                         : {
                             type: 'solid',
-                            color: primaryDrawing?.strokeColor || '#6D28D9',
+                            color: primaryDrawing?.strokeColor || '#000000',
                             opacity: primary.opacity ?? 1,
                           }
                     }
@@ -1530,7 +2290,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                 )}
 
                 {primaryShape && (
-                  <div className="space-y-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                  <div className="space-y-2 pt-2 border-t border-slate-100 dark:border-[#252531]">
                     <label className="inline-flex items-center gap-1.5 text-[11px] cursor-pointer">
                       <input
                         type="checkbox"
@@ -1552,22 +2312,25 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                       <span>Contorno habilitado</span>
                     </label>
                     {primaryShape.stroke.enabled && (
-                      <div className="grid grid-cols-3 gap-1.5">
-                        <input
-                          type="color"
-                          value={primaryShape.stroke.color}
-                          onChange={(e) =>
-                            onUpdateSelectedElement(primaryShape.id, (el) =>
-                              isShapeElement(el)
-                                ? {
-                                    ...el,
-                                    stroke: { ...el.stroke, color: e.target.value },
-                                  }
-                                : el
-                            )
-                          }
-                          className="w-full h-7 rounded-lg border border-slate-200 cursor-pointer"
-                        />
+                      <div className="grid grid-cols-3 gap-1.5 items-center">
+                        <div className="col-span-1">
+                          <ColorField
+                            value={primaryShape.stroke.color}
+                            onChange={(hex) =>
+                              onUpdateSelectedElement(primaryShape.id, (el) =>
+                                isShapeElement(el)
+                                  ? {
+                                      ...el,
+                                      stroke: { ...el.stroke, color: hex },
+                                    }
+                                  : el
+                              )
+                            }
+                            onRecordRecentColor={onRecordRecentColor}
+                            onAddFavoriteColor={onAddFavoriteColor}
+                            onActivateEyedropper={onActivateEyedropper}
+                          />
+                        </div>
                         <input
                           type="number"
                           min="0.2"
@@ -1859,7 +2622,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
           )}
 
         {/* ==================== 4. MULTI-SELECTION ==================== */}
-        {!isTextContext && selectedElements.length > 1 && (
+        {!showTemplateTab && !isTextContext && selectedElements.length > 1 && (
           <SectionBlock title={`Selección múltiple (${selectedElements.length})`}>
             {onAlignSelected && (
               <div className="grid grid-cols-6 gap-1">
@@ -1950,7 +2713,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
         )}
 
         {/* ==================== 5. PAGE / DOCUMENT DEFAULT CONTEXT ==================== */}
-        {!isTextContext && selectedElements.length === 0 && (
+        {!showTemplateTab && !isTextContext && selectedElements.length === 0 && (
           <>
             <SectionBlock title="Documento y página actual">
               <PropRow label="Título">
@@ -1985,7 +2748,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                     onClick={() => handleOrientationChange('vertical')}
                     className={`h-7 rounded-lg border text-[11px] cursor-pointer ${
                       page.orientation === 'vertical'
-                        ? 'border-[#6D28D9] bg-[#EDE9FE] text-[#6D28D9] font-semibold'
+                        ? 'layco-pill-active font-semibold'
                         : 'border-slate-200 dark:border-slate-700'
                     }`}
                   >
@@ -2084,6 +2847,382 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                   Estándar 10 mm
                 </button>
               </div>
+            </SectionBlock>
+
+            {/* Label Template Editor Section */}
+            {(page.templateConfig?.presetId === 'labels' || Boolean(page.labelDesign)) && (
+              <SectionBlock title="Plantilla de etiquetas">
+                <div className="space-y-2">
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-normal">
+                    Personaliza el contenido de la etiqueta base. Al finalizar, todas las etiquetas de la hoja se actualizarán al instante.
+                  </p>
+                  {onOpenLabelEditor && (
+                    <button
+                      type="button"
+                      onClick={onOpenLabelEditor}
+                      className="w-full h-8 rounded-xl layco-accent-btn text-[11px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer shadow-xs"
+                    >
+                      <Sparkles className="w-3.5 h-3.5" />
+                      <span>Editor de contenido de etiquetas</span>
+                    </button>
+                  )}
+                </div>
+              </SectionBlock>
+            )}
+
+            {/* Header & Footer Settings */}
+            <SectionBlock title="Encabezado, pie y numeración" defaultOpen={false}>
+              {(() => {
+                const hf = normalizeHeaderFooterSettings(projectHeaderFooter);
+                const q = hfNumQuery.trim().toLowerCase();
+                const filteredNums = PAGE_NUMBER_FORMAT_OPTIONS.filter(
+                  (opt) =>
+                    !q ||
+                    opt.label.toLowerCase().includes(q) ||
+                    opt.preview.toLowerCase().includes(q) ||
+                    opt.category.toLowerCase().includes(q)
+                );
+                return (
+                  <div className="space-y-2.5">
+                    <label className="flex items-center gap-2 text-[11px] font-semibold text-slate-700 dark:text-slate-200 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={hf.enabled}
+                        onChange={(e) => {
+                          onUpdateProjectHeaderFooter?.({
+                            ...hf,
+                            enabled: e.target.checked,
+                          });
+                        }}
+                      />
+                      <span>Habilitar encabezado y pie en el documento</span>
+                    </label>
+
+                    {hf.enabled && (
+                      <div className="space-y-3 pt-2 border-t border-slate-100 dark:border-[#252531]">
+                        {/* 8 Header Style Presets */}
+                        <div className="space-y-1.5">
+                          <span className="text-[10px] font-semibold text-slate-500 uppercase tracking-wide block">
+                            Estilo automático (8)
+                          </span>
+                          <div className="grid grid-cols-2 gap-1.5">
+                            {HEADER_STYLE_PRESETS.map((preset) => (
+                              <button
+                                key={preset.id}
+                                type="button"
+                                onClick={() =>
+                                  onUpdateProjectHeaderFooter?.({
+                                    ...hf,
+                                    enabled: true,
+                                    headerPresetId: preset.id,
+                                    header: { ...hf.header, ...preset.header },
+                                    footer: { ...hf.footer, ...preset.footer },
+                                    pageNumberPosition:
+                                      preset.pageNumberPosition ?? hf.pageNumberPosition,
+                                    pageNumberFormat:
+                                      preset.pageNumberFormat ?? hf.pageNumberFormat,
+                                  })
+                                }
+                                className={`px-2 py-1.5 rounded-lg border text-left text-[10px] cursor-pointer transition-colors ${
+                                  hf.headerPresetId === preset.id
+                                    ? 'layco-pill-active font-semibold'
+                                    : 'border-slate-200 dark:border-[#252531] bg-slate-50/70 dark:bg-[#121218] text-slate-700 dark:text-slate-200'
+                                }`}
+                              >
+                                {preset.name}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        {/* Global Texts & Colors */}
+                        <div className="space-y-1.5">
+                          <span className="text-[10px] font-semibold text-slate-500 uppercase tracking-wide block">
+                            Textos globales
+                          </span>
+                          <input
+                            type="text"
+                            placeholder="Texto del encabezado..."
+                            value={hf.header.text}
+                            onChange={(e) =>
+                              onUpdateProjectHeaderFooter?.({
+                                ...hf,
+                                header: { ...hf.header, enabled: true, text: e.target.value },
+                              })
+                            }
+                            className="w-full h-7 px-2 rounded-lg border border-slate-200 dark:border-[#252531] bg-white dark:bg-[#121218] text-[11px]"
+                          />
+                          <input
+                            type="text"
+                            placeholder="Texto del pie de página..."
+                            value={hf.footer.text}
+                            onChange={(e) =>
+                              onUpdateProjectHeaderFooter?.({
+                                ...hf,
+                                footer: { ...hf.footer, enabled: true, text: e.target.value },
+                              })
+                            }
+                            className="w-full h-7 px-2 rounded-lg border border-slate-200 dark:border-[#252531] bg-white dark:bg-[#121218] text-[11px]"
+                          />
+                          <PropRow label="Color texto">
+                            <ColorField
+                              value={hf.header.color || '#000000'}
+                              recentColors={settings.recentColors}
+                              favoriteColors={settings.favoriteColors}
+                              customPalettes={settings.customPalettes}
+                              onChange={(hex) =>
+                                onUpdateProjectHeaderFooter?.({
+                                  ...hf,
+                                  header: { ...hf.header, color: hex },
+                                  footer: { ...hf.footer, color: hex },
+                                })
+                              }
+                              onRecordRecentColor={onRecordRecentColor}
+                              onAddFavoriteColor={onAddFavoriteColor}
+                              onSaveCustomPalettes={onSaveCustomPalettes}
+                              onActivateEyedropper={onActivateEyedropper}
+                            />
+                          </PropRow>
+                        </div>
+
+                        {/* 36 Numbering Styles */}
+                        <div className="space-y-1.5 pt-2 border-t border-slate-100 dark:border-[#252531]">
+                          <div className="flex items-center justify-between">
+                            <span className="text-[10px] font-semibold text-slate-500 uppercase tracking-wide">
+                              Numerador ({PAGE_NUMBER_FORMAT_OPTIONS.length})
+                            </span>
+                            <label className="inline-flex items-center gap-1 text-[10px] cursor-pointer text-slate-600 dark:text-slate-300">
+                              <input
+                                type="checkbox"
+                                checked={hf.showPageNumbers}
+                                onChange={(e) =>
+                                  onUpdateProjectHeaderFooter?.({
+                                    ...hf,
+                                    showPageNumbers: e.target.checked,
+                                  })
+                                }
+                              />
+                              <span>Activo</span>
+                            </label>
+                          </div>
+
+                          <input
+                            type="text"
+                            value={hfNumQuery}
+                            onChange={(e) => setHfNumQuery(e.target.value)}
+                            placeholder="Filtrar estilo (romano, folio, llave...)"
+                            className="w-full h-6.5 px-2 rounded-lg border border-slate-200 dark:border-[#252531] bg-slate-50 dark:bg-[#121218] text-[10.5px]"
+                          />
+
+                          <select
+                            value={hf.pageNumberFormat}
+                            onChange={(e) => {
+                              const fmt = e.target.value as PageNumberFormat;
+                              onUpdateProjectHeaderFooter?.({
+                                ...hf,
+                                pageNumberFormat: fmt,
+                                showPageNumbers: true,
+                              });
+                            }}
+                            className="w-full h-7.5 px-2 rounded-lg border border-slate-200 dark:border-[#252531] bg-white dark:bg-[#121218] text-[11px] font-mono"
+                          >
+                            {filteredNums.map((opt) => (
+                              <option key={opt.id} value={opt.id}>
+                                {opt.preview} — {opt.label}
+                              </option>
+                            ))}
+                          </select>
+
+                          <PropRow label="Posición única">
+                            <select
+                              value={hf.pageNumberPosition}
+                              onChange={(e) => {
+                                const pos = e.target.value as PageNumberPosition;
+                                onUpdateProjectHeaderFooter?.({
+                                  ...hf,
+                                  pageNumberPosition: pos,
+                                  showPageNumbers: true,
+                                });
+                              }}
+                              className="w-full h-7 px-2 rounded-lg border border-slate-200 dark:border-[#252531] bg-white dark:bg-[#121218] text-[11px]"
+                            >
+                              <option value="footer-right">Pie · Derecha</option>
+                              <option value="footer-center">Pie · Centro</option>
+                              <option value="footer-left">Pie · Izquierda</option>
+                              <option value="header-right">Encabezado · Derecha</option>
+                              <option value="header-center">Encabezado · Centro</option>
+                              <option value="header-left">Encabezado · Izquierda</option>
+                            </select>
+                          </PropRow>
+
+                          <label className="flex items-center gap-2 text-[10.5px] text-slate-600 dark:text-slate-300 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={Boolean(hf.allowDualPageNumber)}
+                              onChange={(e) =>
+                                onUpdateProjectHeaderFooter?.({
+                                  ...hf,
+                                  allowDualPageNumber: e.target.checked,
+                                  secondaryPageNumberPosition:
+                                    hf.secondaryPageNumberPosition ??
+                                    (hf.pageNumberPosition.startsWith('header-')
+                                      ? 'footer-right'
+                                      : 'header-right'),
+                                })
+                              }
+                            />
+                            <span>Permitir encabezado y pie simultáneos</span>
+                          </label>
+
+                          {hf.allowDualPageNumber && (
+                            <PropRow label="2.ª posición">
+                              <select
+                                value={hf.secondaryPageNumberPosition || 'header-right'}
+                                onChange={(e) =>
+                                  onUpdateProjectHeaderFooter?.({
+                                    ...hf,
+                                    secondaryPageNumberPosition: e.target.value as PageNumberPosition,
+                                  })
+                                }
+                                className="w-full h-7 px-2 rounded-lg border border-slate-200 dark:border-[#252531] bg-white dark:bg-[#121218] text-[11px]"
+                              >
+                                <option value="header-right">Encabezado · Derecha</option>
+                                <option value="header-center">Encabezado · Centro</option>
+                                <option value="header-left">Encabezado · Izquierda</option>
+                                <option value="footer-right">Pie · Derecha</option>
+                                <option value="footer-center">Pie · Centro</option>
+                                <option value="footer-left">Pie · Izquierda</option>
+                              </select>
+                            </PropRow>
+                          )}
+                        </div>
+
+                        <div className="space-y-1.5 pt-2 border-t border-slate-100 dark:border-[#252531]">
+                          <label className="flex items-center gap-2 text-[11px] text-slate-600 dark:text-slate-300 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={Boolean(page.skipPageNumbering)}
+                              onChange={(e) => {
+                                onUpdatePageDocument?.({ skipPageNumbering: e.target.checked });
+                              }}
+                            />
+                            <span>No contar esta hoja en la numeración</span>
+                          </label>
+
+                          <label className="flex items-center gap-2 text-[11px] text-slate-600 dark:text-slate-300 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={Boolean(hf.differentFirstPage)}
+                              onChange={(e) => {
+                                onUpdateProjectHeaderFooter?.({
+                                  ...hf,
+                                  differentFirstPage: e.target.checked,
+                                });
+                              }}
+                            />
+                            <span>Primera página diferente</span>
+                          </label>
+
+                          <label className="flex items-center gap-2 text-[11px] text-slate-600 dark:text-slate-300 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={Boolean(hf.differentOddEven)}
+                              onChange={(e) => {
+                                onUpdateProjectHeaderFooter?.({
+                                  ...hf,
+                                  differentOddEven: e.target.checked,
+                                });
+                              }}
+                            />
+                            <span>Páginas pares e impares distintas</span>
+                          </label>
+
+                          <PropRow label="N.º único hoja">
+                            <input
+                              type="text"
+                              placeholder="Ej: Anexo A"
+                              value={page.customPageNumberOverride || ''}
+                              onChange={(e) =>
+                                onUpdatePageDocument?.({
+                                  customPageNumberOverride: e.target.value,
+                                })
+                              }
+                              className="w-full h-7 px-2 rounded-lg border border-slate-200 dark:border-[#252531] bg-white dark:bg-[#121218] text-[11px]"
+                            />
+                          </PropRow>
+                        </div>
+
+                        {/* Page-specific unique overrides */}
+                        <div className="pt-2 border-t border-slate-100 dark:border-[#252531] space-y-2">
+                          <span className="text-[10px] font-semibold text-slate-500 uppercase tracking-wide block">
+                            Encabezado / pie exclusivo de esta hoja
+                          </span>
+
+                          <label className="flex items-center gap-2 text-[11px] text-slate-700 dark:text-slate-200 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={Boolean(page.uniqueHeader)}
+                              onChange={(e) => {
+                                onUpdatePageDocument?.({
+                                  uniqueHeader: e.target.checked,
+                                  customHeader: e.target.checked
+                                    ? page.customHeader || page.title || 'Encabezado exclusivo'
+                                    : undefined,
+                                });
+                              }}
+                            />
+                            <span>Encabezado único en esta hoja</span>
+                          </label>
+
+                          {page.uniqueHeader && (
+                            <div className="space-y-1 pl-4">
+                              <input
+                                type="text"
+                                placeholder="Texto del encabezado único..."
+                                value={page.customHeader || ''}
+                                onChange={(e) =>
+                                  onUpdatePageDocument?.({ customHeader: e.target.value })
+                                }
+                                className="w-full h-7 px-2 rounded-lg border border-slate-200 dark:border-[#252531] bg-white dark:bg-[#121218] text-[11px]"
+                              />
+                            </div>
+                          )}
+
+                          <label className="flex items-center gap-2 text-[11px] text-slate-700 dark:text-slate-200 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={Boolean(page.uniqueFooter)}
+                              onChange={(e) => {
+                                onUpdatePageDocument?.({
+                                  uniqueFooter: e.target.checked,
+                                  customFooter: e.target.checked
+                                    ? page.customFooter || 'Pie exclusivo'
+                                    : undefined,
+                                });
+                              }}
+                            />
+                            <span>Pie único en esta hoja</span>
+                          </label>
+
+                          {page.uniqueFooter && (
+                            <div className="space-y-1 pl-4">
+                              <input
+                                type="text"
+                                placeholder="Texto del pie único..."
+                                value={page.customFooter || ''}
+                                onChange={(e) =>
+                                  onUpdatePageDocument?.({ customFooter: e.target.value })
+                                }
+                                className="w-full h-7 px-2 rounded-lg border border-slate-200 dark:border-[#252531] bg-white dark:bg-[#121218] text-[11px]"
+                              />
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
             </SectionBlock>
 
             <p className="text-[11px] text-slate-400 leading-relaxed pt-1">

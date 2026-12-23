@@ -2,6 +2,7 @@ import React, { useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
+  BookmarkPlus,
   Copy,
   Download,
   FileClock,
@@ -27,12 +28,14 @@ import { fromMm } from '../lib/paperFormats';
 import {
   STARTER_PROJECT_TEMPLATES,
   type StarterProjectTemplate,
+  type TemplateCustomizationOptions,
 } from '../lib/projectTemplates';
 import type {
   PaperOrientation,
   PaperPresetId,
   PrintJob,
   PrintProject,
+  SavedTemplate,
 } from '../types/print';
 import {
   HeroPrinterIllustration,
@@ -43,6 +46,7 @@ import { NewProjectTemplateModal } from './NewProjectTemplateModal';
 
 interface ProjectsDashboardProps {
   projects: PrintProject[];
+  savedTemplates?: SavedTemplate[];
   pendingJobs: PrintJob[];
   themeMode: 'light' | 'dark';
   onToggleTheme: () => void;
@@ -52,12 +56,17 @@ interface ProjectsDashboardProps {
     preset: PaperPresetId;
     orientation: PaperOrientation;
     templateId?: string;
+    savedTemplate?: SavedTemplate;
+    marginMm?: number;
     customWidthMm?: number;
     customHeightMm?: number;
+    customization?: TemplateCustomizationOptions;
   }) => void;
   onOpenProject: (projectId: string) => void;
   onDuplicateProject: (projectId: string) => void;
   onDeleteProject: (projectId: string) => void;
+  onDeleteSavedTemplate?: (id: string) => void;
+  onConvertProjectToTemplate?: (project: PrintProject) => void;
   onExportBackup: (projectId: string) => void;
   onImportBackupFile: (file: File) => void;
   onImportDocumentFiles: (files: File[]) => void;
@@ -72,6 +81,7 @@ type HomeSubSection = 'inicio' | 'proyectos' | 'plantillas';
 
 export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
   projects,
+  savedTemplates = [],
   pendingJobs,
   themeMode,
   onToggleTheme,
@@ -79,6 +89,8 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
   onOpenProject,
   onDuplicateProject,
   onDeleteProject,
+  onDeleteSavedTemplate,
+  onConvertProjectToTemplate,
   onExportBackup,
   onImportBackupFile,
   onImportDocumentFiles,
@@ -91,7 +103,7 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
   const [section, setSection] = useState<HomeSubSection>('inicio');
   const [searchQuery, setSearchQuery] = useState('');
   const [templateModalSection, setTemplateModalSection] = useState<
-    'templates' | 'custom' | 'recent' | 'projects' | null
+    'templates' | 'blank' | 'import' | 'custom' | 'recent' | 'projects' | null
   >(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
@@ -127,9 +139,9 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
   };
 
   return (
-    <div className="flex-1 flex min-h-0 bg-[#F7F7FC] dark:bg-slate-950">
-      {/* Left Vertical Navigation Rail matching Reference 2 */}
-      <aside className="w-56 bg-white dark:bg-slate-900 border-r border-[#EDE9FE] dark:border-slate-800 flex flex-col justify-between p-3 shrink-0 hidden md:flex select-none">
+    <div className="flex-1 flex min-h-0 bg-gradient-to-br from-[#FAF9FF] via-[#F5F3FC] to-[#FFFDF8] dark:from-[#050507] dark:via-[#050507] dark:to-[#08080C]">
+      {/* Left Vertical Navigation Rail */}
+      <aside className="w-56 bg-gradient-to-b from-white via-[#FCFBFD] to-[#F7F4FF] dark:from-[#0B0B0F] dark:via-[#0B0B0F] dark:to-[#07070A] border-r border-[#EDE9FE]/70 dark:border-[#252531] flex flex-col justify-between p-3 shrink-0 hidden md:flex select-none">
         <div className="space-y-4">
           <div className="flex items-center gap-2.5 px-2 pt-1">
             <PrintAppBrandLogo size={30} />
@@ -153,8 +165,8 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
                   onClick={() => setSection(item.id as HomeSubSection)}
                   className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-medium transition-colors cursor-pointer ${
                     active
-                      ? 'bg-[#EDE9FE] dark:bg-violet-950/60 text-[#6D28D9] dark:text-violet-200 font-semibold'
-                      : 'text-slate-600 dark:text-slate-300 hover:bg-[#F5F3FF] dark:hover:bg-slate-800'
+                      ? 'layco-pill-active font-semibold'
+                      : 'text-slate-600 dark:text-zinc-300 hover:bg-[#F5F3FF] dark:hover:bg-[#191922]'
                   }`}
                 >
                   <Icon className="w-4 h-4 shrink-0" />
@@ -166,7 +178,7 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
             <button
               type="button"
               onClick={onOpenQueue}
-              className="w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-[#F5F3FF] dark:hover:bg-slate-800 transition-colors cursor-pointer"
+              className="w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-xs font-medium text-slate-600 dark:text-zinc-300 hover:bg-[#F5F3FF] dark:hover:bg-[#191922] transition-colors cursor-pointer"
             >
               <span className="flex items-center gap-3">
                 <Printer className="w-4 h-4 shrink-0" />
@@ -182,7 +194,7 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
             <button
               type="button"
               onClick={onOpenSettings}
-              className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-[#F5F3FF] dark:hover:bg-slate-800 transition-colors cursor-pointer"
+              className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-medium text-slate-600 dark:text-zinc-300 hover:bg-[#F5F3FF] dark:hover:bg-[#191922] transition-colors cursor-pointer"
             >
               <Settings className="w-4 h-4 shrink-0" />
               <span>Configuración</span>
@@ -191,7 +203,7 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
             <button
               type="button"
               onClick={onOpenHelp}
-              className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-[#F5F3FF] dark:hover:bg-slate-800 transition-colors cursor-pointer"
+              className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-medium text-slate-600 dark:text-zinc-300 hover:bg-[#F5F3FF] dark:hover:bg-[#191922] transition-colors cursor-pointer"
             >
               <HelpCircle className="w-4 h-4 shrink-0" />
               <span>Ayuda</span>
@@ -200,14 +212,14 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
             <button
               type="button"
               onClick={onOpenChangelog}
-              className="w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-[#F5F3FF] dark:hover:bg-slate-800 transition-colors cursor-pointer"
+              className="w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-xs font-medium text-slate-600 dark:text-zinc-300 hover:bg-[#F5F3FF] dark:hover:bg-[#191922] transition-colors cursor-pointer"
             >
               <span className="flex items-center gap-3">
-                <FileClock className="w-4 h-4 shrink-0 text-[#6D28D9] dark:text-violet-400" />
+                <FileClock className="w-4 h-4 shrink-0 layco-accent-text" />
                 <span>Changelog</span>
               </span>
-              <span className="px-1.5 py-0.5 rounded-full bg-[#EDE9FE] text-[#6D28D9] dark:bg-violet-950/60 dark:text-violet-300 font-mono text-[10px]">
-                v5.5.0
+              <span className="px-1.5 py-0.5 rounded-full layco-pill-active font-mono text-[10px]">
+                v7.5.1
               </span>
             </button>
           </nav>
@@ -217,16 +229,16 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
         <button
           type="button"
           onClick={onToggleTheme}
-          className="flex items-center gap-2.5 px-3 py-2.5 rounded-xl border border-[#EDE9FE] dark:border-slate-800 bg-[#FAF9FE] dark:bg-slate-800/70 text-xs font-medium text-slate-700 dark:text-slate-200 hover:border-[#C4B5FD] transition-colors cursor-pointer"
+          className="flex items-center gap-2.5 px-3 py-2.5 rounded-xl border border-[#EDE9FE] dark:border-[#252531] bg-[#FAF9FE] dark:bg-[#121218] text-xs font-medium text-slate-700 dark:text-zinc-200 hover:border-[var(--layco-accent)] transition-colors cursor-pointer"
         >
           {themeMode === 'dark' ? (
             <>
-              <Moon className="w-4 h-4 text-violet-400" />
-              <span>Modo oscuro</span>
+              <Moon className="w-4 h-4 layco-accent-text" />
+              <span>Modo obsidiana</span>
             </>
           ) : (
             <>
-              <Sun className="w-4 h-4 text-[#6D28D9]" />
+              <Sun className="w-4 h-4 layco-accent-text" />
               <span>Modo claro</span>
             </>
           )}
@@ -282,13 +294,13 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
                 <LaycoCrownBadge />
               </div>
 
-              {/* Hero Card matching Reference 2 */}
-              <div className="rounded-2xl border border-[#EDE9FE] dark:border-violet-900/50 bg-linear-to-br from-[#F5F3FF] via-white to-[#EDE9FE]/80 dark:from-slate-900 dark:via-slate-900 dark:to-violet-950/40 p-6 sm:p-8 flex flex-col md:flex-row items-center justify-between gap-6 shadow-xs">
+              {/* Hero Card */}
+              <div className="relative overflow-hidden rounded-2xl border border-[#EDE9FE]/80 dark:border-[#252531] bg-gradient-to-br from-[#F3EFFF] via-white to-[#FFF7E6]/90 dark:from-[#121218] dark:via-[#0B0B0F] dark:to-[#07070A] p-6 sm:p-8 flex flex-col md:flex-row items-center justify-between gap-6 shadow-sm">
                 <div className="space-y-4 max-w-lg">
                   <h2 className="text-2xl sm:text-3xl font-bold text-[#1E1B4B] dark:text-white leading-tight">
                     Crea, edita e imprime tus ideas fácilmente
                   </h2>
-                  <p className="text-sm text-slate-600 dark:text-slate-300">
+                  <p className="text-sm text-slate-600 dark:text-zinc-300">
                     Diseña documentos, organiza tus imágenes con precisión milimétrica y prepárate para imprimir en segundos.
                   </p>
                   <div className="flex items-center gap-2.5 flex-wrap pt-1">
@@ -310,7 +322,7 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
                     <button
                       type="button"
                       onClick={() => setTemplateModalSection('templates')}
-                      className="inline-flex items-center gap-2 h-10 px-4 rounded-xl border border-[#DDD6FE] dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold text-[#5B21B6] dark:text-violet-200 hover:bg-[#F5F3FF] dark:hover:bg-slate-700 cursor-pointer"
+                      className="inline-flex items-center gap-2 h-10 px-4 rounded-xl border border-[#DDD6FE] dark:border-[#252531] bg-white dark:bg-[#121218] text-xs font-semibold layco-accent-text hover:bg-[#F5F3FF] dark:hover:bg-[#191922] cursor-pointer"
                     >
                       <LayoutGrid className="w-4 h-4" />
                       <span>Plantillas</span>
@@ -319,7 +331,7 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
                       <button
                         type="button"
                         onClick={() => onOpenProject(projects[0].id)}
-                        className="inline-flex items-center gap-2 h-10 px-4 rounded-xl border border-[#DDD6FE] dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-[#F5F3FF] dark:hover:bg-slate-700 cursor-pointer"
+                        className="inline-flex items-center gap-2 h-10 px-4 rounded-xl border border-[#DDD6FE] dark:border-[#252531] bg-white dark:bg-[#121218] text-xs font-semibold text-slate-700 dark:text-zinc-200 hover:bg-[#F5F3FF] dark:hover:bg-[#191922] cursor-pointer"
                       >
                         <FolderOpen className="w-4 h-4" />
                         <span>Continuar último</span>
@@ -355,95 +367,140 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
                 }}
               />
 
-              {/* Accesos rápidos */}
-              <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-sm font-bold text-[#1E1B4B] dark:text-white">
-                    Crear o abrir
-                  </h3>
-                  <button
-                    type="button"
-                    onClick={() => setSection('proyectos')}
-                    className="inline-flex items-center gap-1 text-xs font-semibold text-[#6D28D9] dark:text-violet-300 hover:underline cursor-pointer"
-                  >
-                    <span>Ver todos</span>
-                    <ArrowRight className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-
-                <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3.5">
-                  {[
-                    {
-                      title: 'Documento en blanco',
-                      sub: 'Hoja lista para escribir',
-                      icon: FilePlus2,
-                      onClick: () =>
-                        onCreateProject({
-                          name: `Documento ${projects.length + 1}`,
-                          preset: 'A4',
-                          orientation: 'vertical',
-                          templateId: 'blank',
-                        }),
-                    },
-                    {
-                      title: 'Importar PDF',
-                      sub: 'Todas las páginas editables',
-                      icon: FileText,
-                      onClick: () => pdfImportInputRef.current?.click(),
-                    },
-                    {
-                      title: 'Importar DOCX',
-                      sub: 'Word con texto y tablas',
-                      icon: FileInput,
-                      onClick: () => docxImportInputRef.current?.click(),
-                    },
-                    {
-                      title: 'Crear desde plantilla',
-                      sub: 'Cuadrículas, agendas y más',
-                      icon: LayoutGrid,
-                      onClick: () => setTemplateModalSection('templates'),
-                    },
-                    {
-                      title: 'Abrir proyecto existente',
-                      sub: `${projects.length} proyectos locales`,
-                      icon: FolderOpen,
-                      onClick: () => setTemplateModalSection('projects'),
-                    },
-                  ].map((card) => {
-                    const Icon = card.icon;
-                    return (
+              {/* Accesos rápidos — Crear vs Importar claramente separados */}
+              <div className="space-y-6">
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+                  {/* Crear nuevo */}
+                  <div className="lg:col-span-7 space-y-3">
+                    <div className="flex items-center justify-between">
+                      <h3 className="text-sm font-bold text-[#1E1B4B] dark:text-white">
+                        Crear nuevo documento
+                      </h3>
                       <button
-                        key={card.title}
                         type="button"
-                        onClick={card.onClick}
-                        className="p-4 rounded-2xl border border-[#EDE9FE] dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-[#8B5CF6] hover:shadow-sm transition-all flex flex-col items-center text-center gap-2.5 cursor-pointer"
+                        onClick={() => setTemplateModalSection('custom')}
+                        className="inline-flex items-center gap-1 text-xs font-semibold layco-accent-text hover:underline cursor-pointer"
                       >
-                        <div className="w-11 h-11 rounded-xl bg-[#EDE9FE] dark:bg-violet-950/60 flex items-center justify-center text-[#6D28D9] dark:text-violet-300">
-                          <Icon className="w-5 h-5" />
-                        </div>
-                        <div>
-                          <p className="text-xs font-bold text-[#1E1B4B] dark:text-white">
-                            {card.title}
-                          </p>
-                          <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                            {card.sub}
-                          </p>
-                        </div>
+                        <span>Tamaño personalizado</span>
                       </button>
-                    );
-                  })}
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+                      {[
+                        {
+                          title: 'Hoja en blanco',
+                          sub: 'Elige papel y márgenes',
+                          icon: FilePlus2,
+                          onClick: () => setTemplateModalSection('blank'),
+                        },
+                        {
+                          title: 'Plantillas listas',
+                          sub: 'CVs, cartas y más',
+                          icon: LayoutGrid,
+                          onClick: () => setTemplateModalSection('templates'),
+                        },
+                        {
+                          title: 'Abrir proyecto',
+                          sub: `${projects.length} guardados aquí`,
+                          icon: FolderOpen,
+                          onClick: () => setTemplateModalSection('projects'),
+                        },
+                      ].map((card) => {
+                        const Icon = card.icon;
+                        return (
+                          <button
+                            key={card.title}
+                            type="button"
+                            onClick={card.onClick}
+                            className="p-4 rounded-2xl border border-[#EDE9FE]/80 dark:border-[#252531] bg-gradient-to-b from-white to-[#FAF8FF] dark:from-[#0E0E13] dark:to-[#0B0B0F] hover:border-[var(--layco-accent)] hover:shadow-md transition-all flex flex-col items-start text-left gap-3 cursor-pointer"
+                          >
+                            <div className="w-10 h-10 rounded-xl layco-accent-soft-bg layco-accent-text flex items-center justify-center shadow-2xs">
+                              <Icon className="w-5 h-5" />
+                            </div>
+                            <div>
+                              <p className="text-xs font-bold text-[#1E1B4B] dark:text-white">
+                                {card.title}
+                              </p>
+                              <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5">
+                                {card.sub}
+                              </p>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Importar */}
+                  <div className="lg:col-span-5 space-y-3">
+                    <div className="flex items-center justify-between">
+                      <h3 className="text-sm font-bold text-[#1E1B4B] dark:text-white">
+                        Importar archivo o respaldo
+                      </h3>
+                      <button
+                        type="button"
+                        onClick={() => setTemplateModalSection('import')}
+                        className="inline-flex items-center gap-1 text-xs font-semibold text-slate-500 dark:text-zinc-400 hover:text-[var(--layco-accent)] hover:underline cursor-pointer"
+                      >
+                        <span>Centro de importación</span>
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-3 gap-3">
+                      {[
+                        {
+                          title: 'PDF',
+                          sub: 'Páginas editables',
+                          icon: FileText,
+                          onClick: () => pdfImportInputRef.current?.click(),
+                        },
+                        {
+                          title: 'DOCX',
+                          sub: 'Desde Word',
+                          icon: FileInput,
+                          onClick: () => docxImportInputRef.current?.click(),
+                        },
+                        {
+                          title: 'Respaldo',
+                          sub: '.json / .layco',
+                          icon: Upload,
+                          onClick: () => importInputRef.current?.click(),
+                        },
+                      ].map((card) => {
+                        const Icon = card.icon;
+                        return (
+                          <button
+                            key={card.title}
+                            type="button"
+                            onClick={card.onClick}
+                            className="p-4 rounded-2xl border border-dashed border-[#DDD6FE] dark:border-[#2C2C3B] bg-white/80 dark:bg-[#0D0D12] hover:border-[var(--layco-accent)] hover:bg-[#FAF9FE] dark:hover:bg-[#14141D] transition-all flex flex-col items-center text-center gap-2.5 cursor-pointer"
+                          >
+                            <div className="w-10 h-10 rounded-xl bg-slate-100 dark:bg-[#181822] text-slate-700 dark:text-zinc-200 flex items-center justify-center">
+                              <Icon className="w-4.5 h-4.5" />
+                            </div>
+                            <div>
+                              <p className="text-xs font-bold text-[#1E1B4B] dark:text-white">
+                                {card.title}
+                              </p>
+                              <p className="text-[10px] text-slate-500 dark:text-zinc-400 mt-0.5">
+                                {card.sub}
+                              </p>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
                 </div>
 
                 {/* Plantillas listas con contenido */}
-                <div className="pt-2 space-y-2.5">
-                  <div className="flex items-center justify-between">
-                    <h3 className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                <div className="pt-2 space-y-3 border-t border-[#EDE9FE]/60 dark:border-[#252531]/80">
+                  <div className="flex items-center justify-between pt-1">
+                    <h3 className="text-sm font-bold text-[#1E1B4B] dark:text-white">
                       Plantillas profesionales listas para editar
                     </h3>
                     <button
                       type="button"
                       onClick={() => setSection('plantillas')}
-                      className="inline-flex items-center gap-1 text-xs font-semibold text-[#6D28D9] dark:text-violet-300 hover:underline cursor-pointer"
+                      className="inline-flex items-center gap-1 text-xs font-semibold layco-accent-text hover:underline cursor-pointer"
                     >
                       <span>Ver catálogo completo</span>
                       <ArrowRight className="w-3.5 h-3.5" />
@@ -464,9 +521,9 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
                         key={tpl.id}
                         type="button"
                         onClick={() => handleLaunchTemplate(tpl)}
-                        className="p-3 rounded-xl border border-[#EDE9FE] dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-[#6D28D9] text-left transition-colors cursor-pointer flex flex-col justify-between gap-1.5"
+                        className="p-3 rounded-xl border border-[#EDE9FE] dark:border-[#252531] bg-white dark:bg-[#0E0E13] hover:border-[var(--layco-accent)] text-left transition-colors cursor-pointer flex flex-col justify-between gap-1.5"
                       >
-                        <span className="text-[10px] font-semibold text-[#6D28D9] dark:text-violet-300">
+                        <span className="text-[10px] font-semibold layco-accent-text">
                           {tpl.badge}
                         </span>
                         <p className="text-xs font-bold text-[#1E1B4B] dark:text-white leading-snug">
@@ -488,7 +545,7 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
                   <h1 className="text-xl font-bold text-[#1E1B4B] dark:text-white">
                     Plantillas Listas · layCO
                   </h1>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                  <p className="text-xs text-slate-500 dark:text-zinc-400">
                     Haz clic en cualquier plantilla para abrir un proyecto preconfigurado al instante.
                   </p>
                 </div>
@@ -502,26 +559,89 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
                 </button>
               </div>
 
+              {savedTemplates.length > 0 && (
+                <div className="space-y-2.5 pt-2">
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-sm font-bold text-[#1E1B4B] dark:text-white">
+                      Mis plantillas guardadas ({savedTemplates.length})
+                    </h2>
+                    <button
+                      type="button"
+                      onClick={() => setTemplateModalSection('templates')}
+                      className="text-xs font-semibold layco-accent-text hover:underline cursor-pointer"
+                    >
+                      Abrir galería completa
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
+                    {savedTemplates.map((st) => (
+                      <div
+                        key={st.id}
+                        className="group relative p-4 rounded-2xl border border-[#EDE9FE] dark:border-[#252531] bg-white dark:bg-[#0E0E13] hover:border-[var(--layco-accent)] text-left space-y-2 transition-all"
+                      >
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onCreateProject({
+                              name: `${st.name} — ${new Date().toLocaleDateString('es-MX')}`,
+                              preset: st.projectPages?.[0]?.paperPreset ?? 'A4',
+                              orientation: st.projectPages?.[0]?.orientation ?? 'vertical',
+                              savedTemplate: st,
+                            })
+                          }
+                          className="w-full text-left space-y-1.5 cursor-pointer"
+                        >
+                          <div className="flex items-center justify-between">
+                            <span className="text-[10px] font-semibold layco-accent-text">
+                              {st.kind === 'project' ? 'Proyecto' : 'Cuadrícula'}
+                            </span>
+                            <span className="text-[10px] text-slate-400 dark:text-zinc-500">
+                              {st.projectPages?.length || 1} pág.
+                            </span>
+                          </div>
+                          <h3 className="text-sm font-bold text-[#1E1B4B] dark:text-white truncate">
+                            {st.name}
+                          </h3>
+                          <p className="text-[11px] text-slate-500 dark:text-zinc-400 line-clamp-2">
+                            {st.description}
+                          </p>
+                        </button>
+                        {onDeleteSavedTemplate && (
+                          <button
+                            type="button"
+                            onClick={() => onDeleteSavedTemplate(st.id)}
+                            title="Eliminar plantilla"
+                            className="opacity-0 group-hover:opacity-100 absolute top-3 right-3 p-1 rounded-md text-slate-400 hover:text-red-500 cursor-pointer transition-opacity"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
                 {STARTER_PROJECT_TEMPLATES.map((tpl) => (
                   <button
                     key={tpl.id}
                     type="button"
                     onClick={() => handleLaunchTemplate(tpl)}
-                    className="p-4 rounded-2xl border border-[#EDE9FE] dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-[#6D28D9] text-left space-y-2 transition-all cursor-pointer"
+                    className="p-4 rounded-2xl border border-[#EDE9FE] dark:border-[#252531] bg-white dark:bg-[#0E0E13] hover:border-[var(--layco-accent)] text-left space-y-2 transition-all cursor-pointer"
                   >
                     <div className="flex items-center justify-between">
-                      <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#EDE9FE] dark:bg-violet-950 text-[#6D28D9] dark:text-violet-300">
+                      <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full layco-pill-active">
                         {tpl.badge}
                       </span>
-                      <span className="text-[10px] text-slate-400 uppercase">
+                      <span className="text-[10px] text-slate-400 dark:text-zinc-500 uppercase">
                         {tpl.paperPreset}
                       </span>
                     </div>
                     <h3 className="text-sm font-bold text-[#1E1B4B] dark:text-white">
                       {tpl.name}
                     </h3>
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-2">
+                    <p className="text-[11px] text-slate-500 dark:text-zinc-400 line-clamp-2">
                       {tpl.description}
                     </p>
                   </button>
@@ -550,7 +670,7 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
                       placeholder="Buscar proyecto o cliente..."
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
-                      className="h-9 pl-8 pr-3 rounded-xl border border-[#EDE9FE] dark:border-slate-700 bg-white dark:bg-slate-900 text-xs w-56 focus:outline-none focus:border-[#6D28D9]"
+                      className="h-9 pl-8 pr-3 rounded-xl border border-[#EDE9FE] dark:border-[#252531] bg-white dark:bg-[#0E0E13] text-xs text-slate-900 dark:text-white w-56 focus:outline-none focus:border-[var(--layco-accent)]"
                     />
                   </div>
 
@@ -568,7 +688,7 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
                   <button
                     type="button"
                     onClick={() => importInputRef.current?.click()}
-                    className="inline-flex items-center gap-1.5 h-9 px-3 rounded-xl border border-[#EDE9FE] dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 text-xs font-medium hover:bg-[#F5F3FF] dark:hover:bg-slate-800 whitespace-nowrap cursor-pointer"
+                    className="inline-flex items-center gap-1.5 h-9 px-3 rounded-xl border border-[#EDE9FE] dark:border-[#252531] bg-white dark:bg-[#0E0E13] text-slate-700 dark:text-zinc-200 text-xs font-medium hover:bg-[#F5F3FF] dark:hover:bg-[#191922] whitespace-nowrap cursor-pointer"
                   >
                     <Upload className="w-3.5 h-3.5" />
                     <span>Importar respaldo</span>
@@ -586,14 +706,14 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
               </div>
 
               {filteredProjects.length === 0 ? (
-                <div className="bg-white dark:bg-slate-900 border border-[#EDE9FE] dark:border-slate-800 rounded-2xl p-12 text-center">
-                  <FolderOpen className="w-9 h-9 text-violet-300 dark:text-slate-600 mx-auto mb-3" />
-                  <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">
+                <div className="bg-white dark:bg-[#0E0E13] border border-[#EDE9FE] dark:border-[#252531] rounded-2xl p-12 text-center">
+                  <FolderOpen className="w-9 h-9 text-violet-300 dark:text-zinc-600 mx-auto mb-3" />
+                  <p className="text-sm font-semibold text-slate-800 dark:text-zinc-200">
                     {projects.length === 0
                       ? 'Aún no hay proyectos guardados'
                       : 'No se encontraron proyectos con esa búsqueda'}
                   </p>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 max-w-md mx-auto">
+                  <p className="text-xs text-slate-500 dark:text-zinc-400 mt-1 max-w-md mx-auto">
                     Crea un proyecto desde cero o elige una plantilla lista para comenzar a diseñar e imprimir.
                   </p>
                   {projects.length === 0 && (
@@ -621,11 +741,11 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
                     return (
                       <div
                         key={proj.id}
-                        className="bg-white dark:bg-slate-900 border border-[#EDE9FE] dark:border-slate-800 rounded-2xl overflow-hidden flex flex-col hover:border-[#A78BFA] transition-colors shadow-2xs"
+                        className="bg-white dark:bg-[#0E0E13] border border-[#EDE9FE] dark:border-[#252531] rounded-2xl overflow-hidden flex flex-col hover:border-[var(--layco-accent)] transition-colors shadow-2xs"
                       >
                         <div
                           onClick={() => onOpenProject(proj.id)}
-                          className="h-36 bg-[#F5F3FF]/60 dark:bg-slate-800/70 border-b border-[#EDE9FE] dark:border-slate-800 flex items-center justify-center p-4 cursor-pointer"
+                          className="h-36 bg-[#F5F3FF]/60 dark:bg-[#14141B] border-b border-[#EDE9FE] dark:border-[#252531] flex items-center justify-center p-4 cursor-pointer"
                         >
                           {firstPage?.thumbnailDataUrl ? (
                             <img
@@ -644,11 +764,11 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
                           <div>
                             <h3
                               onClick={() => onOpenProject(proj.id)}
-                              className="text-sm font-bold text-[#1E1B4B] dark:text-white truncate cursor-pointer hover:text-[#6D28D9]"
+                              className="text-sm font-bold text-[#1E1B4B] dark:text-white truncate cursor-pointer hover:text-[var(--layco-accent)]"
                             >
                               {proj.name}
                             </h3>
-                            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 font-mono tabular-nums">
+                            <p className="text-xs text-slate-500 dark:text-zinc-400 mt-1 font-mono tabular-nums">
                               {proj.pages.length}{' '}
                               {proj.pages.length === 1 ? 'página' : 'páginas'} ·{' '}
                               {totalElements}{' '}
@@ -657,13 +777,13 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
                                 ? ` · ${firstPage.paperPreset} (${fromMm(firstPage.widthMm, proj.unit)}×${fromMm(firstPage.heightMm, proj.unit)} ${proj.unit})`
                                 : ''}
                             </p>
-                            <p className="text-[11px] text-slate-400 mt-1">
+                            <p className="text-[11px] text-slate-400 dark:text-zinc-500 mt-1">
                               {proj.clientName ? `${proj.clientName} · ` : ''}
                               Actualizado {formatDate(proj.updatedAt)}
                             </p>
                           </div>
 
-                          <div className="pt-2.5 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
+                          <div className="pt-2.5 border-t border-slate-100 dark:border-[#252531] flex items-center justify-between gap-2">
                             <button
                               type="button"
                               onClick={() => onOpenProject(proj.id)}
@@ -673,12 +793,23 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
                             </button>
 
                             <div className="flex items-center gap-1">
+                              {onConvertProjectToTemplate && (
+                                <button
+                                  type="button"
+                                  onClick={() => onConvertProjectToTemplate(proj)}
+                                  title="Convertir en plantilla reutilizable"
+                                  aria-label="Convertir en plantilla"
+                                  className="p-1.5 rounded-lg text-slate-500 hover:bg-[#F5F3FF] hover:text-[var(--layco-accent)] dark:hover:bg-[#191922] cursor-pointer"
+                                >
+                                  <BookmarkPlus className="w-3.5 h-3.5" />
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 onClick={() => onDuplicateProject(proj.id)}
                                 title="Duplicar proyecto"
                                 aria-label="Duplicar proyecto"
-                                className="p-1.5 rounded-lg text-slate-500 hover:bg-[#F5F3FF] hover:text-[#6D28D9] dark:hover:bg-slate-800 cursor-pointer"
+                                className="p-1.5 rounded-lg text-slate-500 hover:bg-[#F5F3FF] hover:text-[var(--layco-accent)] dark:hover:bg-[#191922] cursor-pointer"
                               >
                                 <Copy className="w-3.5 h-3.5" />
                               </button>
@@ -687,7 +818,7 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
                                 onClick={() => onExportBackup(proj.id)}
                                 title="Exportar respaldo del proyecto"
                                 aria-label="Exportar respaldo"
-                                className="p-1.5 rounded-lg text-slate-500 hover:bg-[#F5F3FF] hover:text-[#6D28D9] dark:hover:bg-slate-800 cursor-pointer"
+                                className="p-1.5 rounded-lg text-slate-500 hover:bg-[#F5F3FF] hover:text-[var(--layco-accent)] dark:hover:bg-[#191922] cursor-pointer"
                               >
                                 <Download className="w-3.5 h-3.5" />
                               </button>
@@ -708,7 +839,7 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
                                   onClick={() => setConfirmDeleteId(proj.id)}
                                   title="Eliminar proyecto"
                                   aria-label="Eliminar proyecto"
-                                  className="p-1.5 rounded-lg text-slate-400 hover:bg-red-50 hover:text-red-600 cursor-pointer"
+                                  className="p-1.5 rounded-lg text-slate-400 hover:bg-red-500/10 hover:text-red-500 cursor-pointer"
                                 >
                                   <Trash2 className="w-3.5 h-3.5" />
                                 </button>
@@ -731,6 +862,8 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
         <NewProjectTemplateModal
           initialSection={templateModalSection}
           projects={projects}
+          savedTemplates={savedTemplates}
+          onDeleteSavedTemplate={onDeleteSavedTemplate}
           onCreate={onCreateProject}
           onOpenProject={onOpenProject}
           onImportDocumentFiles={onImportDocumentFiles}

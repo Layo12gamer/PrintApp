@@ -92,6 +92,30 @@ function extractGeminiError(err: unknown): { status: number; message: string } {
   return { status: 500, message: rawMsg };
 }
 
+function extractJsonObject(raw: string): Record<string, unknown> {
+  const cleaned = raw
+    .trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+  if (!cleaned) return {};
+  try {
+    return JSON.parse(cleaned) as Record<string, unknown>;
+  } catch {
+    const match = cleaned.match(/\{[\s\S]*\}/);
+    if (match) {
+      return JSON.parse(match[0]) as Record<string, unknown>;
+    }
+    throw new Error('La respuesta de IA no tuvo formato JSON válido.');
+  }
+}
+
+function clampNum(val: unknown, min: number, max: number, fallback: number): number {
+  const n = typeof val === 'number' && Number.isFinite(val) ? val : Number(val);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(min, Math.min(max, n));
+}
+
 const app = express();
 app.disable('x-powered-by');
 app.use(express.json({ limit: '45mb' }));
@@ -107,6 +131,9 @@ app.post('/api/helper/chat', async (req: Request, res: Response) => {
       changelogSummary,
       selectionContext,
       documentContext,
+      headerFooterContext,
+      availableHeaderPresets,
+      availableNumberFormats,
       history,
       previousPlan,
       refinementNote,
@@ -127,7 +154,15 @@ app.post('/api/helper/chat', async (req: Request, res: Response) => {
         paperSummary?: string;
         documentPlainText?: string;
         elementCount?: number;
+        skipPageNumbering?: boolean;
+        customPageNumberOverride?: string;
+        uniqueHeader?: boolean;
+        uniqueFooter?: boolean;
+        marginsMm?: { top: number; right: number; bottom: number; left: number };
       };
+      headerFooterContext?: Record<string, unknown>;
+      availableHeaderPresets?: Array<{ id: string; name: string }>;
+      availableNumberFormats?: Array<{ id: string; label: string; preview: string }>;
       history?: Array<{ role: 'user' | 'assistant'; text: string }>;
       previousPlan?: string;
       refinementNote?: string;
@@ -141,29 +176,35 @@ app.post('/api/helper/chat', async (req: Request, res: Response) => {
 
     const modeInstructions: Record<string, string> = {
       general: `MODO ACTUAL: Consulta sobre el documento, herramientas de Print App y Changelog Wiki ("general").
-- Tu prioridad es responder dudas sobre el contenido del documento actual, explicar cómo funcionan las herramientas de Print App (Pluma con doble control Bézier, Conectores en modos Selección/Relleno/Vacío, Brocha de selección, Gotero con visor, Cubeta scanline, cajón de Texto, biblioteca Assets, Encabezados únicos, Exportar PDF, Centro de Impresión) y responder sobre el historial de versiones (changelogSummary).
-- Por defecto establece hasEdit: false y editTarget: "none". SOLO genera updatedHtml con hasEdit: true si el usuario te pide explícitamente redactar, reescribir o modificar texto en el documento (o si envía refinementNote).`,
+- Tu prioridad es responder dudas sobre el contenido del documento actual, explicar cómo funcionan las herramientas de Print App (Pluma con doble control Bézier, Conectores en modos Selección/Relleno/Vacío, Lazo, Gotero con visor, Cubeta scanline, cajón de Texto, Marcos y Cuadros vectoriales, Encabezado y Pie con 8 estilos automáticos y 36 numeradores, Exportar PDF, Centro de Impresión) y responder sobre el historial de versiones (changelogSummary).
+- Por defecto establece hasEdit: false y editTarget: "none". SOLO genera updatedHtml, headerFooterPatch o pagePatch cuando el usuario pida explícitamente redactar, modificar o configurar el documento o la hoja (o si envía refinementNote).`,
       edit: `MODO ACTUAL: Edición en vivo del documento ("edit").
-- Cuando el usuario pida redactar, mejorar, cambiar tono (divertido, profesional, simple, corporativo, elegante), añadir efectos/detalles visuales o estructurar contenido, genera un HTML limpio y estilizado en updatedHtml con hasEdit: true.`,
+- Cuando el usuario pida redactar, mejorar, cambiar tono (divertido, profesional, simple, corporativo, elegante), añadir efectos/degradados visuales o estructurar contenido, genera un HTML limpio y estilizado en updatedHtml con hasEdit: true.
+- REGLA CRÍTICA: Escribe y edita SIEMPRE directamente sobre la hoja principal (editTarget: "document" o "selection" si hay texto seleccionado) en lugar de crear cuadros de texto flotantes, salvo que el usuario ya tenga un cuadro seleccionado ("textbox") o pida explícitamente crear un cuadro flotante.
+- También puedes configurar encabezado, pie de página, los 8 estilos automáticos de encabezado, los 36 estilos de numeración (una sola ubicación por defecto salvo que el usuario pida dual con allowDualPageNumber: true), fondo o degradado de hoja, márgenes, "no contar esta hoja" (skipPageNumbering) o número único (customPageNumberOverride) devolviendo headerFooterPatch y/o pagePatch.`,
       fonts: `MODO ACTUAL: Asesor tipográfico ("fonts").
-- Enfócate en diagnosticar fuentes, tamaños en pt, contraste e interlineado de impresión sin analizar imágenes. Establece hasEdit: false salvo que el usuario pida aplicar cambios de fuente/color al texto seleccionado.`,
+- Enfócate en diagnosticar fuentes, tamaños en pt, contraste e interlineado de impresión sin analizar imágenes. Establece hasEdit: false salvo que el usuario pida aplicar cambios de fuente/color/degradado al texto seleccionado o al documento.`,
       audio: `MODO ACTUAL: Asistente de audio y transcripciones ("audio").
-- Ayuda a limpiar, estructurar, puntuar o dar formato de carta/acta/lista a transcripciones de audio. Si el usuario pide insertarlo o reescribir el texto activo, devuelve el HTML listo con hasEdit: true.`,
+- Ayuda a limpiar, estructurar, puntuar o dar formato de carta/acta/lista a transcripciones de audio. Si el usuario pide insertarlo o reescribir el texto activo, devuelve el HTML listo directamente en la hoja (editTarget: "document" o "selection") con hasEdit: true.`,
       vision: `MODO ACTUAL: Capas, formas y reconstrucción visual ("vision").
-- Asesora sobre organización de capas, descomposición de imágenes a capas editables, recortes poligonales con Conectores/Brocha de selección y guardado de formas personalizadas en Assets. Establece hasEdit: false para consultas de flujo.`,
+- Asesora sobre organización de capas, descomposición de imágenes a capas editables, recortes poligonales con Conectores/Lazo, marcos y cuadros con imagen interna y guardado de formas personalizadas en Assets. Establece hasEdit: false para consultas de flujo.`,
     };
 
-    const systemInstruction = `Eres Helper, el asistente inteligente integrado en Print App (layCO Software), un editor profesional de documentos y maquetación.
+    const systemInstruction = `Eres Helper, el asistente inteligente integrado en Print App v7.5.1 (layCO Software), un editor profesional de documentos y maquetación.
 Responde siempre en español claro, cercano y útil.
 
 ${modeInstructions[chatMode] || modeInstructions.edit}
 
-Reglas de estilo HTML para Print App (cuando hasEdit sea true):
+Reglas de estilo HTML para Print App (cuando hasEdit sea true y modifiques texto):
 - Usa párrafos <p>, encabezados <h1>/<h2>/<h3>, listas <ul>/<ol>/<li>, negritas <strong>, cursivas <em> y <span style="..."> con estilos inline válidos.
-- Puedes aplicar estilos visuales reales en CSS inline: font-family, font-size (en pt, ej. 14pt, 20pt, 26pt), color (#hex), background-color, text-shadow (ej. 1px 1px 3px rgba(109,40,217,0.28)), letter-spacing, line-height, border-left, padding, border-radius.
+- Por defecto usa tinta negra (#000000) para el texto base salvo que el usuario pida otro color o degradado.
+- Puedes aplicar estilos visuales reales en CSS inline: font-family (ej. 'Great Vibes', 'Caveat', 'Dancing Script' para firmas, 'Playfair Display', 'Plus Jakarta Sans', 'DM Sans', 'Montserrat', 'Oswald', 'Roboto Slab', 'JetBrains Mono'), font-size (en pt, ej. 14pt, 20pt, 26pt), color (#hex), background-color, text-shadow, letter-spacing, line-height, border-left, padding, border-radius.
+- Para DEGRADADOS EN LETRAS usa exactamente: <span data-text-gradient="true" style="background-image: linear-gradient(90deg, #6D28D9, #EC4899); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; color: transparent;">texto</span>.
 - NO uses clases CSS externas ni <script> ni markdown; usa únicamente HTML semántico con estilos inline.
-- Si el usuario tiene texto seleccionado ("selectedText" / "selectedHtml") y pide mejorarlo, devuelve en updatedHtml la versión mejorada de esa parte (o si pide mejorar todo el cuadro/documento, devuelve el HTML completo actualizado).
-- Si es una pregunta informativa sin cambios al documento, establece hasEdit: false.
+- Si el usuario tiene texto seleccionado ("selectedText" / "selectedHtml") y pide mejorarlo, devuelve en updatedHtml la versión mejorada de esa parte con editTarget: "selection". Si NO hay cuadro de texto seleccionado, usa editTarget: "document" para escribir directamente en la hoja.
+- Si el usuario pide cambiar encabezados, pie de página o numeración, usa los IDs exactos de availableHeaderPresets y availableNumberFormats en headerFooterPatch (ej. headerPresetId, pageNumberFormat, pageNumberPosition: "header-left" | "header-center" | "header-right" | "footer-left" | "footer-center" | "footer-right"). Por defecto solo debe existir UNA ubicación de numerador (header O footer), salvo que el usuario pida mostrarlo en ambos (allowDualPageNumber: true + secondaryPageNumberPosition).
+- Si el usuario pide cambiar el fondo de la página (color o degradado linear-gradient/radial-gradient), omitir la página del conteo, asignar un número único a esta hoja, poner un encabezado/pie único o cambiar márgenes, devuelve pagePatch.
+- Si solo es una pregunta informativa sin cambios al documento, establece hasEdit: false.
 - Si es un refinamiento ("refinementNote" con "previousPlan"), toma en cuenta tanto el texto original inicial como lo que estabas planeando hacer antes para ajustar exactamente lo que pidió el usuario.`;
 
     const contextPayload = JSON.stringify(
@@ -171,6 +212,13 @@ Reglas de estilo HTML para Print App (cuando hasEdit sea true):
         chatMode,
         selectionContext: selectionContext ?? { mode: 'none' },
         documentContext: documentContext ?? {},
+        headerFooterContext: headerFooterContext ?? {},
+        availableHeaderPresets: Array.isArray(availableHeaderPresets)
+          ? availableHeaderPresets
+          : undefined,
+        availableNumberFormats: Array.isArray(availableNumberFormats)
+          ? availableNumberFormats
+          : undefined,
         changelogSummary:
           typeof changelogSummary === 'string' && changelogSummary.trim()
             ? changelogSummary.slice(0, 7500)
@@ -207,17 +255,17 @@ Reglas de estilo HTML para Print App (cuando hasEdit sea true):
             hasEdit: {
               type: 'boolean',
               description:
-                'true si se debe aplicar un cambio visual/textual al documento o elemento; false si es solo conversación.',
+                'true si se debe aplicar un cambio visual/textual al documento, encabezado/pie, numeración o página; false si es solo conversación.',
             },
             editTarget: {
               type: 'string',
               description:
-                'Uno de: "selection", "textbox", "document", "new-elements", "none".',
+                'Uno de: "selection", "textbox", "document", "page-config", "new-elements", "none". Usa "document" por defecto para escribir directamente en la hoja.',
             },
             updatedHtml: {
               type: 'string',
               description:
-                'HTML limpio con estilos inline para reemplazar la selección, cuadro de texto o cuerpo del documento.',
+                'HTML limpio con estilos inline para reemplazar la selección, cuadro de texto o cuerpo principal de la hoja.',
             },
             elementStylePatch: {
               type: 'object',
@@ -230,14 +278,58 @@ Reglas de estilo HTML para Print App (cuando hasEdit sea true):
                 cornerRadiusMm: { type: 'number' },
               },
             },
+            headerFooterPatch: {
+              type: 'object',
+              description:
+                'Opcional: cambios globales en Encabezado, Pie de página y Numeración (usando IDs exactos de availableHeaderPresets y availableNumberFormats).',
+              properties: {
+                enabled: { type: 'boolean' },
+                headerPresetId: { type: 'string' },
+                headerText: { type: 'string' },
+                footerText: { type: 'string' },
+                headerColor: { type: 'string' },
+                footerColor: { type: 'string' },
+                headerFontFamily: { type: 'string' },
+                showPageNumbers: { type: 'boolean' },
+                pageNumberFormat: { type: 'string' },
+                pageNumberPosition: { type: 'string' },
+                allowDualPageNumber: { type: 'boolean' },
+                secondaryPageNumberPosition: { type: 'string' },
+                differentFirstPage: { type: 'boolean' },
+                differentOddEven: { type: 'boolean' },
+              },
+            },
+            pagePatch: {
+              type: 'object',
+              description:
+                'Opcional: cambios específicos de la página activa (fondo sólido o degradado CSS, no contar esta hoja, número único, encabezado/pie único, márgenes en mm).',
+              properties: {
+                backgroundFillCss: { type: 'string' },
+                backgroundColor: { type: 'string' },
+                skipPageNumbering: { type: 'boolean' },
+                customPageNumberOverride: { type: 'string' },
+                uniqueHeader: { type: 'boolean' },
+                customHeader: { type: 'string' },
+                uniqueFooter: { type: 'boolean' },
+                customFooter: { type: 'string' },
+                marginsMm: {
+                  type: 'object',
+                  properties: {
+                    top: { type: 'number' },
+                    right: { type: 'number' },
+                    bottom: { type: 'number' },
+                    left: { type: 'number' },
+                  },
+                },
+              },
+            },
           },
           required: ['reply', 'planSummary', 'hasEdit', 'editTarget'],
         },
       },
     });
 
-    const rawText = interaction.output_text?.trim() || '{}';
-    const parsed = JSON.parse(rawText);
+    const parsed = extractJsonObject(interaction.output_text || '{}');
     res.json(parsed);
   } catch (err) {
     const info = extractGeminiError(err);
@@ -313,7 +405,7 @@ Devuelve un análisis claro, específico y práctico en español con recomendaci
       },
     });
 
-    const parsed = JSON.parse(interaction.output_text?.trim() || '{}');
+    const parsed = extractJsonObject(interaction.output_text || '{}');
     res.json(parsed);
   } catch (err) {
     const info = extractGeminiError(err);
@@ -385,9 +477,15 @@ app.post('/api/helper/image-to-editable', async (req: Request, res: Response) =>
       return;
     }
 
-    const cleanBase64 = base64Image.replace(/^data:[^;]+;base64,/, '').trim();
-    const safeMime =
-      mimeType && mimeType.startsWith('image/') ? mimeType : 'image/png';
+    const dataUriMatch = base64Image.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
+    const cleanBase64 = (dataUriMatch ? dataUriMatch[2] : base64Image.replace(/^data:[^;]+;base64,/, '')).trim();
+    const detectedMime = dataUriMatch?.[1] || mimeType || 'image/jpeg';
+    const safeMime = detectedMime.startsWith('image/') ? detectedMime : 'image/jpeg';
+
+    if (!cleanBase64 || cleanBase64.length < 32) {
+      res.status(400).json({ error: 'El archivo de imagen está vacío o corrupto.' });
+      return;
+    }
 
     const interaction = await ai.interactions.create({
       model: 'gemini-4-hydrogen',
@@ -395,7 +493,8 @@ app.post('/api/helper/image-to-editable', async (req: Request, res: Response) =>
 Analiza la imagen enviada y descomponla en capas editables separadas (ordenadas desde el fondo hacia el frente) usando coordenadas porcentuales de 0 a 100 respecto al lienzo completo (${pageWidthMm ?? 210}mm x ${pageHeightMm ?? 297}mm).
 - Detecta primero bloques de fondo, tarjetas, barras, separadores y figuras ("shape").
 - Detecta después cada bloque de texto independiente ("text") con su contenido exacto, tamaño aproximado en puntos (pt), color hexadecimal, negrita/cursiva y alineación.
-- Asegúrate de que los textos queden separados en sus propias capas de texto encima de las formas para que el usuario pueda mover, editar y reestilizar cada parte por separado.`,
+- Asegúrate de que los textos queden separados en sus propias capas de texto encima de las formas para que el usuario pueda mover, editar y reestilizar cada parte por separado.
+- Devuelve JSON puro válido con "summary" y "layers" (máximo 28 capas clave bien estructuradas).`,
       input: [
         {
           type: 'image',
@@ -476,8 +575,66 @@ Analiza la imagen enviada y descomponla en capas editables separadas (ordenadas 
       },
     });
 
-    const parsed = JSON.parse(interaction.output_text?.trim() || '{}');
-    res.json(parsed);
+    const parsed = extractJsonObject(interaction.output_text || '{}');
+    const rawLayers = Array.isArray(parsed.layers) ? parsed.layers : [];
+    const normalizedLayers = rawLayers
+      .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+      .map((item, idx) => {
+        const inferredKind =
+          item.kind === 'shape' || item.kind === 'text'
+            ? item.kind
+            : typeof item.text === 'string' && item.text.trim()
+              ? 'text'
+              : 'shape';
+        const alignVal =
+          item.align === 'center' || item.align === 'right' || item.align === 'justify'
+            ? item.align
+            : 'left';
+        return {
+          kind: inferredKind,
+          name:
+            typeof item.name === 'string' && item.name.trim()
+              ? item.name.trim()
+              : `${inferredKind === 'shape' ? 'Forma' : 'Texto'} ${idx + 1}`,
+          shapeType: typeof item.shapeType === 'string' ? item.shapeType : 'rect',
+          xPct: clampNum(item.xPct, 0, 98, 5),
+          yPct: clampNum(item.yPct, 0, 98, 5 + idx * 4),
+          wPct: clampNum(item.wPct, 2, 100, 40),
+          hPct: clampNum(item.hPct, 1, 100, inferredKind === 'shape' ? 12 : 8),
+          fillColor: typeof item.fillColor === 'string' ? item.fillColor : undefined,
+          strokeColor: typeof item.strokeColor === 'string' ? item.strokeColor : undefined,
+          strokeWidthMm:
+            typeof item.strokeWidthMm === 'number'
+              ? clampNum(item.strokeWidthMm, 0, 5, 0.4)
+              : undefined,
+          cornerRadiusMm:
+            typeof item.cornerRadiusMm === 'number'
+              ? clampNum(item.cornerRadiusMm, 0, 20, 0)
+              : undefined,
+          opacity:
+            typeof item.opacity === 'number' ? clampNum(item.opacity, 0.05, 1, 1) : 1,
+          text: typeof item.text === 'string' ? item.text : undefined,
+          fontFamily: typeof item.fontFamily === 'string' ? item.fontFamily : 'Arial, sans-serif',
+          fontSizePt:
+            typeof item.fontSizePt === 'number'
+              ? clampNum(item.fontSizePt, 7, 96, 13)
+              : 13,
+          color: typeof item.color === 'string' ? item.color : '#111827',
+          bold: Boolean(item.bold),
+          italic: Boolean(item.italic),
+          align: alignVal,
+          backgroundColor:
+            typeof item.backgroundColor === 'string' ? item.backgroundColor : undefined,
+        };
+      });
+
+    res.json({
+      summary:
+        typeof parsed.summary === 'string' && parsed.summary.trim()
+          ? parsed.summary.trim()
+          : `${normalizedLayers.length} capas reconstruidas.`,
+      layers: normalizedLayers,
+    });
   } catch (err) {
     const info = extractGeminiError(err);
     res.status(info.status).json({ error: info.message });

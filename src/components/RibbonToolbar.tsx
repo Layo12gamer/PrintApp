@@ -13,6 +13,8 @@ import {
   ArrowDownToLine,
   ArrowUpToLine,
   AudioLines,
+  Ban,
+  BookmarkPlus,
   BookOpenCheck,
   Bot,
   Check,
@@ -27,6 +29,7 @@ import {
   FolderOpen,
   Grid2x2,
   Group,
+  Hash,
   History,
   ImagePlus,
   Layers,
@@ -41,8 +44,10 @@ import {
   Minus,
   Paintbrush,
   Palette,
+  PanelBottom,
   PanelLeft,
   PanelRight,
+  PanelTop,
   Printer,
   Puzzle,
   RectangleHorizontal,
@@ -59,18 +64,28 @@ import {
   Type,
   Ungroup,
   Wand2,
+  Zap,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
+import {
+  DEFAULT_HEADER_FOOTER_SETTINGS,
+  HEADER_STYLE_PRESETS,
+  normalizeHeaderFooterSettings,
+  PAGE_NUMBER_FORMAT_OPTIONS,
+} from '../lib/headerFooterUtils';
 import {
   BUILT_IN_TEXT_STYLES,
   type TextCountSummary,
 } from '../lib/textStyles';
 import type {
   DrawingTool,
+  HeaderFooterSettings,
   LeftPanelTab,
   MarginsMm,
   PageDocument,
+  PageNumberFormat,
+  PageNumberPosition,
   PaperOrientation,
   PaperPresetId,
   RibbonCategory,
@@ -158,6 +173,11 @@ interface RibbonToolbarProps {
   onToggleHelper?: () => void;
   onOpenHelperSection?: (section: 'chat' | 'fonts' | 'audio' | 'vision') => void;
   onTriggerHelperPrompt?: (prompt: string) => void;
+  onConvertToTemplate?: () => void;
+  onQuickDirectPrint?: () => void;
+  projectHeaderFooter?: HeaderFooterSettings;
+  onUpdateProjectHeaderFooter?: (hf: HeaderFooterSettings) => void;
+  onUpdatePageDocument?: (patch: Partial<PageDocument>) => void;
 }
 
 const CATEGORIES: Array<{ id: RibbonCategory; label: string }> = [
@@ -177,7 +197,7 @@ const RibbonGroup: React.FC<{
 }> = ({ label, children, last }) => (
   <div
     className={`flex flex-col justify-between px-3 py-1 shrink-0 ${
-      last ? '' : 'border-r border-[#EDE9FE] dark:border-slate-800'
+      last ? '' : 'border-r border-[#EDE9FE] dark:border-[#252531]'
     }`}
   >
     <div className="flex items-center gap-1.5 min-h-[42px]">{children}</div>
@@ -200,10 +220,10 @@ const RibbonTileButton: React.FC<{
     disabled={disabled}
     title={title ?? label}
     onClick={onClick}
-    className={`flex flex-col items-center justify-center gap-0.5 px-2.5 py-1 rounded-lg min-w-[54px] h-[42px] text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-40 disabled:pointer-events-none ${
+    className={`flex flex-col items-center justify-center gap-0.5 px-2.5 py-1 rounded-lg min-w-[54px] h-[42px] text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-40 disabled:pointer-events-none border ${
       active
-        ? 'bg-[#EDE9FE] dark:bg-violet-950/60 text-[#6D28D9] dark:text-violet-300'
-        : 'text-slate-700 dark:text-slate-200 hover:bg-[#F5F3FF] dark:hover:bg-slate-800'
+        ? 'layco-pill-active'
+        : 'border-transparent text-slate-700 dark:text-slate-200 hover:bg-[#F5F3FF] dark:hover:bg-[#191922]'
     }`}
   >
     <span className="shrink-0">{icon}</span>
@@ -223,10 +243,10 @@ const RibbonIconButton: React.FC<{
     disabled={disabled}
     title={title}
     onClick={onClick}
-    className={`w-7 h-7 rounded-md flex items-center justify-center transition-colors shrink-0 cursor-pointer disabled:opacity-35 disabled:pointer-events-none ${
+    className={`w-7 h-7 rounded-md flex items-center justify-center transition-colors shrink-0 cursor-pointer disabled:opacity-35 disabled:pointer-events-none border ${
       active
-        ? 'bg-[#EDE9FE] dark:bg-violet-950/60 text-[#6D28D9] dark:text-violet-300'
-        : 'text-slate-600 dark:text-slate-300 hover:bg-[#F5F3FF] dark:hover:bg-slate-800'
+        ? 'layco-pill-active'
+        : 'border-transparent text-slate-600 dark:text-slate-300 hover:bg-[#F5F3FF] dark:hover:bg-[#191922]'
     }`}
   >
     {icon}
@@ -299,13 +319,36 @@ export const RibbonToolbar: React.FC<RibbonToolbarProps> = ({
   onToggleHelper,
   onOpenHelperSection,
   onTriggerHelperPrompt,
+  onConvertToTemplate,
+  onQuickDirectPrint,
+  projectHeaderFooter,
+  onUpdateProjectHeaderFooter,
+  onUpdatePageDocument,
 }) => {
   const [paragraphOpen, setParagraphOpen] = useState(false);
   const [stylesMenuOpen, setStylesMenuOpen] = useState(false);
   const [tablePickerOpen, setTablePickerOpen] = useState(false);
+  const [hfPopover, setHfPopover] = useState<'none' | 'header' | 'numbering'>('none');
+  const [numSearch, setNumSearch] = useState('');
+  const [numCategory, setNumCategory] = useState<'all' | 'Clásico' | 'Editorial' | 'Romano y Letras' | 'Simbólico'>('all');
   const [hoverTableCell, setHoverTableCell] = useState<{ r: number; c: number }>({
     r: 3,
     c: 3,
+  });
+
+  const hfState = normalizeHeaderFooterSettings(projectHeaderFooter);
+  const updateHf = (next: HeaderFooterSettings) => {
+    onUpdateProjectHeaderFooter?.(next);
+  };
+  const filteredNumberFormats = PAGE_NUMBER_FORMAT_OPTIONS.filter((opt) => {
+    if (numCategory !== 'all' && opt.category !== numCategory) return false;
+    const q = numSearch.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      opt.label.toLowerCase().includes(q) ||
+      opt.preview.toLowerCase().includes(q) ||
+      opt.category.toLowerCase().includes(q)
+    );
   });
 
   const isEditingRichText = textEditingTarget !== 'none';
@@ -323,9 +366,9 @@ export const RibbonToolbar: React.FC<RibbonToolbarProps> = ({
   };
 
   return (
-    <div className="bg-white dark:bg-slate-900 border-b border-[#EDE9FE] dark:border-slate-800 shrink-0 select-none z-20">
+    <div className="relative bg-gradient-to-b from-white via-[#FCFBFD] to-[#F8F6FE] dark:from-[#0B0B0F] dark:via-[#0B0B0F] dark:to-[#08080C] border-b border-[#EDE9FE]/80 dark:border-[#252531] shrink-0 select-none z-20">
       {/* Category Tab Strip */}
-      <div className="flex items-center justify-between px-4 border-b border-[#F3F0FA] dark:border-slate-800/80 bg-[#FAF9FE]/70 dark:bg-slate-900">
+      <div className="flex items-center justify-between px-4 border-b border-[#EDE9FE]/60 dark:border-[#252531] bg-gradient-to-r from-[#FAF9FE] via-[#F7F4FD] to-[#FFFBF2]/70 dark:from-[#0B0B0F] dark:via-[#0E0E14] dark:to-[#121218]">
         <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
           {CATEGORIES.map((cat) => {
             const isActive = activeTab === cat.id;
@@ -333,16 +376,22 @@ export const RibbonToolbar: React.FC<RibbonToolbarProps> = ({
               <button
                 key={cat.id}
                 type="button"
-                onClick={() => onSelectTab(cat.id)}
+                onClick={() => {
+                  setHfPopover('none');
+                  onSelectTab(cat.id);
+                }}
                 className={`relative px-3.5 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   isActive
-                    ? 'text-[#6D28D9] dark:text-[#A78BFA] font-semibold'
+                    ? 'layco-accent-text font-semibold'
                     : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
                 {cat.label}
                 {isActive && (
-                  <span className="absolute bottom-0 left-2 right-2 h-0.5 rounded-full bg-[#6D28D9] dark:bg-[#A78BFA]" />
+                  <span
+                    className="absolute bottom-0 left-2 right-2 h-0.5 rounded-full"
+                    style={{ background: 'var(--layco-accent-bg)' }}
+                  />
                 )}
               </button>
             );
@@ -354,7 +403,7 @@ export const RibbonToolbar: React.FC<RibbonToolbarProps> = ({
           <span>
             {page.paperPreset} · {page.orientation === 'horizontal' ? 'Horizontal' : 'Vertical'}
           </span>
-          <span className="text-slate-300 dark:text-slate-700">|</span>
+          <span className="text-slate-300 dark:text-[#252531]">|</span>
           <span className="tabular-nums">
             {textCounts.pageWords} palabras
           </span>
@@ -362,7 +411,7 @@ export const RibbonToolbar: React.FC<RibbonToolbarProps> = ({
       </div>
 
       {/* Ribbon Content Strip */}
-      <div className="flex items-stretch overflow-x-auto no-scrollbar px-2 py-1 bg-white dark:bg-slate-900 min-h-[64px]">
+      <div className="flex items-stretch overflow-x-auto no-scrollbar px-2 py-1 bg-white dark:bg-[#0B0B0F] min-h-[64px]">
         {/* 1. INICIO */}
         {activeTab === 'inicio' && (
           <>
@@ -391,7 +440,7 @@ export const RibbonToolbar: React.FC<RibbonToolbarProps> = ({
                 {paragraphOpen && (
                   <div
                     onMouseLeave={() => setParagraphOpen(false)}
-                    className="absolute left-0 top-full mt-1 z-50 w-56 rounded-xl bg-white dark:bg-slate-900 border border-[#EDE9FE] dark:border-slate-700 shadow-xl p-2.5 space-y-2 text-xs"
+                    className="absolute left-0 top-full mt-1 z-50 w-56 rounded-xl bg-white dark:bg-[#0B0B0F] border border-[#EDE9FE] dark:border-[#252531] shadow-xl p-2.5 space-y-2 text-xs"
                   >
                     <p className="text-[11px] font-semibold text-slate-700 dark:text-slate-200">
                       Párrafo y listas
@@ -417,7 +466,7 @@ export const RibbonToolbar: React.FC<RibbonToolbarProps> = ({
                         onClick={onToggleFormatPainter}
                       />
                     </div>
-                    <div className="grid grid-cols-2 gap-1.5 pt-1 border-t border-slate-100 dark:border-slate-800">
+                    <div className="grid grid-cols-2 gap-1.5 pt-1 border-t border-slate-100 dark:border-[#252531]">
                       {[1.0, 1.15, 1.35, 1.5, 2.0].map((lh) => (
                         <button
                           key={lh}
@@ -429,8 +478,8 @@ export const RibbonToolbar: React.FC<RibbonToolbarProps> = ({
                           }}
                           className={`h-7 px-2 rounded-md text-[11px] text-left cursor-pointer disabled:opacity-40 ${
                             Math.abs(activeTextFormat.lineHeight - lh) < 0.08
-                              ? 'bg-[#EDE9FE] text-[#6D28D9] font-semibold'
-                              : 'hover:bg-slate-100 dark:hover:bg-slate-800'
+                              ? 'bg-[#EDE9FE] layco-accent-text font-semibold'
+                              : 'hover:bg-slate-100 dark:hover:bg-[#191922]'
                           }`}
                         >
                           Interlineado {lh}
@@ -730,7 +779,7 @@ export const RibbonToolbar: React.FC<RibbonToolbarProps> = ({
                             className={`w-5 h-5 rounded-xs border cursor-pointer transition-colors ${
                               active
                                 ? 'bg-[#EDE9FE] border-[#6D28D9]'
-                                : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700'
+                                : 'bg-slate-50 dark:bg-[#121218] dark:border-[#252531]'
                             }`}
                           />
                         );
@@ -870,7 +919,56 @@ export const RibbonToolbar: React.FC<RibbonToolbarProps> = ({
               })}
             </RibbonGroup>
 
-            <RibbonGroup label="Tema y Color" last>
+            <RibbonGroup label="Encabezado y Pie">
+              <RibbonTileButton
+                icon={<PanelTop className="w-4 h-4 layco-accent-text" />}
+                label={hfState.enabled ? 'Encabezado ✓' : 'Encabezado'}
+                active={hfPopover === 'header' || hfState.enabled}
+                title="Activar y elegir entre 8 estilos automáticos de encabezado y pie de página"
+                onClick={() =>
+                  setHfPopover((prev) => (prev === 'header' ? 'none' : 'header'))
+                }
+              />
+              <RibbonTileButton
+                icon={<PanelBottom className="w-4 h-4" />}
+                label="Pie de pág."
+                active={hfState.enabled && hfState.footer.enabled}
+                title="Activar o desactivar pie de página"
+                onClick={() => {
+                  const base = projectHeaderFooter ? hfState : { ...DEFAULT_HEADER_FOOTER_SETTINGS, enabled: true };
+                  updateHf({
+                    ...base,
+                    enabled: true,
+                    footer: { ...base.footer, enabled: !base.footer.enabled },
+                  });
+                }}
+              />
+            </RibbonGroup>
+
+            <RibbonGroup label="Numeración">
+              <RibbonTileButton
+                icon={<Hash className="w-4 h-4 layco-accent-text" />}
+                label="Numerador (36)"
+                active={hfPopover === 'numbering'}
+                title="Explorar 36 estilos de numeración, posición única o doble y número personalizado"
+                onClick={() =>
+                  setHfPopover((prev) => (prev === 'numbering' ? 'none' : 'numbering'))
+                }
+              />
+              <RibbonTileButton
+                icon={<Ban className="w-4 h-4" />}
+                label={page.skipPageNumbering ? 'Omitida' : 'Omitir pág.'}
+                active={Boolean(page.skipPageNumbering)}
+                title="No contar esta hoja en la numeración secuencial del documento"
+                onClick={() =>
+                  onUpdatePageDocument?.({
+                    skipPageNumbering: !page.skipPageNumbering,
+                  })
+                }
+              />
+            </RibbonGroup>
+
+            <RibbonGroup label="Tema y Plantilla" last>
               <RibbonTileButton
                 icon={<Palette className="w-4 h-4 text-[#6D28D9]" />}
                 label="Paletas"
@@ -882,6 +980,14 @@ export const RibbonToolbar: React.FC<RibbonToolbarProps> = ({
                 active={showMarginGuides}
                 onClick={() => onToggleViewFlag('showMarginGuides')}
               />
+              {onConvertToTemplate && (
+                <RibbonTileButton
+                  icon={<BookmarkPlus className="w-4 h-4 text-[#6D28D9]" />}
+                  label="A plantilla"
+                  title="Guardar este proyecto como plantilla reutilizable en Mis plantillas"
+                  onClick={onConvertToTemplate}
+                />
+              )}
             </RibbonGroup>
           </>
         )}
@@ -1036,6 +1142,14 @@ export const RibbonToolbar: React.FC<RibbonToolbarProps> = ({
         {activeTab === 'complementos' && (
           <>
             <RibbonGroup label="Centro de Salida">
+              {onQuickDirectPrint && (
+                <RibbonTileButton
+                  icon={<Zap className="w-4 h-4 text-amber-500" />}
+                  label="Impr. rápida"
+                  title="Enviar documento directamente a imprimir sin pasos intermedios"
+                  onClick={onQuickDirectPrint}
+                />
+              )}
               <RibbonTileButton
                 icon={<Printer className="w-4 h-4 text-[#6D28D9]" />}
                 label="Centro Imprimir"
@@ -1151,6 +1265,427 @@ export const RibbonToolbar: React.FC<RibbonToolbarProps> = ({
           </>
         )}
       </div>
+
+      {/* Unclipped Header/Footer & 36-Style Numbering Popovers anchored outside overflow strip */}
+      {activeTab === 'diseno' && hfPopover === 'header' && (
+        <div className="absolute left-3 right-3 sm:left-auto sm:right-6 top-full mt-1.5 z-50 sm:w-[540px] max-h-[72vh] overflow-y-auto rounded-2xl border border-slate-200 dark:border-[#252531] bg-white dark:bg-[#0B0B0F] shadow-2xl p-4 space-y-3 text-xs">
+          <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100 dark:border-[#252531]">
+            <div>
+              <h4 className="text-[13px] font-bold text-slate-900 dark:text-white">
+                Encabezado y pie de página
+              </h4>
+              <p className="text-[10.5px] text-slate-500 dark:text-slate-400">
+                Configura textos, reglas por página y 8 estilos automáticos de encabezado.
+              </p>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold cursor-pointer text-slate-700 dark:text-slate-200">
+                <input
+                  type="checkbox"
+                  checked={hfState.enabled}
+                  onChange={(e) => updateHf({ ...hfState, enabled: e.target.checked })}
+                />
+                <span>Activar</span>
+              </label>
+              <button
+                type="button"
+                onClick={() => setHfPopover('none')}
+                className="px-2 py-1 rounded-lg text-[10.5px] font-semibold bg-slate-100 dark:bg-[#191922] text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+              >
+                Cerrar
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <label className="space-y-1">
+              <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wide">
+                Texto del encabezado
+              </span>
+              <input
+                type="text"
+                placeholder="Ej: Informe Anual 2026"
+                value={hfState.header.text}
+                onChange={(e) =>
+                  updateHf({
+                    ...hfState,
+                    enabled: true,
+                    header: { ...hfState.header, enabled: true, text: e.target.value },
+                  })
+                }
+                className="w-full h-8 px-2.5 rounded-lg border border-slate-200 dark:border-[#252531] bg-slate-50 dark:bg-[#121218] text-[11.5px] text-slate-900 dark:text-slate-100"
+              />
+            </label>
+            <label className="space-y-1">
+              <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wide">
+                Texto del pie de página
+              </span>
+              <input
+                type="text"
+                placeholder="Ej: Documento oficial · layCO"
+                value={hfState.footer.text}
+                onChange={(e) =>
+                  updateHf({
+                    ...hfState,
+                    enabled: true,
+                    footer: { ...hfState.footer, enabled: true, text: e.target.value },
+                  })
+                }
+                className="w-full h-8 px-2.5 rounded-lg border border-slate-200 dark:border-[#252531] bg-slate-50 dark:bg-[#121218] text-[11.5px] text-slate-900 dark:text-slate-100"
+              />
+            </label>
+          </div>
+
+          <div className="space-y-1.5">
+            <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wide block">
+              8 estilos automáticos de encabezado
+            </span>
+            <div className="grid grid-cols-2 gap-2">
+              {HEADER_STYLE_PRESETS.map((preset) => {
+                const isCurr = hfState.headerPresetId === preset.id;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() =>
+                      updateHf({
+                        ...hfState,
+                        enabled: true,
+                        headerPresetId: preset.id,
+                        header: { ...hfState.header, ...preset.header },
+                        footer: { ...hfState.footer, ...preset.footer },
+                        pageNumberPosition: preset.pageNumberPosition ?? hfState.pageNumberPosition,
+                        pageNumberFormat: preset.pageNumberFormat ?? hfState.pageNumberFormat,
+                      })
+                    }
+                    className={`p-2 rounded-xl border text-left transition-all cursor-pointer space-y-1 ${
+                      isCurr
+                        ? 'layco-pill-active shadow-xs'
+                        : 'border-slate-200 dark:border-[#252531] bg-slate-50/70 dark:bg-[#121218] hover:border-[var(--layco-accent)]'
+                    }`}
+                  >
+                    <div
+                      className="h-6 px-2 rounded-md flex items-center text-[9.5px] truncate"
+                      style={{
+                        backgroundColor: preset.previewBg,
+                        color: preset.previewTextColor,
+                        borderBottom: preset.header.bottomBorderOnly
+                          ? preset.previewBorderCss
+                          : undefined,
+                        border: !preset.header.bottomBorderOnly
+                          ? preset.previewBorderCss
+                          : undefined,
+                        fontFamily: preset.header.fontFamily,
+                        fontWeight: preset.header.bold ? 700 : 500,
+                        fontStyle: preset.header.italic ? 'italic' : 'normal',
+                        justifyContent:
+                          preset.header.align === 'center'
+                            ? 'center'
+                            : preset.header.align === 'right'
+                              ? 'flex-end'
+                              : 'flex-start',
+                      }}
+                    >
+                      {hfState.header.text || 'Encabezado demo'}
+                    </div>
+                    <div>
+                      <span className="block text-[10.5px] font-semibold text-slate-800 dark:text-slate-100 leading-tight">
+                        {preset.name}
+                      </span>
+                      <span className="block text-[9.5px] text-slate-400 leading-tight truncate">
+                        {preset.description}
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="pt-2 border-t border-slate-100 dark:border-[#252531] grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+            <label className="flex items-center gap-2 text-[11px] text-slate-700 dark:text-slate-200 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={Boolean(hfState.differentFirstPage)}
+                onChange={(e) =>
+                  updateHf({ ...hfState, differentFirstPage: e.target.checked })
+                }
+              />
+              <span>Primera página diferente</span>
+            </label>
+            <label className="flex items-center gap-2 text-[11px] text-slate-700 dark:text-slate-200 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={Boolean(hfState.differentOddEven)}
+                onChange={(e) =>
+                  updateHf({ ...hfState, differentOddEven: e.target.checked })
+                }
+              />
+              <span>Pares e impares distintas</span>
+            </label>
+            <label className="flex items-center gap-2 text-[11px] text-slate-700 dark:text-slate-200 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={Boolean(page.uniqueHeader)}
+                onChange={(e) =>
+                  onUpdatePageDocument?.({
+                    uniqueHeader: e.target.checked,
+                    customHeader: e.target.checked
+                      ? page.customHeader || page.title || 'Encabezado único'
+                      : undefined,
+                  })
+                }
+              />
+              <span>Encabezado único en esta hoja</span>
+            </label>
+            <label className="flex items-center gap-2 text-[11px] text-slate-700 dark:text-slate-200 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={Boolean(page.uniqueFooter)}
+                onChange={(e) =>
+                  onUpdatePageDocument?.({
+                    uniqueFooter: e.target.checked,
+                    customFooter: e.target.checked
+                      ? page.customFooter || 'Pie exclusivo'
+                      : undefined,
+                  })
+                }
+              />
+              <span>Pie único en esta hoja</span>
+            </label>
+          </div>
+
+          {(page.uniqueHeader || page.uniqueFooter) && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+              {page.uniqueHeader && (
+                <input
+                  type="text"
+                  placeholder="Encabezado exclusivo de esta hoja..."
+                  value={page.customHeader || ''}
+                  onChange={(e) =>
+                    onUpdatePageDocument?.({ customHeader: e.target.value })
+                  }
+                  className="h-7 px-2 rounded-lg border border-slate-200 dark:border-[#252531] bg-slate-50 dark:bg-[#121218] text-[11px]"
+                />
+              )}
+              {page.uniqueFooter && (
+                <input
+                  type="text"
+                  placeholder="Pie exclusivo de esta hoja..."
+                  value={page.customFooter || ''}
+                  onChange={(e) =>
+                    onUpdatePageDocument?.({ customFooter: e.target.value })
+                  }
+                  className="h-7 px-2 rounded-lg border border-slate-200 dark:border-[#252531] bg-slate-50 dark:bg-[#121218] text-[11px]"
+                />
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {activeTab === 'diseno' && hfPopover === 'numbering' && (
+        <div className="absolute left-3 right-3 sm:left-auto sm:right-6 top-full mt-1.5 z-50 sm:w-[560px] max-h-[74vh] overflow-y-auto rounded-2xl border border-slate-200 dark:border-[#252531] bg-white dark:bg-[#0B0B0F] shadow-2xl p-4 space-y-3 text-xs">
+          <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100 dark:border-[#252531]">
+            <div>
+              <h4 className="text-[13px] font-bold text-slate-900 dark:text-white">
+                Numeración de páginas ({PAGE_NUMBER_FORMAT_OPTIONS.length} estilos)
+              </h4>
+              <p className="text-[10.5px] text-slate-500 dark:text-slate-400">
+                Un solo numerador activo por defecto (encabezado o pie), con opción doble.
+              </p>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold cursor-pointer text-slate-700 dark:text-slate-200">
+                <input
+                  type="checkbox"
+                  checked={hfState.enabled && hfState.showPageNumbers}
+                  onChange={(e) =>
+                    updateHf({
+                      ...hfState,
+                      enabled: true,
+                      showPageNumbers: e.target.checked,
+                    })
+                  }
+                />
+                <span>Mostrar</span>
+              </label>
+              <button
+                type="button"
+                onClick={() => setHfPopover('none')}
+                className="px-2 py-1 rounded-lg text-[10.5px] font-semibold bg-slate-100 dark:bg-[#191922] text-slate-600 dark:text-slate-300 cursor-pointer"
+              >
+                Cerrar
+              </button>
+            </div>
+          </div>
+
+          {/* Position picker (1 active slot by default + optional dual toggle) */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-2.5 rounded-xl bg-slate-50 dark:bg-[#121218] border border-slate-200 dark:border-[#252531]">
+            <div className="space-y-1.5">
+              <span className="text-[10px] font-semibold text-slate-500 uppercase tracking-wide block">
+                Posición principal
+              </span>
+              <div className="grid grid-cols-3 gap-1">
+                {(
+                  [
+                    ['header-left', 'Enc. Izq'],
+                    ['header-center', 'Enc. Cen'],
+                    ['header-right', 'Enc. Der'],
+                    ['footer-left', 'Pie Izq'],
+                    ['footer-center', 'Pie Cen'],
+                    ['footer-right', 'Pie Der'],
+                  ] as Array<[PageNumberPosition, string]>
+                ).map(([pos, label]) => {
+                  const active = hfState.pageNumberPosition === pos;
+                  return (
+                    <button
+                      key={pos}
+                      type="button"
+                      onClick={() =>
+                        updateHf({
+                          ...hfState,
+                          enabled: true,
+                          showPageNumbers: true,
+                          pageNumberPosition: pos,
+                        })
+                      }
+                      className={`h-7 px-1 rounded-md border text-[9.5px] font-semibold cursor-pointer ${
+                        active
+                          ? 'layco-pill-active'
+                          : 'border-slate-200 dark:border-[#252531] bg-white dark:bg-[#0B0B0F] text-slate-600 dark:text-slate-300'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <label className="flex items-center gap-2 text-[10.5px] font-semibold text-slate-700 dark:text-slate-200 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={Boolean(hfState.allowDualPageNumber)}
+                  onChange={(e) =>
+                    updateHf({
+                      ...hfState,
+                      enabled: true,
+                      showPageNumbers: true,
+                      allowDualPageNumber: e.target.checked,
+                      secondaryPageNumberPosition:
+                        hfState.secondaryPageNumberPosition ??
+                        (hfState.pageNumberPosition.startsWith('header-')
+                          ? 'footer-right'
+                          : 'header-right'),
+                    })
+                  }
+                />
+                <span>Permitir en encabezado y pie a la vez</span>
+              </label>
+
+              {hfState.allowDualPageNumber && (
+                <select
+                  value={hfState.secondaryPageNumberPosition || 'header-right'}
+                  onChange={(e) =>
+                    updateHf({
+                      ...hfState,
+                      secondaryPageNumberPosition: e.target.value as PageNumberPosition,
+                    })
+                  }
+                  className="w-full h-7 px-2 rounded-lg border border-slate-200 dark:border-[#252531] bg-white dark:bg-[#0B0B0F] text-[10.5px]"
+                >
+                  <option value="header-left">2.º: Encabezado · Izquierda</option>
+                  <option value="header-center">2.º: Encabezado · Centro</option>
+                  <option value="header-right">2.º: Encabezado · Derecha</option>
+                  <option value="footer-left">2.º: Pie · Izquierda</option>
+                  <option value="footer-center">2.º: Pie · Centro</option>
+                  <option value="footer-right">2.º: Pie · Derecha</option>
+                </select>
+              )}
+
+              <div className="space-y-1">
+                <span className="text-[10px] font-medium text-slate-500 block">
+                  Número único en esta hoja (opcional)
+                </span>
+                <input
+                  type="text"
+                  placeholder="Ej: Anexo A, Portada..."
+                  value={page.customPageNumberOverride || ''}
+                  onChange={(e) =>
+                    onUpdatePageDocument?.({
+                      customPageNumberOverride: e.target.value,
+                    })
+                  }
+                  className="w-full h-7 px-2 rounded-lg border border-slate-200 dark:border-[#252531] bg-white dark:bg-[#0B0B0F] text-[10.5px]"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Search & categories over 36 formats */}
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+            <input
+              type="text"
+              value={numSearch}
+              onChange={(e) => setNumSearch(e.target.value)}
+              placeholder="Buscar estilo de numeración..."
+              className="flex-1 h-7.5 px-2.5 rounded-lg border border-slate-200 dark:border-[#252531] bg-slate-50 dark:bg-[#121218] text-[11px]"
+            />
+            <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
+              {(['all', 'Clásico', 'Editorial', 'Romano y Letras', 'Simbólico'] as const).map(
+                (cat) => (
+                  <button
+                    key={cat}
+                    type="button"
+                    onClick={() => setNumCategory(cat)}
+                    className={`px-2 py-1 rounded-md text-[9.5px] font-semibold whitespace-nowrap cursor-pointer border ${
+                      numCategory === cat
+                        ? 'layco-pill-active'
+                        : 'border-slate-200 dark:border-[#252531] text-slate-500 dark:text-slate-400'
+                    }`}
+                  >
+                    {cat === 'all' ? 'Todos' : cat}
+                  </button>
+                )
+              )}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 max-h-60 overflow-y-auto pr-0.5">
+            {filteredNumberFormats.map((opt) => {
+              const active = hfState.pageNumberFormat === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() =>
+                    updateHf({
+                      ...hfState,
+                      enabled: true,
+                      showPageNumbers: true,
+                      pageNumberFormat: opt.id as PageNumberFormat,
+                    })
+                  }
+                  className={`px-2.5 py-2 rounded-xl border text-left transition-all cursor-pointer ${
+                    active
+                      ? 'layco-pill-active shadow-xs'
+                      : 'border-slate-200 dark:border-[#252531] bg-slate-50/60 dark:bg-[#121218] hover:border-[var(--layco-accent)]'
+                  }`}
+                >
+                  <span className="block text-[12px] font-bold font-mono text-slate-900 dark:text-white truncate">
+                    {opt.preview}
+                  </span>
+                  <span className="block text-[9.5px] text-slate-500 dark:text-slate-400 truncate">
+                    {opt.label}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
     </div>
   );
 };

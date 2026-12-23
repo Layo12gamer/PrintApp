@@ -58,6 +58,7 @@ interface HelperPanelProps {
     layers: HelperVisionLayerDto[],
     summary: string
   ) => void;
+  onOpenReviewModal?: () => void;
 }
 
 const CHAT_MODE_OPTIONS: Array<{ id: HelperChatMode; label: string }> = [
@@ -80,16 +81,16 @@ const CHAT_MODE_META: Record<
   general: {
     introTitle: 'Consulta del documento y Print App',
     introBody:
-      'Pregunta sobre tu documento actual, herramientas como Conectores o Brocha de selección, o novedades registradas en el Changelog Wiki.',
-    placeholder: 'Pregunta sobre tu documento, herramientas o novedades v5.5...',
+      'Pregunta sobre tu documento actual, herramientas como Conectores o Lazo, encabezados y numeradores, o novedades registradas en Actualizaciones v7.5.1.',
+    placeholder: 'Pregunta sobre tu documento, herramientas o novedades v7.5.1...',
     quickPrompts: [
       {
-        label: 'Novedades v5.5',
-        prompt: '¿Qué herramientas nuevas incluye la versión 5.5 de Print App?',
+        label: 'Novedades v7.5.1',
+        prompt: '¿Qué herramientas nuevas incluye la versión 7.5.1 de Print App?',
       },
       {
-        label: 'Usar Conectores',
-        prompt: 'Explícame cómo funcionan los modos Selección, Relleno y Vacío de Conectores y la Brocha de selección.',
+        label: 'Usar Lazo',
+        prompt: 'Explícame cómo funcionan los modos Selección, Relleno y Vacío de Conectores y la herramienta Lazo.',
       },
       {
         label: 'Resumen hoja',
@@ -102,47 +103,47 @@ const CHAT_MODE_META: Record<
     ],
   },
   edit: {
-    introTitle: '¿Qué quieres mejorar hoy?',
+    introTitle: 'Edita directamente sobre la hoja',
     introBody:
-      'Selecciona un fragmento de texto o un cuadro en tu hoja y pídele a Helper cambiar el tono (divertido, profesional, corporativo, simple), añadir sombras/colores o redactar contenido nuevo.',
-    placeholder: 'Ej. Haz este texto más corporativo y añade detalle...',
+      'Helper redacta en el cuerpo principal de la hoja (o en tu selección/cuadro activo). Pide cambiar tonos, aplicar degradados al texto, configurar encabezado/pie o cambiar la numeración entre 36 estilos.',
+    placeholder: 'Ej. Redacta una carta formal o pon encabezado ejecutivo...',
     quickPrompts: [
       {
         label: 'Mejorar',
         prompt:
-          'Mejora este texto para que suene más claro, persuasivo y con mejor formato visual.',
+          'Mejora este texto directamente en la hoja para que suene más claro, persuasivo y con mejor jerarquía visual.',
       },
       {
-        label: 'Divertido',
+        label: 'Degradado',
         prompt:
-          'Reescribe esto con un tono más divertido, cercano y con estilo atractivo.',
+          'Aplica un degradado elegante a los títulos principales manteniendo el texto de cuerpo en negro puro.',
+      },
+      {
+        label: 'Encabezado + pág.',
+        prompt:
+          'Activa el encabezado con estilo editorial limpio y numeración "Página 1 de 5" solo en el pie de página.',
+      },
+      {
+        label: 'Omitir pág.',
+        prompt:
+          'Configura esta hoja actual para que no se cuente en la numeración del documento.',
       },
       {
         label: 'Profesional',
         prompt:
-          'Mejora este texto con un tono profesional, elegante y bien jerarquizado.',
-      },
-      {
-        label: 'Corporativo',
-        prompt:
-          'Adapta el texto a un estilo corporativo ejecutivo con formato limpio y énfasis clave.',
+          'Redacta o mejora este contenido en la hoja con tono profesional, elegante y bien estructurado.',
       },
       {
         label: 'Simple',
         prompt:
-          'Simplifica el mensaje para que sea directo, breve y fácil de leer al instante.',
-      },
-      {
-        label: 'Efectos y detalles',
-        prompt:
-          'Añade detalles visuales al texto: sombra sutil, colores armónicos, jerarquía y énfasis.',
+          'Simplifica el mensaje directamente en la hoja para que sea breve, directo y fácil de leer.',
       },
     ],
   },
   fonts: {
     introTitle: 'Asesor tipográfico en línea',
     introBody:
-      'Consulta combinaciones de fuentes, tamaños legibles en pt para impresión y coherencia de color sin analizar imágenes.',
+      'Consulta combinaciones de fuentes (incluyendo cursivas de firma), tamaños legibles en pt para impresión y coherencia de color sin analizar imágenes.',
     placeholder: 'Pregunta sobre tipografías, jerarquía o tamaños pt...',
     quickPrompts: [
       {
@@ -162,7 +163,7 @@ const CHAT_MODE_META: Record<
   audio: {
     introTitle: 'Asistente de dictado y audio',
     introBody:
-      'Pide limpiar, resumir o dar formato de carta, lista o reporte a cualquier texto o transcripción de audio.',
+      'Pide limpiar, resumir o dar formato de carta, lista o reporte a cualquier texto o transcripción de audio directamente en la hoja.',
     placeholder: 'Ej. Organiza la transcripción en viñetas formales...',
     quickPrompts: [
       {
@@ -182,12 +183,12 @@ const CHAT_MODE_META: Record<
   vision: {
     introTitle: 'Capas, formas y recortes',
     introBody:
-      'Asesoría para separar imágenes en capas editables, usar Brocha/Conectores para cortar PNG o guardar formas en Assets.',
-    placeholder: 'Pregunta sobre capas, Assets o recorte de imágenes...',
+      'Asesoría para separar imágenes en capas editables, usar Lazo/Conectores para cortar PNG, rellenar marcos o cuadros y guardar formas en Assets.',
+    placeholder: 'Pregunta sobre capas, Assets, marcos o recorte...',
     quickPrompts: [
       {
         label: 'Cortar imagen',
-        prompt: '¿Cómo uso Conectores o la Brocha de selección para extraer parte de una imagen sin fondo?',
+        prompt: '¿Cómo uso Conectores o Lazo para extraer parte de una imagen sin fondo?',
       },
       {
         label: 'Guardar forma',
@@ -213,6 +214,56 @@ function fileToBase64(file: File): Promise<string> {
   });
 }
 
+async function prepareVisionImageDataUrl(
+  file: File,
+  maxDim = 1400,
+  quality = 0.86
+): Promise<{ dataUrl: string; mimeType: string }> {
+  const originalUrl = await fileToBase64(file);
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      const w = img.naturalWidth || img.width;
+      const h = img.naturalHeight || img.height;
+      if (!w || !h) {
+        resolve({ dataUrl: originalUrl, mimeType: file.type || 'image/jpeg' });
+        return;
+      }
+      const scale = Math.min(1, maxDim / Math.max(w, h));
+      const targetW = Math.max(1, Math.round(w * scale));
+      const targetH = Math.max(1, Math.round(h * scale));
+      const canvas = document.createElement('canvas');
+      canvas.width = targetW;
+      canvas.height = targetH;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        resolve({ dataUrl: originalUrl, mimeType: file.type || 'image/jpeg' });
+        return;
+      }
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, targetW, targetH);
+      ctx.drawImage(img, 0, 0, targetW, targetH);
+      const jpegUrl = canvas.toDataURL('image/jpeg', quality);
+      resolve({ dataUrl: jpegUrl, mimeType: 'image/jpeg' });
+    };
+    img.onerror = () => {
+      resolve({ dataUrl: originalUrl, mimeType: file.type || 'image/png' });
+    };
+    img.src = originalUrl;
+  });
+}
+
+async function safeParseJsonResponse(resp: Response): Promise<Record<string, unknown>> {
+  const text = await resp.text();
+  try {
+    return JSON.parse(text) as Record<string, unknown>;
+  } catch {
+    return {
+      error: text.trim().slice(0, 200) || `Error HTTP ${resp.status}`,
+    };
+  }
+}
+
 export const HelperPanel: React.FC<HelperPanelProps> = ({
   open,
   section,
@@ -234,6 +285,7 @@ export const HelperPanel: React.FC<HelperPanelProps> = ({
   onApplyFontRecommendation,
   onInsertTranscription,
   onApplyVisionLayers,
+  onOpenReviewModal,
 }) => {
   const [input, setInput] = useState('');
 
@@ -291,11 +343,11 @@ export const HelperPanel: React.FC<HelperPanelProps> = ({
           textSamples: localFonts.textSamples,
         }),
       });
-      const data = await resp.json();
+      const data = await safeParseJsonResponse(resp);
       if (!resp.ok) {
-        throw new Error(data.error || 'No se pudo analizar las fuentes.');
+        throw new Error(String(data.error || 'No se pudo analizar las fuentes.'));
       }
-      setFontAudit(data as HelperFontAuditResponse);
+      setFontAudit(data as unknown as HelperFontAuditResponse);
     } catch (err) {
       setFontError(
         err instanceof Error ? err.message : 'Error al analizar fuentes.'
@@ -320,11 +372,11 @@ export const HelperPanel: React.FC<HelperPanelProps> = ({
           fileName: file.name,
         }),
       });
-      const data = await resp.json();
+      const data = await safeParseJsonResponse(resp);
       if (!resp.ok) {
-        throw new Error(data.error || 'No se pudo transcribir el audio.');
+        throw new Error(String(data.error || 'No se pudo transcribir el audio.'));
       }
-      setTranscriptText(data.transcript || '');
+      setTranscriptText(typeof data.transcript === 'string' ? data.transcript : '');
     } catch (err) {
       setAudioError(
         err instanceof Error ? err.message : 'Error al transcribir el audio.'
@@ -340,21 +392,21 @@ export const HelperPanel: React.FC<HelperPanelProps> = ({
     setVisionLayerCount(0);
     setVisionBusy(true);
     try {
-      const dataUrl = await fileToBase64(file);
+      const { dataUrl, mimeType } = await prepareVisionImageDataUrl(file);
       setVisionPreviewUrl(dataUrl);
       const resp = await fetch('/api/helper/image-to-editable', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           base64Image: dataUrl,
-          mimeType: file.type,
+          mimeType,
           pageWidthMm: page.widthMm,
           pageHeightMm: page.heightMm,
         }),
       });
-      const data = await resp.json();
+      const data = await safeParseJsonResponse(resp);
       if (!resp.ok) {
-        throw new Error(data.error || 'No se pudo convertir la imagen.');
+        throw new Error(String(data.error || 'No se pudo convertir la imagen.'));
       }
       const layers = Array.isArray(data.layers)
         ? (data.layers as HelperVisionLayerDto[])
@@ -392,9 +444,9 @@ export const HelperPanel: React.FC<HelperPanelProps> = ({
             : `Hoja actual: ${page.title}`;
 
   return (
-    <aside className="w-88 sm:w-96 bg-white dark:bg-slate-900 border-l border-[#EDE9FE] dark:border-slate-800 flex flex-col shrink-0 min-h-0 select-none z-20">
+    <aside className="w-88 sm:w-96 bg-gradient-to-b from-white via-[#FEFDFF] to-[#F8F6FE] dark:from-slate-900 dark:via-slate-900 dark:to-[#130E24] border-l border-[#EDE9FE]/80 dark:border-slate-800 flex flex-col shrink-0 min-h-0 select-none z-20">
       {/* Header */}
-      <div className="px-4 py-3 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between bg-[#FAF9FE] dark:bg-slate-900">
+      <div className="px-4 py-3 border-b border-[#EDE9FE]/70 dark:border-slate-800 flex items-center justify-between bg-gradient-to-r from-[#FAF8FF] via-white to-[#FFFBF2]/70 dark:from-slate-900 dark:to-[#17122B]">
         <div className="flex items-center gap-2 min-w-0">
           <div
             className="w-7 h-7 rounded-lg flex items-center justify-center text-white shrink-0"
@@ -532,15 +584,24 @@ export const HelperPanel: React.FC<HelperPanelProps> = ({
                     style={{ backgroundColor: accentColor }}
                   >
                     <Check className="w-3 h-3" />
-                    <span>Finalizar</span>
+                    <span>Aceptar</span>
                   </button>
+                  {onOpenReviewModal && (
+                    <button
+                      type="button"
+                      onClick={onOpenReviewModal}
+                      className="h-7 px-2 rounded-lg border border-slate-200 dark:border-slate-600 text-[11px] text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer"
+                    >
+                      Contexto
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={onDiscardPendingEdit}
                     className="h-7 px-2 rounded-lg border border-slate-200 dark:border-slate-600 text-[11px] text-slate-500 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 cursor-pointer"
-                    title="Descartar cambio"
+                    title="Cancelar cambio"
                   >
-                    Descartar
+                    Cancelar
                   </button>
                 </div>
               </div>

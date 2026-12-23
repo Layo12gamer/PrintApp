@@ -3,6 +3,7 @@ import type {
   FillStyle,
   PageShapeElement,
   ShapeCategory,
+  ShapeImageFill,
   ShapeKind,
   VectorPathNode,
 } from '../types/print';
@@ -752,6 +753,223 @@ export const VECTOR_ICONS: VectorIconDef[] = [
       'M19 16l.9 2.1L22 19l-2.1.9L19 22l-.9-2.1L16 19l2.1-.9L19 16z',
     ],
   },
+  // +24 new crisp SVG icons
+  {
+    key: 'trophy',
+    label: 'Trofeo',
+    category: 'educacion',
+    viewBox: '0 0 24 24',
+    paths: [
+      'M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4z',
+      'M7 6H4v2a3 3 0 0 0 3 3M17 6h3v2a3 3 0 0 1-3 3',
+    ],
+  },
+  {
+    key: 'award-star',
+    label: 'Medalla estrella',
+    category: 'educacion',
+    viewBox: '0 0 24 24',
+    paths: [
+      'M12 3a6 6 0 1 0 0 12 6 6 0 1 0 0-12z',
+      'M8.5 14L7 21l5-2.5L17 21l-1.5-7',
+      'M12 6.5l.9 1.8 2 .3-1.45 1.4.35 2-1.8-.95-1.8.95.35-2-1.45-1.4 2-.3z',
+    ],
+  },
+  {
+    key: 'stamp-mark',
+    label: 'Sello',
+    category: 'papeleria',
+    viewBox: '0 0 24 24',
+    paths: [
+      'M5 20h14',
+      'M7 16h10a2 2 0 0 1 2 2H5a2 2 0 0 1 2-2z',
+      'M12 4a3 3 0 0 0-2 5.2L9 16h6l-1-6.8A3 3 0 0 0 12 4z',
+    ],
+  },
+  {
+    key: 'lock-closed',
+    label: 'Candado',
+    category: 'simbolos',
+    viewBox: '0 0 24 24',
+    paths: [
+      'M5 11h14v10H5z',
+      'M8 11V7a4 4 0 0 1 8 0v4',
+    ],
+  },
+  {
+    key: 'key-security',
+    label: 'Llave',
+    category: 'simbolos',
+    viewBox: '0 0 24 24',
+    paths: [
+      'M7.5 15.5a4.5 4.5 0 1 1 3.8-6.9L21 8l-2 3-2-1-2 2-1.5-1.5',
+    ],
+  },
+  {
+    key: 'chart-bar',
+    label: 'Gráfica barras',
+    category: 'oficina',
+    viewBox: '0 0 24 24',
+    paths: ['M3 20h18', 'M6 20V11h3v9', 'M11 20V6h3v14', 'M16 20v-7h3v7'],
+  },
+  {
+    key: 'pie-chart',
+    label: 'Pastel',
+    category: 'oficina',
+    viewBox: '0 0 24 24',
+    paths: ['M12 3a9 9 0 1 0 9 9h-9V3z', 'M15 3.5A9 9 0 0 1 20.5 9H15V3.5z'],
+  },
+  {
+    key: 'target-goal',
+    label: 'Objetivo',
+    category: 'basicos',
+    viewBox: '0 0 24 24',
+    paths: [
+      'M12 2a10 10 0 1 0 0 20 10 10 0 1 0 0-20z',
+      'M12 6a6 6 0 1 0 0 12 6 6 0 1 0 0-12z',
+      'M12 10a2 2 0 1 0 0 4 2 2 0 1 0 0-4z',
+    ],
+  },
+  {
+    key: 'rocket-launch',
+    label: 'Cohete',
+    category: 'tecnologia',
+    viewBox: '0 0 24 24',
+    paths: [
+      'M4.5 16.5c-1.5 1.3-2 5-2 5s3.7-.5 5-2',
+      'M12 15l-3-3a22 22 0 0 1 2-3.9A12.9 12.9 0 0 1 22 2c0 2.7-.8 7.5-6 11a22.4 22.4 0 0 1-4 2z',
+    ],
+  },
+  {
+    key: 'mic-audio',
+    label: 'Micrófono',
+    category: 'tecnologia',
+    viewBox: '0 0 24 24',
+    paths: [
+      'M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3z',
+      'M19 10v2a7 7 0 0 1-14 0v-2M12 19v3M8 22h8',
+    ],
+  },
+  {
+    key: 'headphones',
+    label: 'Audífonos',
+    category: 'tecnologia',
+    viewBox: '0 0 24 24',
+    paths: [
+      'M3 14v-2a9 9 0 0 1 18 0v2',
+      'M3 14h3v6H4a1 1 0 0 1-1-1v-5zM18 14h3v5a1 1 0 0 1-1 1h-2v-6z',
+    ],
+  },
+  {
+    key: 'camera-video',
+    label: 'Cámara video',
+    category: 'redes',
+    viewBox: '0 0 24 24',
+    paths: ['M2 7h13v10H2z', 'M15 10l6-3v10l-6-3z'],
+  },
+  {
+    key: 'wallet-pay',
+    label: 'Cartera',
+    category: 'oficina',
+    viewBox: '0 0 24 24',
+    paths: ['M3 6h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H3V6z', 'M16 13h2'],
+  },
+  {
+    key: 'credit-card',
+    label: 'Tarjeta',
+    category: 'oficina',
+    viewBox: '0 0 24 24',
+    paths: ['M2 5h20v14H2z', 'M2 10h20', 'M6 15h4'],
+  },
+  {
+    key: 'package-box',
+    label: 'Paquete',
+    category: 'papeleria',
+    viewBox: '0 0 24 24',
+    paths: [
+      'M12 2l8.5 5v10L12 22l-8.5-5V7L12 2z',
+      'M3.5 7L12 12l8.5-5M12 12v10',
+    ],
+  },
+  {
+    key: 'truck-delivery',
+    label: 'Envío',
+    category: 'oficina',
+    viewBox: '0 0 24 24',
+    paths: [
+      'M2 6h12v10H2zM14 9h4l3 3v4h-7',
+      'M6 18m-2 0a2 2 0 1 0 4 0a2 2 0 1 0 -4 0',
+      'M17 18m-2 0a2 2 0 1 0 4 0a2 2 0 1 0 -4 0',
+    ],
+  },
+  {
+    key: 'store-shop',
+    label: 'Tienda',
+    category: 'oficina',
+    viewBox: '0 0 24 24',
+    paths: [
+      'M3 9l2-5h14l2 5',
+      'M3 9a3 3 0 0 0 6 0 3 3 0 0 0 6 0 3 3 0 0 0 6 0',
+      'M5 12v9h14v-9',
+    ],
+  },
+  {
+    key: 'coffee-cup',
+    label: 'Café',
+    category: 'decoracion',
+    viewBox: '0 0 24 24',
+    paths: ['M4 8h13v7a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5V8z', 'M17 10h2a2 2 0 0 1 0 4h-2', 'M3 20h15'],
+  },
+  {
+    key: 'flag-pin',
+    label: 'Bandera',
+    category: 'basicos',
+    viewBox: '0 0 24 24',
+    paths: ['M5 21V4h13l-2.5 4.5L18 13H5'],
+  },
+  {
+    key: 'layers-stack',
+    label: 'Capas',
+    category: 'geometricos',
+    viewBox: '0 0 24 24',
+    paths: ['M12 2L2 7l10 5 10-5-10-5z', 'M2 12l10 5 10-5', 'M2 17l10 5 10-5'],
+  },
+  {
+    key: 'palette-art',
+    label: 'Paleta arte',
+    category: 'decoracion',
+    viewBox: '0 0 24 24',
+    paths: [
+      'M12 3a9 9 0 1 0 0 18c1.1 0 2-.9 2-2 0-.5-.2-1-.5-1.3-.3-.3-.5-.8-.5-1.2 0-1.1.9-2 2-2h2.2A4.8 4.8 0 0 0 22 9.7C22 6 17.5 3 12 3z',
+      'M7.5 11.5h.01M9.5 7.5h.01M14.5 7.5h.01',
+    ],
+  },
+  {
+    key: 'code-brackets',
+    label: 'Código',
+    category: 'tecnologia',
+    viewBox: '0 0 24 24',
+    paths: ['M8 6L2 12l6 6', 'M16 6l6 6-6 6', 'M14 4l-4 16'],
+  },
+  {
+    key: 'compass-rose',
+    label: 'Estrella norte',
+    category: 'geometricos',
+    viewBox: '0 0 24 24',
+    paths: ['M12 2l2.5 7.5L22 12l-7.5 2.5L12 22l-2.5-7.5L2 12l7.5-2.5z'],
+  },
+  {
+    key: 'fingerprint',
+    label: 'Huella',
+    category: 'simbolos',
+    viewBox: '0 0 24 24',
+    paths: [
+      'M12 11v4',
+      'M8 10a4 4 0 0 1 8 0v3',
+      'M5 12a7 7 0 0 1 14 0',
+      'M9 17a6 6 0 0 0 6 0',
+    ],
+  },
 ];
 
 export const DECORATIVE_SYMBOLS_AND_EMOJIS: Array<{
@@ -759,22 +977,62 @@ export const DECORATIVE_SYMBOLS_AND_EMOJIS: Array<{
   label: string;
   iconKind: 'emoji' | 'symbol';
 }> = [
+  // Símbolos tipográficos y editoriales
   { key: '★', label: 'Estrella llena', iconKind: 'symbol' },
   { key: '☆', label: 'Estrella contorno', iconKind: 'symbol' },
+  { key: '✦', label: 'Destello 4p', iconKind: 'symbol' },
+  { key: '✧', label: 'Destello fino', iconKind: 'symbol' },
   { key: '✓', label: 'Palomita', iconKind: 'symbol' },
+  { key: '✔', label: 'Palomita gruesa', iconKind: 'symbol' },
   { key: '✕', label: 'Marca X', iconKind: 'symbol' },
   { key: '❖', label: 'Ornamento', iconKind: 'symbol' },
-  { key: '➜', label: 'Flecha', iconKind: 'symbol' },
+  { key: '◆', label: 'Diamante', iconKind: 'symbol' },
+  { key: '●', label: 'Punto grande', iconKind: 'symbol' },
+  { key: '▪', label: 'Cuadro pequeño', iconKind: 'symbol' },
+  { key: '➜', label: 'Flecha derecha', iconKind: 'symbol' },
+  { key: '➤', label: 'Punta flecha', iconKind: 'symbol' },
+  { key: '↩', label: 'Retorno', iconKind: 'symbol' },
   { key: '✂', label: 'Tijeras corte', iconKind: 'symbol' },
+  { key: '✉', label: 'Sobre', iconKind: 'symbol' },
+  { key: '☎', label: 'Teléfono', iconKind: 'symbol' },
+  { key: '♥', label: 'Corazón', iconKind: 'symbol' },
+  { key: '♦', label: 'Rombo', iconKind: 'symbol' },
+  { key: '♪', label: 'Nota musical', iconKind: 'symbol' },
   { key: '©', label: 'Copyright', iconKind: 'symbol' },
   { key: '®', label: 'Registrado', iconKind: 'symbol' },
+  { key: '™', label: 'Marca', iconKind: 'symbol' },
+  { key: '§', label: 'Sección', iconKind: 'symbol' },
+  // Emojis curados para impresión, diplomas, eventos y tarjetas
   { key: '🎓', label: 'Graduación', iconKind: 'emoji' },
+  { key: '🏆', label: 'Trofeo', iconKind: 'emoji' },
+  { key: '🥇', label: 'Medalla oro', iconKind: 'emoji' },
   { key: '🎉', label: 'Celebración', iconKind: 'emoji' },
   { key: '🎈', label: 'Globo', iconKind: 'emoji' },
+  { key: '🎁', label: 'Regalo', iconKind: 'emoji' },
   { key: '📸', label: 'Fotografía', iconKind: 'emoji' },
+  { key: '🖼️', label: 'Cuadro', iconKind: 'emoji' },
   { key: '📄', label: 'Documento', iconKind: 'emoji' },
+  { key: '📋', label: 'Portapapeles', iconKind: 'emoji' },
   { key: '🏷️', label: 'Etiqueta', iconKind: 'emoji' },
   { key: '📌', label: 'Chincheta', iconKind: 'emoji' },
+  { key: '📍', label: 'Ubicación', iconKind: 'emoji' },
+  { key: '📅', label: 'Calendario', iconKind: 'emoji' },
+  { key: '⏰', label: 'Reloj', iconKind: 'emoji' },
+  { key: '✅', label: 'Confirmado', iconKind: 'emoji' },
+  { key: '⚠️', label: 'Aviso', iconKind: 'emoji' },
+  { key: '💡', label: 'Idea', iconKind: 'emoji' },
+  { key: '🔥', label: 'Destacado', iconKind: 'emoji' },
+  { key: '🚀', label: 'Lanzamiento', iconKind: 'emoji' },
+  { key: '💼', label: 'Negocio', iconKind: 'emoji' },
+  { key: '🖊️', label: 'Firma / Pluma', iconKind: 'emoji' },
+  { key: '📞', label: 'Contacto', iconKind: 'emoji' },
+  { key: '📧', label: 'Correo', iconKind: 'emoji' },
+  { key: '🌐', label: 'Sitio Web', iconKind: 'emoji' },
+  { key: '❤️', label: 'Amor', iconKind: 'emoji' },
+  { key: '🌸', label: 'Flor', iconKind: 'emoji' },
+  { key: '🌿', label: 'Hoja', iconKind: 'emoji' },
+  { key: '👑', label: 'Corona', iconKind: 'emoji' },
+  { key: '💎', label: 'Diamante', iconKind: 'emoji' },
 ];
 
 export const SHAPE_CATEGORIES: Array<{
@@ -785,6 +1043,8 @@ export const SHAPE_CATEGORIES: Array<{
   { id: 'lineas', label: 'Líneas' },
   { id: 'diagramas', label: 'Diagramas' },
   { id: 'decorativas', label: 'Decorativas' },
+  { id: 'marcos', label: 'Marcos' },
+  { id: 'cuadros', label: 'Cuadros' },
 ];
 
 export interface ShapeCatalogItem {
@@ -1059,6 +1319,224 @@ export const SHAPE_CATALOG: ShapeCatalogItem[] = [
     defaultAspect: 1.05,
     previewSvgPaths: ['M16 26C16 26 6 19.5 6 12.2C6 8.6 8.8 6 12 6C14 6 15.3 7 16 8.4C16.7 7 18 6 20 6C23.2 6 26 8.6 26 12.2C26 19.5 16 26 16 26Z'],
   },
+
+  // Marcos (contenedores decorativos de borde sin relleno opaco por defecto)
+  {
+    shapeType: 'marco-clasico',
+    label: 'Marco clásico',
+    category: 'marcos',
+    defaultAspect: 1.35,
+    previewSvgPaths: ['M4 6H28V26H4Z', 'M7.5 9.5H24.5V22.5H7.5Z'],
+  },
+  {
+    shapeType: 'marco-doble',
+    label: 'Marco doble',
+    category: 'marcos',
+    defaultAspect: 1.35,
+    previewSvgPaths: ['M4 6H28V26H4Z', 'M6.8 8.8H25.2V23.2H6.8Z'],
+  },
+  {
+    shapeType: 'marco-esquinas',
+    label: 'Marco esquinas',
+    category: 'marcos',
+    defaultAspect: 1.35,
+    previewSvgPaths: ['M4 11V6H10', 'M22 6H28V11', 'M28 21V26H22', 'M10 26H4V21'],
+  },
+  {
+    shapeType: 'marco-polaroid',
+    label: 'Marco Polaroid',
+    category: 'marcos',
+    defaultAspect: 0.82,
+    previewSvgPaths: ['M6 4H26V28H6Z', 'M8.5 6.5H23.5V21H8.5Z'],
+  },
+  {
+    shapeType: 'marco-sello',
+    label: 'Marco sello',
+    category: 'marcos',
+    defaultAspect: 1.25,
+    previewDashed: true,
+    previewSvgPaths: ['M4 6H28V26H4Z', 'M7 9H25V23H7Z'],
+  },
+  {
+    shapeType: 'marco-arco',
+    label: 'Marco arco',
+    category: 'marcos',
+    defaultAspect: 0.85,
+    previewSvgPaths: ['M6 27V14A10 10 0 0 1 26 14V27Z', 'M9 24.5V14.5A7 7 0 0 1 23 14.5V24.5Z'],
+  },
+  {
+    shapeType: 'marco-punteado',
+    label: 'Marco costura',
+    category: 'marcos',
+    defaultAspect: 1.35,
+    previewDashed: true,
+    previewSvgPaths: ['M7 6H25Q28 6 28 9V23Q28 26 25 26H7Q4 26 4 23V9Q4 6 7 6Z'],
+  },
+
+  // Cuadros (formas contenedor con imagen recortada dentro)
+  {
+    shapeType: 'cuadro-rect',
+    label: 'Cuadro rect.',
+    category: 'cuadros',
+    defaultAspect: 1.35,
+    previewSvgPaths: ['M4 6H28V26H4Z'],
+  },
+  {
+    shapeType: 'cuadro-redondeado',
+    label: 'Cuadro suave',
+    category: 'cuadros',
+    defaultAspect: 1.35,
+    previewSvgPaths: ['M8 6H24Q28 6 28 10V22Q28 26 24 26H8Q4 26 4 22V10Q4 6 8 6Z'],
+  },
+  {
+    shapeType: 'cuadro-circulo',
+    label: 'Cuadro círculo',
+    category: 'cuadros',
+    defaultAspect: 1,
+    previewSvgPaths: ['M16 4A12 12 0 1 0 16 28A12 12 0 1 0 16 4Z'],
+  },
+  {
+    shapeType: 'cuadro-arco',
+    label: 'Cuadro arco',
+    category: 'cuadros',
+    defaultAspect: 0.85,
+    previewSvgPaths: ['M6 27V14A10 10 0 0 1 26 14V27Z'],
+  },
+  {
+    shapeType: 'cuadro-rombo',
+    label: 'Cuadro rombo',
+    category: 'cuadros',
+    defaultAspect: 1,
+    previewSvgPaths: ['M16 4L28 16L16 28L4 16Z'],
+  },
+  {
+    shapeType: 'cuadro-hexagono',
+    label: 'Cuadro hexágono',
+    category: 'cuadros',
+    defaultAspect: 1.08,
+    previewSvgPaths: ['M16 4L26.5 10V22L16 28L5.5 22V10Z'],
+  },
+  {
+    shapeType: 'cuadro-estrella',
+    label: 'Cuadro estrella',
+    category: 'cuadros',
+    defaultAspect: 1,
+    previewSvgPaths: ['M16 4L19.5 11.4L27.6 12.5L21.7 18.2L23.2 26.2L16 22.3L8.8 26.2L10.3 18.2L4.4 12.5L12.5 11.4Z'],
+  },
+  {
+    shapeType: 'cuadro-corazon',
+    label: 'Cuadro corazón',
+    category: 'cuadros',
+    defaultAspect: 1.05,
+    previewSvgPaths: ['M16 26C16 26 6 19.5 6 12.2C6 8.6 8.8 6 12 6C14 6 15.3 7 16 8.4C16.7 7 18 6 20 6C23.2 6 26 8.6 26 12.2C26 19.5 16 26 16 26Z'],
+  },
+  {
+    shapeType: 'cuadro-escudo',
+    label: 'Cuadro escudo',
+    category: 'cuadros',
+    defaultAspect: 0.88,
+    previewSvgPaths: ['M16 4L26 8V16C26 22 21.5 26.2 16 28C10.5 26.2 6 22 6 16V8Z'],
+  },
+  {
+    shapeType: 'cuadro-polaroid',
+    label: 'Cuadro Polaroid',
+    category: 'cuadros',
+    defaultAspect: 0.82,
+    previewSvgPaths: ['M6 4H26V28H6Z', 'M8.5 6.5H23.5V21H8.5Z'],
+  },
+  // 13 New Shapes, Marcos & Cuadros (v7.5.1)
+  {
+    shapeType: 'parallelogram',
+    label: 'Paralelogramo',
+    category: 'basicas',
+    defaultAspect: 1.6,
+    previewSvgPaths: ['M9 7H28L23 25H4Z'],
+  },
+  {
+    shapeType: 'trapezoid',
+    label: 'Trapecio',
+    category: 'basicas',
+    defaultAspect: 1.55,
+    previewSvgPaths: ['M9 7H23L28 25H4Z'],
+  },
+  {
+    shapeType: 'ring-donut',
+    label: 'Anillo / Dona',
+    category: 'basicas',
+    defaultAspect: 1,
+    previewSvgPaths: ['M16 4A12 12 0 1 0 16 28A12 12 0 1 0 16 4Z', 'M16 10A6 6 0 1 1 16 22A6 6 0 1 1 16 10Z'],
+  },
+  {
+    shapeType: 'arrow-double',
+    label: 'Flecha doble',
+    category: 'diagramas',
+    defaultAspect: 2.1,
+    previewSvgPaths: ['M4 16L10 9V13H22V9L28 16L22 23V19H10V23Z'],
+  },
+  {
+    shapeType: 'divider-ornament',
+    label: 'Separador',
+    category: 'lineas',
+    isLineLike: true,
+    defaultAspect: 5,
+    previewSvgPaths: ['M3 16H12L16 11L20 16H29', 'M12 16L16 21L20 16'],
+  },
+  {
+    shapeType: 'burst-12',
+    label: 'Explosión 12p',
+    category: 'decorativas',
+    defaultAspect: 1,
+    previewSvgPaths: ['M16 3L19 9L25.5 6.5L23.5 13L29.5 16L23.5 19L25.5 25.5L19 23L16 29L13 23L6.5 25.5L8.5 19L2.5 16L8.5 13L6.5 6.5L13 9Z'],
+  },
+  {
+    shapeType: 'crescent',
+    label: 'Luna creciente',
+    category: 'decorativas',
+    defaultAspect: 0.9,
+    previewSvgPaths: ['M21 6A11 11 0 1 0 21 26A8.5 8.5 0 1 1 21 6Z'],
+  },
+  {
+    shapeType: 'marco-moderno',
+    label: 'Marco moderno',
+    category: 'marcos',
+    defaultAspect: 1.35,
+    previewSvgPaths: ['M4 6H28V26H4Z', 'M8 10H24V22H8Z', 'M4 16H8M24 16H28M16 6V10M16 22V26'],
+  },
+  {
+    shapeType: 'marco-circular',
+    label: 'Marco circular',
+    category: 'marcos',
+    defaultAspect: 1,
+    previewSvgPaths: ['M16 4A12 12 0 1 0 16 28A12 12 0 1 0 16 4Z', 'M16 7.5A8.5 8.5 0 1 0 16 24.5A8.5 8.5 0 1 0 16 7.5Z'],
+  },
+  {
+    shapeType: 'cuadro-octagono',
+    label: 'Cuadro octágono',
+    category: 'cuadros',
+    defaultAspect: 1,
+    previewSvgPaths: ['M11 4H21L28 11V21L21 28H11L4 21V11Z'],
+  },
+  {
+    shapeType: 'cuadro-burst',
+    label: 'Cuadro destello',
+    category: 'cuadros',
+    defaultAspect: 1,
+    previewSvgPaths: ['M16 3L19 9L25.5 6.5L23.5 13L29.5 16L23.5 19L25.5 25.5L19 23L16 29L13 23L6.5 25.5L8.5 19L2.5 16L8.5 13L6.5 6.5L13 9Z'],
+  },
+  {
+    shapeType: 'cuadro-banderin',
+    label: 'Cuadro banderín',
+    category: 'cuadros',
+    defaultAspect: 0.9,
+    previewSvgPaths: ['M5 4H27V27L16 21L5 27Z'],
+  },
+  {
+    shapeType: 'cuadro-nube',
+    label: 'Cuadro nube',
+    category: 'cuadros',
+    defaultAspect: 1.35,
+    previewSvgPaths: ['M8 23H24A4.5 4.5 0 0 0 24.5 14A6 6 0 0 0 13 10.5A5 5 0 0 0 5.5 15.5A4 4 0 0 0 8 23Z'],
+  },
 ];
 
 export function isLineLikeShape(shapeType: ShapeKind): boolean {
@@ -1069,7 +1547,41 @@ export function isLineLikeShape(shapeType: ShapeKind): boolean {
     shapeType === 'double-line' ||
     shapeType === 'connector' ||
     shapeType === 'brace-left' ||
-    shapeType === 'bracket-left'
+    shapeType === 'bracket-left' ||
+    shapeType === 'divider-ornament'
+  );
+}
+
+export function isMarcoShape(shapeType: ShapeKind): boolean {
+  return (
+    shapeType === 'marco-clasico' ||
+    shapeType === 'marco-doble' ||
+    shapeType === 'marco-esquinas' ||
+    shapeType === 'marco-polaroid' ||
+    shapeType === 'marco-sello' ||
+    shapeType === 'marco-arco' ||
+    shapeType === 'marco-punteado' ||
+    shapeType === 'marco-moderno' ||
+    shapeType === 'marco-circular'
+  );
+}
+
+export function isCuadroShape(shapeType: ShapeKind): boolean {
+  return (
+    shapeType === 'cuadro-rect' ||
+    shapeType === 'cuadro-redondeado' ||
+    shapeType === 'cuadro-circulo' ||
+    shapeType === 'cuadro-arco' ||
+    shapeType === 'cuadro-rombo' ||
+    shapeType === 'cuadro-hexagono' ||
+    shapeType === 'cuadro-octagono' ||
+    shapeType === 'cuadro-estrella' ||
+    shapeType === 'cuadro-burst' ||
+    shapeType === 'cuadro-corazon' ||
+    shapeType === 'cuadro-escudo' ||
+    shapeType === 'cuadro-banderin' ||
+    shapeType === 'cuadro-nube' ||
+    shapeType === 'cuadro-polaroid'
   );
 }
 
@@ -1195,12 +1707,13 @@ export function drawVectorNodesPathOnCtx(
   closed: boolean,
   centerXPx: number,
   centerYPx: number,
-  pxPerMm: number
+  pxPerMmX: number,
+  pxPerMmY: number = pxPerMmX
 ) {
   if (!nodes || nodes.length === 0) return;
   ctx.beginPath();
   const n0 = nodes[0];
-  ctx.moveTo(centerXPx + n0.xMm * pxPerMm, centerYPx + n0.yMm * pxPerMm);
+  ctx.moveTo(centerXPx + n0.xMm * pxPerMmX, centerYPx + n0.yMm * pxPerMmY);
 
   for (let i = 1; i < nodes.length; i++) {
     const prev = nodes[i - 1];
@@ -1211,20 +1724,20 @@ export function drawVectorNodesPathOnCtx(
       curr.inXMm !== undefined ||
       curr.inYMm !== undefined;
     if (hasHandle) {
-      const cp1x = centerXPx + (prev.outXMm ?? prev.xMm) * pxPerMm;
-      const cp1y = centerYPx + (prev.outYMm ?? prev.yMm) * pxPerMm;
-      const cp2x = centerXPx + (curr.inXMm ?? curr.xMm) * pxPerMm;
-      const cp2y = centerYPx + (curr.inYMm ?? curr.yMm) * pxPerMm;
+      const cp1x = centerXPx + (prev.outXMm ?? prev.xMm) * pxPerMmX;
+      const cp1y = centerYPx + (prev.outYMm ?? prev.yMm) * pxPerMmY;
+      const cp2x = centerXPx + (curr.inXMm ?? curr.xMm) * pxPerMmX;
+      const cp2y = centerYPx + (curr.inYMm ?? curr.yMm) * pxPerMmY;
       ctx.bezierCurveTo(
         cp1x,
         cp1y,
         cp2x,
         cp2y,
-        centerXPx + curr.xMm * pxPerMm,
-        centerYPx + curr.yMm * pxPerMm
+        centerXPx + curr.xMm * pxPerMmX,
+        centerYPx + curr.yMm * pxPerMmY
       );
     } else {
-      ctx.lineTo(centerXPx + curr.xMm * pxPerMm, centerYPx + curr.yMm * pxPerMm);
+      ctx.lineTo(centerXPx + curr.xMm * pxPerMmX, centerYPx + curr.yMm * pxPerMmY);
     }
   }
 
@@ -1238,12 +1751,12 @@ export function drawVectorNodesPathOnCtx(
       first.inYMm !== undefined;
     if (hasHandle) {
       ctx.bezierCurveTo(
-        centerXPx + (last.outXMm ?? last.xMm) * pxPerMm,
-        centerYPx + (last.outYMm ?? last.yMm) * pxPerMm,
-        centerXPx + (first.inXMm ?? first.xMm) * pxPerMm,
-        centerYPx + (first.inYMm ?? first.yMm) * pxPerMm,
-        centerXPx + first.xMm * pxPerMm,
-        centerYPx + first.yMm * pxPerMm
+        centerXPx + (last.outXMm ?? last.xMm) * pxPerMmX,
+        centerYPx + (last.outYMm ?? last.yMm) * pxPerMmY,
+        centerXPx + (first.inXMm ?? first.xMm) * pxPerMmX,
+        centerYPx + (first.inYMm ?? first.yMm) * pxPerMmY,
+        centerXPx + first.xMm * pxPerMmX,
+        centerYPx + first.yMm * pxPerMmY
       );
     }
     ctx.closePath();
@@ -1619,15 +2132,295 @@ export function drawShapePathOnCtx(
       ctx.closePath();
       break;
     }
+    case 'marco-clasico':
+    case 'marco-doble':
+    case 'marco-esquinas':
+    case 'marco-polaroid':
+    case 'marco-punteado':
+    case 'cuadro-rect':
+    case 'cuadro-polaroid': {
+      const radiiMm = normalizeCornerRadiiMm(el, el.widthMm, el.heightMm);
+      drawRoundedRectIndividual(ctx, x, y, wPx, hPx, {
+        tl: radiiMm.tl * pxPerMm,
+        tr: radiiMm.tr * pxPerMm,
+        br: radiiMm.br * pxPerMm,
+        bl: radiiMm.bl * pxPerMm,
+      });
+      break;
+    }
+    case 'marco-sello': {
+      const step = Math.max(8, Math.min(wPx, hPx) * 0.11);
+      const nx = Math.max(4, Math.round(wPx / step));
+      const ny = Math.max(4, Math.round(hPx / step));
+      const dx = wPx / nx;
+      const dy = hPx / ny;
+      const tooth = Math.min(dx, dy) * 0.28;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      for (let i = 0; i < nx; i++) {
+        ctx.quadraticCurveTo(x + (i + 0.5) * dx, y + tooth, x + (i + 1) * dx, y);
+      }
+      for (let j = 0; j < ny; j++) {
+        ctx.quadraticCurveTo(x + wPx - tooth, y + (j + 0.5) * dy, x + wPx, y + (j + 1) * dy);
+      }
+      for (let i = nx - 1; i >= 0; i--) {
+        ctx.quadraticCurveTo(x + (i + 0.5) * dx, y + hPx - tooth, x + i * dx, y + hPx);
+      }
+      for (let j = ny - 1; j >= 0; j--) {
+        ctx.quadraticCurveTo(x + tooth, y + (j + 0.5) * dy, x, y + j * dy);
+      }
+      ctx.closePath();
+      break;
+    }
+    case 'cuadro-redondeado': {
+      const hasCustom =
+        el.cornerRadiiMm || (el.cornerRadiusMm !== undefined && el.cornerRadiusMm > 0);
+      const radiiMm = normalizeCornerRadiiMm(el, el.widthMm, el.heightMm);
+      const defaultR = Math.min(wPx, hPx) * 0.18;
+      drawRoundedRectIndividual(ctx, x, y, wPx, hPx, hasCustom
+        ? {
+            tl: radiiMm.tl * pxPerMm,
+            tr: radiiMm.tr * pxPerMm,
+            br: radiiMm.br * pxPerMm,
+            bl: radiiMm.bl * pxPerMm,
+          }
+        : defaultR);
+      break;
+    }
+    case 'cuadro-circulo': {
+      ctx.beginPath();
+      ctx.ellipse(
+        centerXPx,
+        centerYPx,
+        Math.max(1, wPx / 2),
+        Math.max(1, hPx / 2),
+        0,
+        0,
+        Math.PI * 2
+      );
+      ctx.closePath();
+      break;
+    }
+    case 'marco-arco':
+    case 'cuadro-arco': {
+      const archH = Math.min(hPx * 0.55, wPx * 0.5);
+      ctx.beginPath();
+      ctx.moveTo(x, y + hPx);
+      ctx.lineTo(x, y + archH);
+      ctx.ellipse(
+        centerXPx,
+        y + archH,
+        Math.max(1, wPx / 2),
+        Math.max(1, archH),
+        0,
+        Math.PI,
+        0,
+        false
+      );
+      ctx.lineTo(x + wPx, y + hPx);
+      ctx.closePath();
+      break;
+    }
+    case 'cuadro-rombo': {
+      ctx.beginPath();
+      ctx.moveTo(centerXPx, y);
+      ctx.lineTo(x + wPx, centerYPx);
+      ctx.lineTo(centerXPx, y + hPx);
+      ctx.lineTo(x, centerYPx);
+      ctx.closePath();
+      break;
+    }
+    case 'cuadro-hexagono': {
+      const pts = buildPolygonPoints(6, wPx / 2, hPx / 2);
+      ctx.beginPath();
+      pts.forEach((p, idx) =>
+        idx === 0
+          ? ctx.moveTo(centerXPx + p.x, centerYPx + p.y)
+          : ctx.lineTo(centerXPx + p.x, centerYPx + p.y)
+      );
+      ctx.closePath();
+      break;
+    }
+    case 'cuadro-estrella': {
+      const pts = buildStarPoints(5, Math.min(wPx, hPx) / 2, Math.min(wPx, hPx) * 0.22);
+      ctx.beginPath();
+      pts.forEach((p, idx) =>
+        idx === 0
+          ? ctx.moveTo(centerXPx + p.x, centerYPx + p.y)
+          : ctx.lineTo(centerXPx + p.x, centerYPx + p.y)
+      );
+      ctx.closePath();
+      break;
+    }
+    case 'cuadro-corazon': {
+      const topY = y + hPx * 0.28;
+      ctx.beginPath();
+      ctx.moveTo(centerXPx, y + hPx);
+      ctx.bezierCurveTo(x + wPx * 0.05, y + hPx * 0.68, x, y + hPx * 0.44, x, topY);
+      ctx.bezierCurveTo(x, y + hPx * 0.06, x + wPx * 0.38, y, centerXPx, y + hPx * 0.22);
+      ctx.bezierCurveTo(x + wPx * 0.62, y, x + wPx, y + hPx * 0.06, x + wPx, topY);
+      ctx.bezierCurveTo(x + wPx, y + hPx * 0.44, x + wPx * 0.95, y + hPx * 0.68, centerXPx, y + hPx);
+      ctx.closePath();
+      break;
+    }
+    case 'cuadro-escudo': {
+      ctx.beginPath();
+      ctx.moveTo(centerXPx, y);
+      ctx.lineTo(x + wPx, y + hPx * 0.16);
+      ctx.lineTo(x + wPx, y + hPx * 0.52);
+      ctx.quadraticCurveTo(x + wPx, y + hPx * 0.84, centerXPx, y + hPx);
+      ctx.quadraticCurveTo(x, y + hPx * 0.84, x, y + hPx * 0.52);
+      ctx.lineTo(x, y + hPx * 0.16);
+      ctx.closePath();
+      break;
+    }
+    case 'parallelogram': {
+      const skew = wPx * 0.2;
+      ctx.beginPath();
+      ctx.moveTo(x + skew, y);
+      ctx.lineTo(x + wPx, y);
+      ctx.lineTo(x + wPx - skew, y + hPx);
+      ctx.lineTo(x, y + hPx);
+      ctx.closePath();
+      break;
+    }
+    case 'trapezoid': {
+      const inset = wPx * 0.18;
+      ctx.beginPath();
+      ctx.moveTo(x + inset, y);
+      ctx.lineTo(x + wPx - inset, y);
+      ctx.lineTo(x + wPx, y + hPx);
+      ctx.lineTo(x, y + hPx);
+      ctx.closePath();
+      break;
+    }
+    case 'ring-donut': {
+      const rxOuter = Math.max(2, wPx / 2);
+      const ryOuter = Math.max(2, hPx / 2);
+      ctx.beginPath();
+      ctx.ellipse(centerXPx, centerYPx, rxOuter, ryOuter, 0, 0, Math.PI * 2);
+      ctx.moveTo(centerXPx + rxOuter * 0.52, centerYPx);
+      ctx.ellipse(centerXPx, centerYPx, rxOuter * 0.52, ryOuter * 0.52, 0, 0, Math.PI * 2, true);
+      ctx.closePath();
+      break;
+    }
+    case 'arrow-double': {
+      const hw = wPx / 2;
+      const hh = hPx / 2;
+      const headW = Math.min(wPx * 0.24, hPx * 0.65);
+      const shaftH = hh * 0.42;
+      ctx.beginPath();
+      ctx.moveTo(centerXPx - hw, centerYPx);
+      ctx.lineTo(centerXPx - hw + headW, centerYPx - hh);
+      ctx.lineTo(centerXPx - hw + headW, centerYPx - shaftH);
+      ctx.lineTo(centerXPx + hw - headW, centerYPx - shaftH);
+      ctx.lineTo(centerXPx + hw - headW, centerYPx - hh);
+      ctx.lineTo(centerXPx + hw, centerYPx);
+      ctx.lineTo(centerXPx + hw - headW, centerYPx + hh);
+      ctx.lineTo(centerXPx + hw - headW, centerYPx + shaftH);
+      ctx.lineTo(centerXPx - hw + headW, centerYPx + shaftH);
+      ctx.lineTo(centerXPx - hw + headW, centerYPx + hh);
+      ctx.closePath();
+      break;
+    }
+    case 'divider-ornament': {
+      const diamond = Math.min(hPx * 0.42, wPx * 0.08, 12);
+      ctx.beginPath();
+      ctx.moveTo(x, centerYPx);
+      ctx.lineTo(centerXPx - diamond * 1.4, centerYPx);
+      ctx.moveTo(centerXPx + diamond * 1.4, centerYPx);
+      ctx.lineTo(x + wPx, centerYPx);
+      ctx.moveTo(centerXPx, centerYPx - diamond);
+      ctx.lineTo(centerXPx + diamond, centerYPx);
+      ctx.lineTo(centerXPx, centerYPx + diamond);
+      ctx.lineTo(centerXPx - diamond, centerYPx);
+      ctx.closePath();
+      break;
+    }
+    case 'burst-12':
+    case 'cuadro-burst': {
+      const outer = Math.min(wPx, hPx) / 2;
+      const pts = buildStarPoints(12, outer, outer * 0.64);
+      ctx.beginPath();
+      pts.forEach((p, idx) =>
+        idx === 0
+          ? ctx.moveTo(centerXPx + p.x, centerYPx + p.y)
+          : ctx.lineTo(centerXPx + p.x, centerYPx + p.y)
+      );
+      ctx.closePath();
+      break;
+    }
+    case 'crescent': {
+      const r = Math.min(wPx, hPx) / 2;
+      ctx.beginPath();
+      ctx.arc(centerXPx, centerYPx, r, Math.PI * 0.25, Math.PI * 1.75, false);
+      ctx.quadraticCurveTo(centerXPx - r * 0.08, centerYPx, centerXPx + Math.cos(Math.PI * 0.25) * r, centerYPx + Math.sin(Math.PI * 0.25) * r);
+      ctx.closePath();
+      break;
+    }
+    case 'marco-moderno': {
+      const radiiMm = normalizeCornerRadiiMm(el, el.widthMm, el.heightMm);
+      drawRoundedRectIndividual(ctx, x, y, wPx, hPx, {
+        tl: radiiMm.tl * pxPerMm,
+        tr: radiiMm.tr * pxPerMm,
+        br: radiiMm.br * pxPerMm,
+        bl: radiiMm.bl * pxPerMm,
+      });
+      break;
+    }
+    case 'marco-circular': {
+      ctx.beginPath();
+      ctx.ellipse(centerXPx, centerYPx, Math.max(1, wPx / 2), Math.max(1, hPx / 2), 0, 0, Math.PI * 2);
+      ctx.closePath();
+      break;
+    }
+    case 'cuadro-octagono': {
+      const cutX = wPx * 0.28;
+      const cutY = hPx * 0.28;
+      ctx.beginPath();
+      ctx.moveTo(x + cutX, y);
+      ctx.lineTo(x + wPx - cutX, y);
+      ctx.lineTo(x + wPx, y + cutY);
+      ctx.lineTo(x + wPx, y + hPx - cutY);
+      ctx.lineTo(x + wPx - cutX, y + hPx);
+      ctx.lineTo(x + cutX, y + hPx);
+      ctx.lineTo(x, y + hPx - cutY);
+      ctx.lineTo(x, y + cutY);
+      ctx.closePath();
+      break;
+    }
+    case 'cuadro-banderin': {
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + wPx, y);
+      ctx.lineTo(x + wPx, y + hPx);
+      ctx.lineTo(centerXPx, y + hPx * 0.74);
+      ctx.lineTo(x, y + hPx);
+      ctx.closePath();
+      break;
+    }
+    case 'cuadro-nube': {
+      ctx.beginPath();
+      ctx.moveTo(x + wPx * 0.22, y + hPx * 0.84);
+      ctx.bezierCurveTo(x, y + hPx * 0.84, x, y + hPx * 0.44, x + wPx * 0.2, y + hPx * 0.42);
+      ctx.bezierCurveTo(x + wPx * 0.22, y + hPx * 0.14, x + wPx * 0.56, y + hPx * 0.08, x + wPx * 0.66, y + hPx * 0.28);
+      ctx.bezierCurveTo(x + wPx * 0.88, y + hPx * 0.22, x + wPx * 1.02, y + hPx * 0.5, x + wPx * 0.88, y + hPx * 0.7);
+      ctx.bezierCurveTo(x + wPx * 0.94, y + hPx * 0.86, x + wPx * 0.76, y + hPx * 0.84, x + wPx * 0.22, y + hPx * 0.84);
+      ctx.closePath();
+      break;
+    }
     case 'custom-path': {
       if (el.customNodes && el.customNodes.length > 0) {
+        const pxPerMmX = wPx / Math.max(0.1, el.widthMm);
+        const pxPerMmY = hPx / Math.max(0.1, el.heightMm);
         drawVectorNodesPathOnCtx(
           ctx,
           el.customNodes,
           el.closed ?? true,
           centerXPx,
           centerYPx,
-          pxPerMm
+          pxPerMmX,
+          pxPerMmY
         );
       } else {
         drawRoundedRectIndividual(ctx, x, y, wPx, hPx, 0);
@@ -1642,6 +2435,388 @@ export function drawShapePathOnCtx(
       ctx.lineTo(x + wPx, centerYPx);
       break;
     }
+  }
+}
+
+export function drawCuadroPlaceholderScene(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  wPx: number,
+  hPx: number
+) {
+  const skyGrad = ctx.createLinearGradient(x, y, x, y + hPx);
+  skyGrad.addColorStop(0, '#DDF2FF');
+  skyGrad.addColorStop(0.58, '#EBF7FF');
+  skyGrad.addColorStop(1, '#D6EFE3');
+  ctx.fillStyle = skyGrad;
+  ctx.fillRect(x, y, wPx, hPx);
+
+  // Cloud & sun accent
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
+  ctx.beginPath();
+  ctx.arc(x + wPx * 0.28, y + hPx * 0.28, Math.min(wPx, hPx) * 0.11, 0, Math.PI * 2);
+  ctx.arc(x + wPx * 0.37, y + hPx * 0.29, Math.min(wPx, hPx) * 0.085, 0, Math.PI * 2);
+  ctx.arc(x + wPx * 0.21, y + hPx * 0.31, Math.min(wPx, hPx) * 0.075, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = '#FBBF24';
+  ctx.beginPath();
+  ctx.arc(x + wPx * 0.72, y + hPx * 0.27, Math.min(wPx, hPx) * 0.085, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Back hill
+  ctx.fillStyle = '#6EE7B7';
+  ctx.beginPath();
+  ctx.moveTo(x - 2, y + hPx + 2);
+  ctx.lineTo(x - 2, y + hPx * 0.7);
+  ctx.quadraticCurveTo(x + wPx * 0.3, y + hPx * 0.45, x + wPx * 0.62, y + hPx * 0.68);
+  ctx.quadraticCurveTo(x + wPx * 0.85, y + hPx * 0.82, x + wPx + 2, y + hPx * 0.62);
+  ctx.lineTo(x + wPx + 2, y + hPx + 2);
+  ctx.closePath();
+  ctx.fill();
+
+  // Front hill
+  ctx.fillStyle = '#10B981';
+  ctx.beginPath();
+  ctx.moveTo(x - 2, y + hPx + 2);
+  ctx.lineTo(x - 2, y + hPx * 0.82);
+  ctx.quadraticCurveTo(x + wPx * 0.22, y + hPx * 0.68, x + wPx * 0.5, y + hPx * 0.8);
+  ctx.quadraticCurveTo(x + wPx * 0.78, y + hPx * 0.92, x + wPx + 2, y + hPx * 0.66);
+  ctx.lineTo(x + wPx + 2, y + hPx + 2);
+  ctx.closePath();
+  ctx.fill();
+}
+
+export type CanvasDrawableImage =
+  | HTMLImageElement
+  | HTMLCanvasElement
+  | ImageBitmap;
+
+function drawImageInsideBox(
+  ctx: CanvasRenderingContext2D,
+  img: CanvasDrawableImage,
+  fillCfg: ShapeImageFill,
+  boxX: number,
+  boxY: number,
+  boxW: number,
+  boxH: number
+) {
+  const natW =
+    img instanceof HTMLImageElement
+      ? img.naturalWidth || img.width
+      : img.width;
+  const natH =
+    img instanceof HTMLImageElement
+      ? img.naturalHeight || img.height
+      : img.height;
+  if (!natW || !natH || boxW <= 0 || boxH <= 0) return;
+
+  const baseScale =
+    fillCfg.fit === 'contain'
+      ? Math.min(boxW / natW, boxH / natH)
+      : Math.max(boxW / natW, boxH / natH);
+  const zoom = Math.max(0.25, Math.min(5, fillCfg.zoom || 1));
+  const drawW = natW * baseScale * zoom;
+  const drawH = natH * baseScale * zoom;
+
+  const shiftX = (fillCfg.offsetX || 0) * (boxW * 0.5);
+  const shiftY = (fillCfg.offsetY || 0) * (boxH * 0.5);
+
+  const cx = boxX + boxW / 2 + shiftX;
+  const cy = boxY + boxH / 2 + shiftY;
+
+  ctx.save();
+  ctx.translate(cx, cy);
+  if (fillCfg.rotationDeg) {
+    ctx.rotate((fillCfg.rotationDeg * Math.PI) / 180);
+  }
+  if (fillCfg.flipX || fillCfg.flipY) {
+    ctx.scale(fillCfg.flipX ? -1 : 1, fillCfg.flipY ? -1 : 1);
+  }
+  ctx.drawImage(img, -drawW / 2, -drawH / 2, drawW, drawH);
+  ctx.restore();
+}
+
+export function renderCompleteShapeOnCtx(
+  ctx: CanvasRenderingContext2D,
+  el: PageShapeElement,
+  centerXPx: number,
+  centerYPx: number,
+  wPx: number,
+  hPx: number,
+  pxPerMm: number,
+  imageSource?: CanvasDrawableImage | null
+) {
+  const x = centerXPx - wPx / 2;
+  const y = centerYPx - hPx / 2;
+  const strokePx = el.stroke?.enabled ? (el.stroke.widthMm || 0.8) * pxPerMm : 0;
+
+  ctx.lineCap = el.stroke?.lineCap ?? 'round';
+  ctx.lineJoin = 'round';
+
+  if (el.stroke?.style === 'dashed' || el.shapeType === 'dashed-line') {
+    ctx.setLineDash([Math.max(4, strokePx * 3), Math.max(3, strokePx * 2)]);
+  } else if (el.stroke?.style === 'dotted') {
+    ctx.setLineDash([Math.max(1.5, strokePx), Math.max(2.5, strokePx * 1.8)]);
+  }
+
+  // 1. Line-like shapes
+  if (isLineLikeShape(el.shapeType)) {
+    drawShapePathOnCtx(ctx, el, centerXPx, centerYPx, wPx, hPx, pxPerMm);
+    ctx.lineWidth = Math.max(2, strokePx || 1.2 * pxPerMm);
+    ctx.strokeStyle = el.stroke?.enabled
+      ? el.stroke.color
+      : el.fill?.color || '#1E293B';
+    ctx.stroke();
+    return;
+  }
+
+  // 2. Cuadros (or any shape carrying an imageFill)
+  const hasImageRole = isCuadroShape(el.shapeType) || Boolean(el.imageFill?.assetId);
+  if (hasImageRole) {
+    if (el.shapeType === 'cuadro-polaroid') {
+      // Polaroid card outer background
+      drawShapePathOnCtx(ctx, el, centerXPx, centerYPx, wPx, hPx, pxPerMm);
+      const cardFill =
+        el.fill && el.fill.type !== 'none'
+          ? resolveCanvasFill(ctx, el.fill, x, y, wPx, hPx)
+          : '#FFFFFF';
+      if (cardFill) {
+        ctx.fillStyle = cardFill;
+        ctx.fill();
+      }
+      if (el.stroke?.enabled && strokePx > 0) {
+        ctx.strokeStyle = el.stroke.color || '#CBD5E1';
+        ctx.lineWidth = strokePx;
+        ctx.stroke();
+      }
+
+      // Clipped photo aperture inside Polaroid
+      const padSide = Math.max(4, wPx * 0.085);
+      const padTop = Math.max(4, hPx * 0.075);
+      const padBottom = Math.max(10, hPx * 0.24);
+      const apX = x + padSide;
+      const apY = y + padTop;
+      const apW = Math.max(4, wPx - padSide * 2);
+      const apH = Math.max(4, hPx - padTop - padBottom);
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(apX, apY, apW, apH);
+      ctx.clip();
+      if (imageSource && el.imageFill) {
+        drawImageInsideBox(ctx, imageSource, el.imageFill, apX, apY, apW, apH);
+      } else {
+        drawCuadroPlaceholderScene(ctx, apX, apY, apW, apH);
+      }
+      ctx.restore();
+
+      ctx.save();
+      ctx.setLineDash([]);
+      ctx.strokeStyle = 'rgba(15, 23, 42, 0.16)';
+      ctx.lineWidth = Math.max(1, 0.25 * pxPerMm);
+      ctx.strokeRect(apX, apY, apW, apH);
+      ctx.restore();
+      return;
+    }
+
+    drawShapePathOnCtx(ctx, el, centerXPx, centerYPx, wPx, hPx, pxPerMm);
+
+    // Optional tinted fill behind transparent/contained images
+    const fillStyle = resolveCanvasFill(ctx, el.fill, x, y, wPx, hPx);
+    if (fillStyle) {
+      ctx.fillStyle = fillStyle;
+      ctx.fill();
+    }
+
+    ctx.save();
+    drawShapePathOnCtx(ctx, el, centerXPx, centerYPx, wPx, hPx, pxPerMm);
+    ctx.clip();
+    if (imageSource && el.imageFill) {
+      drawImageInsideBox(ctx, imageSource, el.imageFill, x, y, wPx, hPx);
+    } else {
+      drawCuadroPlaceholderScene(ctx, x, y, wPx, hPx);
+    }
+    ctx.restore();
+
+    if (el.stroke?.enabled && strokePx > 0) {
+      ctx.save();
+      drawShapePathOnCtx(ctx, el, centerXPx, centerYPx, wPx, hPx, pxPerMm);
+      ctx.strokeStyle = el.stroke.color || '#334155';
+      ctx.lineWidth = strokePx;
+      ctx.stroke();
+      ctx.restore();
+    }
+    return;
+  }
+
+  // 3. Marcos (architectural & decorative vector frames)
+  if (isMarcoShape(el.shapeType)) {
+    const strokeCol = el.stroke?.enabled
+      ? el.stroke.color || '#1E293B'
+      : el.fill?.color || '#1E293B';
+    const effStroke = Math.max(1.2, strokePx || 1.1 * pxPerMm);
+
+    if (el.shapeType === 'marco-esquinas') {
+      const fillVal = resolveCanvasFill(ctx, el.fill, x, y, wPx, hPx);
+      if (fillVal) {
+        drawShapePathOnCtx(ctx, el, centerXPx, centerYPx, wPx, hPx, pxPerMm);
+        ctx.fillStyle = fillVal;
+        ctx.fill();
+      }
+      const legX = Math.max(8, Math.min(wPx * 0.28, hPx * 0.28));
+      const legY = legX;
+      ctx.save();
+      ctx.strokeStyle = strokeCol;
+      ctx.lineWidth = effStroke * 1.35;
+      ctx.beginPath();
+      // Top-left
+      ctx.moveTo(x, y + legY);
+      ctx.lineTo(x, y);
+      ctx.lineTo(x + legX, y);
+      // Top-right
+      ctx.moveTo(x + wPx - legX, y);
+      ctx.lineTo(x + wPx, y);
+      ctx.lineTo(x + wPx, y + legY);
+      // Bottom-right
+      ctx.moveTo(x + wPx, y + hPx - legY);
+      ctx.lineTo(x + wPx, y + hPx);
+      ctx.lineTo(x + wPx - legX, y + hPx);
+      // Bottom-left
+      ctx.moveTo(x + legX, y + hPx);
+      ctx.lineTo(x, y + hPx);
+      ctx.lineTo(x, y + hPx - legY);
+      ctx.stroke();
+
+      // Subtle inner hairline frame
+      const inset = Math.max(4, Math.min(wPx, hPx) * 0.08);
+      ctx.lineWidth = Math.max(1, effStroke * 0.45);
+      ctx.strokeRect(x + inset, y + inset, Math.max(2, wPx - inset * 2), Math.max(2, hPx - inset * 2));
+      ctx.restore();
+      return;
+    }
+
+    // Standard Marcos base path
+    drawShapePathOnCtx(ctx, el, centerXPx, centerYPx, wPx, hPx, pxPerMm);
+    const fillVal = resolveCanvasFill(ctx, el.fill, x, y, wPx, hPx);
+    if (fillVal) {
+      ctx.fillStyle = fillVal;
+      ctx.fill();
+    }
+    ctx.strokeStyle = strokeCol;
+    ctx.lineWidth = effStroke;
+    if (el.shapeType === 'marco-punteado') {
+      ctx.setLineDash([Math.max(4, effStroke * 3), Math.max(3, effStroke * 2)]);
+    }
+    ctx.stroke();
+
+    // Inner secondary frame rules adapting cleanly to wPx x hPx
+    ctx.save();
+    ctx.strokeStyle = strokeCol;
+    if (el.shapeType === 'marco-clasico') {
+      const inset = Math.max(5, Math.min(wPx, hPx) * 0.1);
+      ctx.lineWidth = Math.max(1, effStroke * 0.55);
+      ctx.strokeRect(x + inset, y + inset, Math.max(2, wPx - inset * 2), Math.max(2, hPx - inset * 2));
+      // Corner accents
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + inset, y + inset);
+      ctx.moveTo(x + wPx, y);
+      ctx.lineTo(x + wPx - inset, y + inset);
+      ctx.moveTo(x, y + hPx);
+      ctx.lineTo(x + inset, y + hPx - inset);
+      ctx.moveTo(x + wPx, y + hPx);
+      ctx.lineTo(x + wPx - inset, y + hPx - inset);
+      ctx.stroke();
+    } else if (el.shapeType === 'marco-doble' || el.shapeType === 'marco-sello') {
+      const inset = Math.max(4, Math.min(wPx, hPx) * 0.09);
+      ctx.setLineDash([]);
+      ctx.lineWidth = Math.max(1, effStroke * 0.65);
+      ctx.strokeRect(x + inset, y + inset, Math.max(2, wPx - inset * 2), Math.max(2, hPx - inset * 2));
+    } else if (el.shapeType === 'marco-polaroid') {
+      const padSide = Math.max(4, wPx * 0.09);
+      const padTop = Math.max(4, hPx * 0.08);
+      const padBottom = Math.max(10, hPx * 0.24);
+      ctx.lineWidth = Math.max(1, effStroke * 0.75);
+      ctx.strokeRect(
+        x + padSide,
+        y + padTop,
+        Math.max(2, wPx - padSide * 2),
+        Math.max(2, hPx - padTop - padBottom)
+      );
+    } else if (el.shapeType === 'marco-arco') {
+      const inset = Math.max(4, Math.min(wPx, hPx) * 0.085);
+      const iw = Math.max(2, wPx - inset * 2);
+      const ih = Math.max(2, hPx - inset * 2);
+      const archH = Math.min(ih * 0.55, iw * 0.5);
+      ctx.lineWidth = Math.max(1, effStroke * 0.6);
+      ctx.beginPath();
+      ctx.moveTo(x + inset, y + inset + ih);
+      ctx.lineTo(x + inset, y + inset + archH);
+      ctx.ellipse(centerXPx, y + inset + archH, iw / 2, archH, 0, Math.PI, 0, false);
+      ctx.lineTo(x + inset + iw, y + inset + ih);
+      ctx.closePath();
+      ctx.stroke();
+    } else if (el.shapeType === 'marco-punteado') {
+      const inset = Math.max(4, Math.min(wPx, hPx) * 0.07);
+      ctx.setLineDash([]);
+      ctx.lineWidth = Math.max(1, effStroke * 0.45);
+      drawRoundedRectIndividual(
+        ctx,
+        x + inset,
+        y + inset,
+        Math.max(2, wPx - inset * 2),
+        Math.max(2, hPx - inset * 2),
+        Math.max(1, Math.min(wPx, hPx) * 0.05)
+      );
+      ctx.stroke();
+    } else if (el.shapeType === 'marco-moderno') {
+      const inset = Math.max(5, Math.min(wPx, hPx) * 0.12);
+      ctx.setLineDash([]);
+      ctx.lineWidth = Math.max(1, effStroke * 0.65);
+      ctx.strokeRect(x + inset, y + inset, Math.max(2, wPx - inset * 2), Math.max(2, hPx - inset * 2));
+      ctx.beginPath();
+      ctx.moveTo(x, centerYPx);
+      ctx.lineTo(x + inset, centerYPx);
+      ctx.moveTo(x + wPx - inset, centerYPx);
+      ctx.lineTo(x + wPx, centerYPx);
+      ctx.moveTo(centerXPx, y);
+      ctx.lineTo(centerXPx, y + inset);
+      ctx.moveTo(centerXPx, y + hPx - inset);
+      ctx.lineTo(centerXPx, y + hPx);
+      ctx.stroke();
+    } else if (el.shapeType === 'marco-circular') {
+      const inset = Math.max(4, Math.min(wPx, hPx) * 0.11);
+      ctx.setLineDash([]);
+      ctx.lineWidth = Math.max(1, effStroke * 0.65);
+      ctx.beginPath();
+      ctx.ellipse(
+        centerXPx,
+        centerYPx,
+        Math.max(1, wPx / 2 - inset),
+        Math.max(1, hPx / 2 - inset),
+        0,
+        0,
+        Math.PI * 2
+      );
+      ctx.stroke();
+    }
+    ctx.restore();
+    return;
+  }
+
+  // 4. Standard shapes
+  drawShapePathOnCtx(ctx, el, centerXPx, centerYPx, wPx, hPx, pxPerMm);
+  const fillVal = resolveCanvasFill(ctx, el.fill, x, y, wPx, hPx);
+  if (fillVal && (el.shapeType !== 'custom-path' || el.closed !== false)) {
+    ctx.fillStyle = fillVal;
+    ctx.fill();
+  }
+  if (el.stroke?.enabled && strokePx > 0) {
+    ctx.strokeStyle = el.stroke.color || '#1E293B';
+    ctx.lineWidth = strokePx;
+    ctx.stroke();
   }
 }
 

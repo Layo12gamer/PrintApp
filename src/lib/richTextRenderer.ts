@@ -24,6 +24,7 @@ interface InlineStyleState {
   fontFamily: string;
   fontSizePt: number;
   color: string;
+  textGradientCss?: string;
   backgroundColor?: string;
   bold: boolean;
   italic: boolean;
@@ -76,9 +77,9 @@ interface LaidOutLine {
 }
 
 const DEFAULT_INLINE_STYLE: InlineStyleState = {
-  fontFamily: '"Segoe UI", system-ui, sans-serif',
-  fontSizePt: 11,
-  color: '#1E293B',
+  fontFamily: 'Arial, Helvetica, sans-serif',
+  fontSizePt: 12,
+  color: '#000000',
   bold: false,
   italic: false,
   underline: false,
@@ -173,7 +174,20 @@ function parseInlineStyleFromElement(
   const s = el.style;
   if (s.fontFamily) next.fontFamily = s.fontFamily;
   if (s.fontSize) next.fontSizePt = parseCssLengthToPt(s.fontSize, next.fontSizePt);
-  if (s.color) next.color = s.color;
+  const attrGrad = el.getAttribute('data-text-gradient');
+  if (s.backgroundImage && s.backgroundImage.includes('gradient(')) {
+    next.textGradientCss = s.backgroundImage;
+  } else if (attrGrad && attrGrad.includes('gradient(')) {
+    next.textGradientCss = attrGrad;
+  } else if (s.backgroundImage === 'none') {
+    next.textGradientCss = undefined;
+  }
+  if (s.color && s.color !== 'transparent' && s.color !== 'rgba(0, 0, 0, 0)') {
+    next.color = s.color;
+    if (!s.backgroundImage?.includes('gradient(') && !attrGrad?.includes('gradient(')) {
+      next.textGradientCss = undefined;
+    }
+  }
   if (
     s.backgroundColor &&
     s.backgroundColor !== 'transparent' &&
@@ -585,6 +599,7 @@ export interface RichTextRenderOptions {
   verticalAlign?: 'top' | 'middle' | 'bottom';
   clipToHeight?: boolean;
   wrapObstacles?: TextWrapObstacle[];
+  defaultFontSizePt?: number;
 }
 
 export function renderRichHtmlToCanvas(
@@ -605,6 +620,7 @@ export function renderRichHtmlToCanvas(
     verticalAlign = 'top',
     clipToHeight = true,
     wrapObstacles = [],
+    defaultFontSizePt = DEFAULT_INLINE_STYLE.fontSizePt,
   } = opts;
 
   const wPx = Math.max(12, Math.round(widthMm * pxPerMm));
@@ -1047,7 +1063,41 @@ export function renderRichHtmlToCanvas(
 
         ctx.save();
         ctx.font = buildCanvasFontString(tok.style, pxPerMm);
-        ctx.fillStyle = tok.style.color;
+        let resolvedTextFill: string | CanvasGradient =
+          tok.style.color === 'transparent' ? '#000000' : tok.style.color;
+        if (tok.style.textGradientCss) {
+          const css = tok.style.textGradientCss;
+          const colors = css.match(/#[0-9a-fA-F]{3,8}|rgba?\([^)]+\)/g) ?? [];
+          if (colors.length >= 2) {
+            const topY = drawY - fontPx * 0.85;
+            const botY = drawY + fontPx * 0.2;
+            const tokW = Math.max(4, tok.widthPx);
+            if (css.startsWith('radial-gradient')) {
+              const cx = x + tokW / 2;
+              const cy = (topY + botY) / 2;
+              const r = Math.max(tokW, fontPx) * 0.65;
+              const rg = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
+              colors.forEach((c, idx) => rg.addColorStop(idx / (colors.length - 1), c));
+              resolvedTextFill = rg;
+            } else {
+              const angMatch = css.match(/(-?\d+(?:\.\d+)?)deg/i);
+              const deg = angMatch ? parseFloat(angMatch[1]) : 135;
+              const rad = ((deg - 90) * Math.PI) / 180;
+              const cx = x + tokW / 2;
+              const cy = (topY + botY) / 2;
+              const halfLen = (Math.abs(Math.cos(rad)) * tokW + Math.abs(Math.sin(rad)) * fontPx) / 2;
+              const lg = ctx.createLinearGradient(
+                cx - Math.cos(rad) * halfLen,
+                cy - Math.sin(rad) * halfLen,
+                cx + Math.cos(rad) * halfLen,
+                cy + Math.sin(rad) * halfLen
+              );
+              colors.forEach((c, idx) => lg.addColorStop(idx / (colors.length - 1), c));
+              resolvedTextFill = lg;
+            }
+          }
+        }
+        ctx.fillStyle = resolvedTextFill;
         ctx.textBaseline = 'alphabetic';
         ctx.textAlign = 'left';
 
@@ -1088,7 +1138,7 @@ export function renderRichHtmlToCanvas(
         ctx.restore();
 
         if (tok.style.underline) {
-          ctx.strokeStyle = tok.style.color;
+          ctx.strokeStyle = resolvedTextFill;
           ctx.lineWidth = Math.max(1, fontPx * 0.07);
           ctx.beginPath();
           ctx.moveTo(x, drawY + fontPx * 0.14);
@@ -1097,7 +1147,7 @@ export function renderRichHtmlToCanvas(
         }
 
         if (tok.style.strikethrough) {
-          ctx.strokeStyle = tok.style.color;
+          ctx.strokeStyle = resolvedTextFill;
           ctx.lineWidth = Math.max(1, fontPx * 0.07);
           ctx.beginPath();
           ctx.moveTo(x, drawY - fontPx * 0.28);
@@ -1187,5 +1237,6 @@ export function renderPageDocumentBodyToCanvas(
     verticalAlign: 'top',
     clipToHeight: true,
     wrapObstacles: extractWrapObstaclesForPage(page),
+    defaultFontSizePt: 11,
   });
 }

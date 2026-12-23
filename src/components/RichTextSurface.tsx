@@ -24,6 +24,7 @@ export interface CapturedInlineFormat {
   fontFamily: string;
   fontSizePt: number;
   color: string;
+  textGradient?: string;
   backgroundColor?: string;
 }
 
@@ -153,6 +154,7 @@ interface RichTextSurfaceProps {
     e: React.MouseEvent,
     hasTextSelection: boolean
   ) => void;
+  defaultFontSizePt?: number;
   className?: string;
 }
 
@@ -164,7 +166,7 @@ function rgbToHex(rgb: string): string {
   }
   if (rgb.startsWith('#')) return rgb.toUpperCase();
   const m = rgb.match(/\d+/g);
-  if (!m || m.length < 3) return '#1E293B';
+  if (!m || m.length < 3) return '#000000';
   const r = Number(m[0]).toString(16).padStart(2, '0');
   const g = Number(m[1]).toString(16).padStart(2, '0');
   const b = Number(m[2]).toString(16).padStart(2, '0');
@@ -243,6 +245,16 @@ function sanitizePastedHtml(rawHtml: string): string {
     // Keep only safe, clean inline styles
     const preserved: string[] = [];
     if (el.style.color) preserved.push(`color:${el.style.color}`);
+    const inlineGrad =
+      el.style.backgroundImage?.includes('gradient(')
+        ? el.style.backgroundImage
+        : el.getAttribute('data-text-gradient') || '';
+    if (inlineGrad.includes('gradient(')) {
+      preserved.push(`background-image:${inlineGrad}`);
+      preserved.push('-webkit-background-clip:text');
+      preserved.push('background-clip:text');
+      preserved.push('-webkit-text-fill-color:transparent');
+    }
     if (el.style.backgroundColor && el.style.backgroundColor !== 'transparent') {
       preserved.push(`background-color:${el.style.backgroundColor}`);
     }
@@ -358,6 +370,7 @@ export const RichTextSurface = forwardRef<
       onRequestMergePreviousPage,
       onPasteImageBlob,
       onContextMenuRequested,
+      defaultFontSizePt = 12,
       className = '',
     },
     ref
@@ -471,9 +484,61 @@ export const RichTextSurface = forwardRef<
       if (html !== lastEmittedHtmlRef.current || currentClean !== html) {
         const isFocused = document.activeElement === el;
         if (!isFocused || html !== lastEmittedHtmlRef.current) {
+          let caretCharOffset: number | null = null;
+          if (isFocused) {
+            const sel = window.getSelection();
+            if (sel && sel.rangeCount > 0 && el.contains(sel.anchorNode)) {
+              try {
+                const range = sel.getRangeAt(0);
+                const pre = document.createRange();
+                pre.selectNodeContents(el);
+                pre.setEnd(range.startContainer, range.startOffset);
+                caretCharOffset = pre.toString().length;
+              } catch {
+                caretCharOffset = null;
+              }
+            }
+          }
+
           el.innerHTML = html || '<p><br></p>';
           lastEmittedHtmlRef.current = html || '<p><br></p>';
           applyWrapObstaclesToDom();
+
+          if (isFocused && caretCharOffset !== null) {
+            try {
+              const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+              let remaining = caretCharOffset;
+              let targetNode: Node | null = walker.nextNode();
+              let lastTextNode: Node | null = null;
+              while (targetNode) {
+                lastTextNode = targetNode;
+                const len = targetNode.textContent?.length ?? 0;
+                if (remaining <= len) {
+                  const r = document.createRange();
+                  r.setStart(targetNode, Math.max(0, remaining));
+                  r.collapse(true);
+                  const sel = window.getSelection();
+                  sel?.removeAllRanges();
+                  sel?.addRange(r);
+                  savedRangeRef.current = r.cloneRange();
+                  break;
+                }
+                remaining -= len;
+                targetNode = walker.nextNode();
+              }
+              if (!targetNode && lastTextNode) {
+                const r = document.createRange();
+                r.setStart(lastTextNode, lastTextNode.textContent?.length ?? 0);
+                r.collapse(true);
+                const sel = window.getSelection();
+                sel?.removeAllRanges();
+                sel?.addRange(r);
+                savedRangeRef.current = r.cloneRange();
+              }
+            } catch {
+              // ignore caret restoration failures
+            }
+          }
         }
       }
     }, [html, serializeCleanHtml, applyWrapObstaclesToDom]);
@@ -602,7 +667,36 @@ export const RichTextSurface = forwardRef<
       const webkitStroke = cs.getPropertyValue('-webkit-text-stroke-width');
       const hasTextOutline =
         Boolean(anchorEl.getAttribute('data-outline-color')) ||
+        Boolean(anchorEl.closest('[data-outline-color]')) ||
         (Boolean(webkitStroke) && parseFloat(webkitStroke) > 0);
+
+      // Walk ancestors inside editor to detect text gradient even when caret is inside nested <b>/<i>/<u>
+      let detectedGradient: string | null = null;
+      let walkEl: HTMLElement | null = anchorEl;
+      while (walkEl && el.contains(walkEl)) {
+        const wAttrGrad = walkEl.getAttribute('data-text-gradient');
+        const wInlineBg = walkEl.style.backgroundImage;
+        const wComp = window.getComputedStyle(walkEl);
+        if (wInlineBg === 'none') {
+          break;
+        }
+        if (wAttrGrad && wAttrGrad.includes('gradient(')) {
+          detectedGradient = wAttrGrad;
+          break;
+        }
+        if (wInlineBg && wInlineBg.includes('gradient(')) {
+          detectedGradient = wInlineBg;
+          break;
+        }
+        if (wComp.backgroundImage && wComp.backgroundImage.includes('gradient(')) {
+          detectedGradient = wComp.backgroundImage;
+          break;
+        }
+        if (walkEl === el) break;
+        walkEl = walkEl.parentElement;
+      }
+
+      const resolvedHexColor = rgbToHex(cs.color);
 
       onSelectionFormatChange({
         bold,
@@ -614,7 +708,11 @@ export const RichTextSurface = forwardRef<
         subscript: document.queryCommandState('subscript'),
         fontFamily: cs.fontFamily || DEFAULT_ACTIVE_FORMAT.fontFamily,
         fontSizePt,
-        color: rgbToHex(cs.color),
+        color: detectedGradient
+          ? detectedGradient
+          : resolvedHexColor === 'transparent'
+            ? '#000000'
+            : resolvedHexColor,
         highlightColor: rgbToHex(cs.backgroundColor),
         align,
         lineHeight,
@@ -630,7 +728,10 @@ export const RichTextSurface = forwardRef<
     }, [onSelectionFormatChange, saveSelection]);
 
     const applyInlineCssToSelection = useCallback(
-      (styles: Partial<CSSStyleDeclaration>) => {
+      (
+        styles: Partial<CSSStyleDeclaration>,
+        dataAttrs?: Record<string, string | null>
+      ) => {
         restoreSelection();
         const el = editorRef.current;
         const sel = window.getSelection();
@@ -639,9 +740,18 @@ export const RichTextSurface = forwardRef<
         const range = sel.getRangeAt(0);
         if (!el.contains(range.commonAncestorContainer)) return;
 
+        const applyAttrs = (target: HTMLElement) => {
+          if (!dataAttrs) return;
+          for (const [k, v] of Object.entries(dataAttrs)) {
+            if (v === null) target.removeAttribute(k);
+            else target.setAttribute(k, v);
+          }
+        };
+
         if (range.collapsed) {
           const span = document.createElement('span');
           Object.assign(span.style, styles);
+          applyAttrs(span);
           span.appendChild(document.createTextNode('\u200B'));
           range.insertNode(span);
           const nextRange = document.createRange();
@@ -652,14 +762,20 @@ export const RichTextSurface = forwardRef<
         } else {
           const span = document.createElement('span');
           Object.assign(span.style, styles);
+          applyAttrs(span);
           const fragment = range.extractContents();
-          fragment.querySelectorAll('span, font').forEach((child) => {
+          fragment.querySelectorAll('span, font, b, strong, i, em, u, s, strike').forEach((child) => {
             const c = child as HTMLElement;
             if (styles.fontSize) c.style.fontSize = '';
             if (styles.fontFamily) c.style.fontFamily = '';
-            if (styles.color) {
+            if (styles.color || styles.backgroundImage) {
               c.style.color = '';
+              c.style.backgroundImage = '';
+              c.style.backgroundClip = '';
+              c.style.removeProperty('-webkit-background-clip');
+              c.style.removeProperty('-webkit-text-fill-color');
               c.removeAttribute('color');
+              c.removeAttribute('data-text-gradient');
             }
             if (styles.backgroundColor !== undefined) {
               c.style.backgroundColor = '';
@@ -729,8 +845,7 @@ export const RichTextSurface = forwardRef<
         const sel = window.getSelection();
         if (!sel) return;
 
-        // Try caretRangeFromPoint (Chromium/WebKit) or caretPositionFromPoint (Firefox)
-        let placed = false;
+        // 1. Direct hit test via browser caret APIs when clicking right over text/empty line
         const docAny = document as unknown as {
           caretRangeFromPoint?: (x: number, y: number) => Range | null;
           caretPositionFromPoint?: (
@@ -739,31 +854,148 @@ export const RichTextSurface = forwardRef<
           ) => { offsetNode: Node; offset: number } | null;
         };
 
+        let rawRange: Range | null = null;
         if (typeof docAny.caretRangeFromPoint === 'function') {
           const r = docAny.caretRangeFromPoint(clientX, clientY);
-          if (r && el.contains(r.startContainer)) {
-            sel.removeAllRanges();
-            sel.addRange(r);
-            placed = true;
-          }
+          if (r && el.contains(r.startContainer)) rawRange = r;
         } else if (typeof docAny.caretPositionFromPoint === 'function') {
           const pos = docAny.caretPositionFromPoint(clientX, clientY);
           if (pos && el.contains(pos.offsetNode)) {
             const r = document.createRange();
             r.setStart(pos.offsetNode, pos.offset);
             r.collapse(true);
-            sel.removeAllRanges();
-            sel.addRange(r);
-            placed = true;
+            rawRange = r;
           }
         }
 
-        if (!placed) {
-          focusAtEdge('end');
-        } else {
+        if (rawRange && rawRange.startContainer.nodeType === Node.TEXT_NODE) {
+          const txt = rawRange.startContainer.textContent ?? '';
+          if (txt.length > 0) {
+            const probe = document.createRange();
+            const s = Math.max(0, Math.min(txt.length - 1, rawRange.startOffset));
+            const e = Math.min(txt.length, s + 1);
+            probe.setStart(rawRange.startContainer, s);
+            probe.setEnd(rawRange.startContainer, e);
+            const rect = probe.getBoundingClientRect();
+            if (
+              rect.height > 0 &&
+              clientY >= rect.top - 4 &&
+              clientY <= rect.bottom + 4 &&
+              clientX >= rect.left - 24 &&
+              clientX <= rect.right + 24
+            ) {
+              sel.removeAllRanges();
+              sel.addRange(rawRange);
+              saveSelection();
+              inspectSelectionFormat();
+              return;
+            }
+          }
+        }
+
+        // 2. Snap to the nearest available line/block geometrically
+        const blockCandidates = Array.from(
+          el.querySelectorAll('p, h1, h2, h3, h4, blockquote, li, td, th')
+        ).filter((node) => {
+          return !node.querySelector('p, h1, h2, h3, h4, blockquote, li, td, th');
+        }) as HTMLElement[];
+
+        const blocks = blockCandidates.length > 0 ? blockCandidates : [el];
+
+        let bestBlock: HTMLElement | null = null;
+        let bestDistY = Infinity;
+        let bestDistX = Infinity;
+
+        for (const blk of blocks) {
+          const rect = blk.getBoundingClientRect();
+          if (rect.height <= 0 && rect.width <= 0) continue;
+          const dy =
+            clientY < rect.top
+              ? rect.top - clientY
+              : clientY > rect.bottom
+                ? clientY - rect.bottom
+                : 0;
+          const dx =
+            clientX < rect.left
+              ? rect.left - clientX
+              : clientX > rect.right
+                ? clientX - rect.right
+                : 0;
+          if (dy < bestDistY - 0.5 || (Math.abs(dy - bestDistY) <= 0.5 && dx < bestDistX)) {
+            bestDistY = dy;
+            bestDistX = dx;
+            bestBlock = blk;
+          }
+        }
+
+        if (bestBlock) {
+          const walker = document.createTreeWalker(bestBlock, NodeFilter.SHOW_TEXT);
+          const textNodes: Text[] = [];
+          let curNode = walker.nextNode();
+          while (curNode) {
+            if ((curNode.textContent?.length ?? 0) > 0) {
+              textNodes.push(curNode as Text);
+            }
+            curNode = walker.nextNode();
+          }
+
+          if (textNodes.length === 0) {
+            const r = document.createRange();
+            r.setStart(bestBlock, 0);
+            r.collapse(true);
+            sel.removeAllRanges();
+            sel.addRange(r);
+            saveSelection();
+            inspectSelectionFormat();
+            return;
+          }
+
+          let chosenNode: Text = textNodes[0];
+          let chosenOffset = 0;
+          let bestScore = Infinity;
+          const charRange = document.createRange();
+
+          for (const tn of textNodes) {
+            const len = tn.textContent?.length ?? 0;
+            for (let i = 0; i < len; i++) {
+              charRange.setStart(tn, i);
+              charRange.setEnd(tn, i + 1);
+              const cr = charRange.getBoundingClientRect();
+              if (cr.width === 0 && cr.height === 0) continue;
+              const dy =
+                clientY < cr.top
+                  ? cr.top - clientY
+                  : clientY > cr.bottom
+                    ? clientY - cr.bottom
+                    : 0;
+              const distLeft = Math.abs(clientX - cr.left);
+              const scoreLeft = dy * 1000 + distLeft;
+              if (scoreLeft < bestScore) {
+                bestScore = scoreLeft;
+                chosenNode = tn;
+                chosenOffset = i;
+              }
+              const distRight = Math.abs(clientX - cr.right);
+              const scoreRight = dy * 1000 + distRight;
+              if (scoreRight < bestScore) {
+                bestScore = scoreRight;
+                chosenNode = tn;
+                chosenOffset = i + 1;
+              }
+            }
+          }
+
+          const finalRange = document.createRange();
+          finalRange.setStart(chosenNode, chosenOffset);
+          finalRange.collapse(true);
+          sel.removeAllRanges();
+          sel.addRange(finalRange);
           saveSelection();
           inspectSelectionFormat();
+          return;
         }
+
+        focusAtEdge('end');
       },
       [ensureRootHasParagraph, focusAtEdge, inspectSelectionFormat, saveSelection]
     );
@@ -779,14 +1011,31 @@ export const RichTextSurface = forwardRef<
       if (!target || !el.contains(target)) target = el;
       const cs = window.getComputedStyle(target);
       const deco = `${cs.textDecorationLine || cs.textDecoration || ''}`.toLowerCase();
+      let grad: string | undefined;
+      let w: HTMLElement | null = target;
+      while (w && el.contains(w)) {
+        const attrGrad = w.getAttribute('data-text-gradient');
+        if (w.style.backgroundImage === 'none') break;
+        if (attrGrad?.includes('gradient(')) {
+          grad = attrGrad;
+          break;
+        }
+        if (w.style.backgroundImage?.includes('gradient(')) {
+          grad = w.style.backgroundImage;
+          break;
+        }
+        if (w === el) break;
+        w = w.parentElement;
+      }
       return {
         bold: cs.fontWeight === 'bold' || parseInt(cs.fontWeight, 10) >= 600,
         italic: cs.fontStyle === 'italic',
         underline: deco.includes('underline'),
         strikethrough: deco.includes('line-through'),
-        fontFamily: cs.fontFamily || '"Segoe UI", system-ui, sans-serif',
+        fontFamily: cs.fontFamily || 'Arial, Helvetica, sans-serif',
         fontSizePt: pxToPt(cs.fontSize),
-        color: rgbToHex(cs.color),
+        color: rgbToHex(cs.color) === 'transparent' ? '#000000' : rgbToHex(cs.color),
+        textGradient: grad,
         backgroundColor:
           rgbToHex(cs.backgroundColor) === 'transparent'
             ? undefined
@@ -802,15 +1051,41 @@ export const RichTextSurface = forwardRef<
         ]
           .filter(Boolean)
           .join(' ');
-        applyInlineCssToSelection({
-          fontWeight: fmt.bold ? 'bold' : 'normal',
-          fontStyle: fmt.italic ? 'italic' : 'normal',
-          textDecoration: textDeco || 'none',
-          fontFamily: fmt.fontFamily,
-          fontSize: `${fmt.fontSizePt}pt`,
-          color: fmt.color,
-          backgroundColor: fmt.backgroundColor || 'transparent',
-        });
+        if (fmt.textGradient) {
+          applyInlineCssToSelection(
+            {
+              fontWeight: fmt.bold ? 'bold' : 'normal',
+              fontStyle: fmt.italic ? 'italic' : 'normal',
+              textDecoration: textDeco || 'none',
+              fontFamily: fmt.fontFamily,
+              fontSize: `${fmt.fontSizePt}pt`,
+              backgroundImage: fmt.textGradient,
+              backgroundClip: 'text',
+              WebkitBackgroundClip: 'text',
+              color: 'transparent',
+              WebkitTextFillColor: 'transparent',
+              backgroundColor: fmt.backgroundColor || 'transparent',
+            } as Partial<CSSStyleDeclaration>,
+            { 'data-text-gradient': fmt.textGradient }
+          );
+        } else {
+          applyInlineCssToSelection(
+            {
+              fontWeight: fmt.bold ? 'bold' : 'normal',
+              fontStyle: fmt.italic ? 'italic' : 'normal',
+              textDecoration: textDeco || 'none',
+              fontFamily: fmt.fontFamily,
+              fontSize: `${fmt.fontSizePt}pt`,
+              color: fmt.color,
+              backgroundImage: 'none',
+              backgroundClip: 'border-box',
+              WebkitBackgroundClip: 'border-box',
+              WebkitTextFillColor: fmt.color,
+              backgroundColor: fmt.backgroundColor || 'transparent',
+            } as Partial<CSSStyleDeclaration>,
+            { 'data-text-gradient': null }
+          );
+        }
       },
       [applyInlineCssToSelection]
     );
@@ -851,7 +1126,31 @@ export const RichTextSurface = forwardRef<
         toggleStrikethrough: () => runExec('strikeThrough'),
         toggleSuperscript: () => runExec('superscript'),
         toggleSubscript: () => runExec('subscript'),
-        setTextColor: (hex: string) => applyInlineCssToSelection({ color: hex }),
+        setTextColor: (colorOrGrad: string) => {
+          if (colorOrGrad.includes('gradient(')) {
+            applyInlineCssToSelection(
+              {
+                backgroundImage: colorOrGrad,
+                backgroundClip: 'text',
+                WebkitBackgroundClip: 'text',
+                color: 'transparent',
+                WebkitTextFillColor: 'transparent',
+              } as Partial<CSSStyleDeclaration>,
+              { 'data-text-gradient': colorOrGrad }
+            );
+          } else {
+            applyInlineCssToSelection(
+              {
+                color: colorOrGrad,
+                backgroundImage: 'none',
+                backgroundClip: 'border-box',
+                WebkitBackgroundClip: 'border-box',
+                WebkitTextFillColor: colorOrGrad,
+              } as Partial<CSSStyleDeclaration>,
+              { 'data-text-gradient': null }
+            );
+          }
+        },
         setHighlightColor: (hex: string | null) =>
           applyInlineCssToSelection({
             backgroundColor: hex ?? 'transparent',
@@ -980,7 +1279,9 @@ export const RichTextSurface = forwardRef<
               b.style.fontWeight = '';
               b.style.fontStyle = '';
               b.style.fontSize = '11pt';
-              b.style.color = '#1E293B';
+              b.style.color = '#000000';
+              b.style.backgroundImage = '';
+              b.removeAttribute('data-text-gradient');
             });
           }
           saveSelection();
@@ -1287,7 +1588,7 @@ export const RichTextSurface = forwardRef<
           height: `${heightMm}mm`,
           transform: `scale(${scale}) rotate(${angle}deg)`,
           transformOrigin: 'top left',
-          backgroundColor,
+          background: backgroundColor,
           border: borderStyleCss,
           borderRadius: borderRadiusCss,
           padding: `${paddingMm}mm`,
@@ -1302,6 +1603,10 @@ export const RichTextSurface = forwardRef<
                 ? 'flex-end'
                 : 'flex-start',
           overflow: 'hidden',
+          fontFamily: 'Arial, Helvetica, sans-serif',
+          fontSize: `${defaultFontSizePt}pt`,
+          lineHeight: 1.35,
+          color: '#000000',
         }}
         className={className}
       >
@@ -1371,7 +1676,7 @@ export const RichTextSurface = forwardRef<
               onContextMenuRequested(e, hasSel);
             }
           }}
-          onMouseUp={() => {
+          onMouseUp={(e) => {
             if (formatPainterArmed) {
               const sel = window.getSelection();
               if (sel && !sel.isCollapsed) {
@@ -1379,6 +1684,16 @@ export const RichTextSurface = forwardRef<
                 onConsumeFormatPainter();
                 return;
               }
+            }
+            const sel = window.getSelection();
+            if (
+              interactive &&
+              e.button === 0 &&
+              e.target === editorRef.current &&
+              (!sel || sel.isCollapsed)
+            ) {
+              focusAtClientPoint(e.clientX, e.clientY);
+              return;
             }
             inspectSelectionFormat();
           }}
@@ -1454,7 +1769,7 @@ export const RichTextSurface = forwardRef<
               : CURSOR_URI.default,
             userSelect: interactive ? 'text' : 'none',
           }}
-          className="layco-richtext-content text-slate-900"
+          className="layco-richtext-content text-black"
         />
       </div>
     );

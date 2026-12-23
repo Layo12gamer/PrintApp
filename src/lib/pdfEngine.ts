@@ -1,18 +1,22 @@
-import { degrees, PDFDocument } from 'pdf-lib';
+import { degrees, PDFDocument, rgb } from 'pdf-lib';
 import { getImageAsset } from './db';
 import { buildCssFilterString, hasNonDefaultAdjustments } from './imageUtils';
 import { mmToPt } from './paperFormats';
 import { saveBlobToUserDevice } from './platformAdapter';
+import {
+  getHeaderFooterBandRectMm,
+  renderHeaderFooterBandToCanvas,
+  resolvePageHeaderFooter,
+} from './headerFooterUtils';
 import {
   renderPageDocumentBodyToCanvas,
   renderRichHtmlToCanvas,
 } from './richTextRenderer';
 import {
   drawRoundedRectIndividual,
-  drawShapePathOnCtx,
   drawVectorNodesPathOnCtx,
-  isLineLikeShape,
   normalizeCornerRadiiMm,
+  renderCompleteShapeOnCtx,
   resolveCanvasFill,
   VECTOR_ICONS,
 } from './vectorLibrary';
@@ -23,6 +27,7 @@ import {
   isShapeElement,
   isTextElement,
   type CornerRadiiMm,
+  type FillStyle,
   type ImageAsset,
   type PageDocument,
   type PageDrawingElement,
@@ -106,6 +111,17 @@ async function prepareImageBytesForPdf(
   const hasShadow = Boolean(element.shadow?.enabled);
   const hasFlip = Boolean(element.flipX || element.flipY);
 
+  const isPng = asset.mimeType.toLowerCase().includes('png');
+  const isJpeg =
+    asset.mimeType.toLowerCase().includes('jpeg') ||
+    asset.mimeType.toLowerCase().includes('jpg');
+  const maxNatural = Math.max(
+    element.naturalWidthPx || 0,
+    element.naturalHeightPx || 0
+  );
+
+  // Only bypass canvas processing for clean, moderately-sized PNGs (JPEGs may carry EXIF rotation
+  // and oversized 4K-8K images can distort or stall Chromium/Electron PDFium printers).
   const needsCanvasProcessing =
     grayscale ||
     Boolean(element.crop) ||
@@ -114,17 +130,16 @@ async function prepareImageBytesForPdf(
     hasRadius ||
     hasShadow ||
     hasFlip ||
-    asset.mimeType === 'image/webp' ||
-    (asset.mimeType !== 'image/jpeg' &&
-      asset.mimeType !== 'image/jpg' &&
-      asset.mimeType !== 'image/png');
+    isJpeg ||
+    maxNatural > 2200 ||
+    asset.sizeBytes > 1_500_000 ||
+    !isPng;
 
   if (!needsCanvasProcessing) {
     const buffer = await asset.blob.arrayBuffer();
-    const isPng = asset.mimeType.toLowerCase().includes('png');
     return {
       bytes: new Uint8Array(buffer),
-      format: isPng ? 'png' : 'jpg',
+      format: 'png',
       padXMm: 0,
       padYMm: 0,
     };
@@ -136,18 +151,43 @@ async function prepareImageBytesForPdf(
   const sw = element.crop ? element.crop.widthPx : bitmap.width;
   const sh = element.crop ? element.crop.heightPx : bitmap.height;
 
-  // If no styling/shadow/border/radius/flip/grayscale, render at native crop resolution for zero quality loss
+  // For unstyled photos (including EXIF-rotated camera JPEGs and oversized images),
+  // bake EXIF orientation cleanly and cap longest edge at 2400px for crisp, reliable 1:1 printing.
   if (!grayscale && !hasFilters && !hasBorder && !hasRadius && !hasShadow && !hasFlip) {
+    const maxEdge = 2400;
+    const downscale = Math.min(1, maxEdge / Math.max(1, sw, sh));
+    const outW = Math.max(1, Math.round(sw * downscale));
+    const outH = Math.max(1, Math.round(sh * downscale));
     const offscreen = document.createElement('canvas');
-    offscreen.width = Math.max(1, Math.round(sw));
-    offscreen.height = Math.max(1, Math.round(sh));
+    offscreen.width = outW;
+    offscreen.height = outH;
     const ctx = offscreen.getContext('2d');
     if (!ctx) {
       bitmap.close();
       throw new Error('No se pudo inicializar el contexto gráfico para PDF.');
     }
-    ctx.drawImage(bitmap, sx, sy, sw, sh, 0, 0, offscreen.width, offscreen.height);
+    ctx.drawImage(bitmap, sx, sy, sw, sh, 0, 0, outW, outH);
     bitmap.close();
+
+    if (isJpeg) {
+      const jpgBlob = await new Promise<Blob>((resolve, reject) => {
+        offscreen.toBlob(
+          (b) => {
+            if (b) resolve(b);
+            else reject(new Error('No se pudo codificar la imagen JPEG para PDF.'));
+          },
+          'image/jpeg',
+          0.92
+        );
+      });
+      return {
+        bytes: new Uint8Array(await jpgBlob.arrayBuffer()),
+        format: 'jpg',
+        padXMm: 0,
+        padYMm: 0,
+      };
+    }
+
     return {
       bytes: await canvasToPngBytes(offscreen, false),
       format: 'png',
@@ -233,8 +273,8 @@ async function prepareImageBytesForPdf(
   return {
     bytes: await canvasToPngBytes(offscreen, grayscale),
     format: 'png',
-    padXMm: padMm,
-    padYMm: padMm,
+    padXMm: padPx > 0 ? (padPx / imgW) * element.widthMm : 0,
+    padYMm: padPx > 0 ? (padPx / imgH) * element.heightMm : 0,
   };
 }
 
@@ -242,7 +282,7 @@ async function renderShapeToPngBytes(
   el: PageShapeElement,
   dpiPxPerMm = PDF_RASTER_PX_PER_MM,
   grayscale = false
-): Promise<{ bytes: Uint8Array; padMm: number }> {
+): Promise<{ bytes: Uint8Array; padXMm: number; padYMm: number }> {
   const scaleFactor = Math.min(
     dpiPxPerMm,
     2000 / Math.max(1, el.widthMm, el.heightMm)
@@ -279,40 +319,35 @@ async function renderShapeToPngBytes(
     ctx.shadowOffsetY = el.shadow.offsetYMm * scaleFactor;
   }
 
-  ctx.strokeStyle = el.stroke.color;
-  ctx.lineWidth = strokePx;
-  ctx.lineCap = el.stroke.lineCap ?? 'round';
-  ctx.lineJoin = 'round';
-  if (el.stroke.style === 'dashed' || el.shapeType === 'dashed-line') {
-    ctx.setLineDash([Math.max(4, strokePx * 3), Math.max(3, strokePx * 2)]);
-  } else if (el.stroke.style === 'dotted') {
-    ctx.setLineDash([Math.max(1.5, strokePx), Math.max(2.5, strokePx * 1.8)]);
+  let imageBitmap: ImageBitmap | null = null;
+  if (el.imageFill?.assetId) {
+    const asset = await getImageAsset(el.imageFill.assetId);
+    if (asset?.blob) {
+      imageBitmap = await createImageBitmap(asset.blob);
+    }
   }
 
-  drawShapePathOnCtx(ctx, el, cx, cy, wPx, hPx, scaleFactor);
-
-  if (isLineLikeShape(el.shapeType)) {
-    ctx.lineWidth = Math.max(2, strokePx || 1.2 * scaleFactor);
-    ctx.strokeStyle = el.stroke.enabled
-      ? el.stroke.color
-      : el.fill.color || '#6D28D9';
-    ctx.stroke();
-    ctx.restore();
-    return { bytes: await canvasToPngBytes(canvas, grayscale), padMm };
-  }
-
-  const fillStyle = resolveCanvasFill(ctx, el.fill, padPx, padPx, wPx, hPx);
-  if (fillStyle && (el.shapeType !== 'custom-path' || el.closed !== false)) {
-    ctx.fillStyle = fillStyle;
-    ctx.fill();
-  }
-  if (el.stroke.enabled && strokePx > 0) {
-    ctx.shadowColor = 'transparent';
-    ctx.stroke();
+  try {
+    renderCompleteShapeOnCtx(
+      ctx,
+      el,
+      cx,
+      cy,
+      wPx,
+      hPx,
+      scaleFactor,
+      imageBitmap
+    );
+  } finally {
+    imageBitmap?.close();
   }
   ctx.restore();
 
-  return { bytes: await canvasToPngBytes(canvas, grayscale), padMm };
+  return {
+    bytes: await canvasToPngBytes(canvas, grayscale),
+    padXMm: (padPx / wPx) * el.widthMm,
+    padYMm: (padPx / hPx) * el.heightMm,
+  };
 }
 
 async function renderIconToPngBytes(
@@ -390,7 +425,7 @@ async function renderDrawingToPngBytes(
   el: PageDrawingElement,
   dpiPxPerMm = PDF_RASTER_PX_PER_MM,
   grayscale = false
-): Promise<{ bytes: Uint8Array; padMm: number }> {
+): Promise<{ bytes: Uint8Array; padXMm: number; padYMm: number }> {
   const scaleFactor = Math.min(
     dpiPxPerMm,
     2000 / Math.max(1, el.widthMm, el.heightMm)
@@ -469,7 +504,11 @@ async function renderDrawingToPngBytes(
   }
 
   ctx.restore();
-  return { bytes: await canvasToPngBytes(canvas, grayscale), padMm };
+  return {
+    bytes: await canvasToPngBytes(canvas, grayscale),
+    padXMm: (padPx / wPx) * el.widthMm,
+    padYMm: (padPx / hPx) * el.heightMm,
+  };
 }
 
 async function renderTextBoxToPngBytes(
@@ -572,6 +611,86 @@ export async function generateProjectPdf(
 
   const assetCache = new Map<string, ImageAsset>();
 
+  // Concurrent asset preloading for instant multi-page rasterization
+  const neededAssetIds = new Set<string>();
+  for (const pageDoc of pagesToExport) {
+    for (const el of pageDoc.elements) {
+      if (el.visible === false) continue;
+      if (isImageElement(el) && el.assetId) neededAssetIds.add(el.assetId);
+      else if (isShapeElement(el) && el.imageFill?.assetId) neededAssetIds.add(el.imageFill.assetId);
+    }
+  }
+  await Promise.all(
+    Array.from(neededAssetIds).map(async (id) => {
+      const a = await getImageAsset(id);
+      if (a) assetCache.set(id, a);
+    })
+  );
+
+  const parseHexRgb = (hex: string, toGray: boolean) => {
+    const clean = hex.replace('#', '').trim();
+    const norm =
+      clean.length === 3
+        ? clean
+            .split('')
+            .map((c) => c + c)
+            .join('')
+        : clean.slice(0, 6);
+    const num = parseInt(norm || 'FFFFFF', 16);
+    const r = ((num >> 16) & 255) / 255;
+    const g = ((num >> 8) & 255) / 255;
+    const b = (num & 255) / 255;
+    if (toGray) {
+      const l = 0.299 * r + 0.587 * g + 0.114 * b;
+      return rgb(l, l, l);
+    }
+    return rgb(r, g, b);
+  };
+
+  interface RasterizedElementPayload {
+    el: PageElement;
+    bytes: Uint8Array;
+    format: 'png' | 'jpg';
+    padXMm: number;
+    padYMm: number;
+  }
+
+  const rasterizeElementPayload = async (
+    el: PageElement
+  ): Promise<RasterizedElementPayload | null> => {
+    if (isImageElement(el)) {
+      let asset = assetCache.get(el.assetId);
+      if (!asset) {
+        asset = await getImageAsset(el.assetId);
+        if (!asset) {
+          throw new Error(
+            `No se encontró el archivo original de la imagen "${el.name}" en el almacenamiento local.`
+          );
+        }
+        assetCache.set(el.assetId, asset);
+      }
+      const res = await prepareImageBytesForPdf(asset, el, dpiPxPerMm, grayscale);
+      return { el, ...res };
+    }
+    if (isShapeElement(el)) {
+      const res = await renderShapeToPngBytes(el, dpiPxPerMm, grayscale);
+      return { el, bytes: res.bytes, format: 'png', padXMm: res.padXMm, padYMm: res.padYMm };
+    }
+    if (isIconElement(el)) {
+      const bytes = await renderIconToPngBytes(el, dpiPxPerMm, grayscale);
+      return { el, bytes, format: 'png', padXMm: 0, padYMm: 0 };
+    }
+    if (isDrawingElement(el)) {
+      const res = await renderDrawingToPngBytes(el, dpiPxPerMm, grayscale);
+      return { el, bytes: res.bytes, format: 'png', padXMm: res.padXMm, padYMm: res.padYMm };
+    }
+    if (isTextElement(el)) {
+      const res = await renderTextBoxToPngBytes(el, dpiPxPerMm, grayscale);
+      return { el, bytes: res.bytes, format: 'png', padXMm: res.padMm, padYMm: res.padMm };
+    }
+    return null;
+  };
+
   const drawRotatedElement = (
     pdfPage: ReturnType<PDFDocument['addPage']>,
     embedded: Awaited<ReturnType<typeof sourcePdfDoc.embedPng>>,
@@ -603,102 +722,243 @@ export async function generateProjectPdf(
     });
   };
 
+  const renderPageBackground = async (
+    targetDoc: PDFDocument,
+    pdfPage: ReturnType<PDFDocument['addPage']>,
+    bgFill: FillStyle | undefined,
+    pageWidthPt: number,
+    pageHeightPt: number,
+    pageDoc: PageDocument
+  ) => {
+    if (!bgFill || bgFill.type === 'none') return;
+    if (bgFill.type === 'solid') {
+      pdfPage.drawRectangle({
+        x: 0,
+        y: 0,
+        width: pageWidthPt,
+        height: pageHeightPt,
+        color: parseHexRgb(bgFill.color || '#FFFFFF', grayscale),
+        opacity: bgFill.opacity ?? 1,
+      });
+      return;
+    }
+    const bgScale = Math.min(6, 1200 / Math.max(1, pageDoc.widthMm, pageDoc.heightMm));
+    const wPx = Math.max(16, Math.round(pageDoc.widthMm * bgScale));
+    const hPx = Math.max(16, Math.round(pageDoc.heightMm * bgScale));
+    const bgCanvas = document.createElement('canvas');
+    bgCanvas.width = wPx;
+    bgCanvas.height = hPx;
+    const bgCtx = bgCanvas.getContext('2d');
+    if (!bgCtx) return;
+    const style = resolveCanvasFill(bgCtx, bgFill, 0, 0, wPx, hPx);
+    if (!style) return;
+    bgCtx.globalAlpha = bgFill.opacity ?? 1;
+    bgCtx.fillStyle = style;
+    bgCtx.fillRect(0, 0, wPx, hPx);
+    const bgBytes = await canvasToPngBytes(bgCanvas, grayscale);
+    const embeddedBg = await targetDoc.embedPng(bgBytes);
+    pdfPage.drawImage(embeddedBg, {
+      x: 0,
+      y: 0,
+      width: pageWidthPt,
+      height: pageHeightPt,
+    });
+  };
+
   const renderSinglePage = async (
     targetDoc: PDFDocument,
-    pageDoc: PageDocument
+    pageDoc: PageDocument,
+    pageIdxInProject: number
   ) => {
     const pageWidthPt = mmToPt(pageDoc.widthMm);
     const pageHeightPt = mmToPt(pageDoc.heightMm);
     const pdfPage = targetDoc.addPage([pageWidthPt, pageHeightPt]);
 
-    if (
-      pageDoc.documentContent?.enabled &&
-      pageDoc.documentContent.html.trim()
-    ) {
-      const printableW = Math.max(
-        10,
-        pageDoc.widthMm - pageDoc.marginsMm.left - pageDoc.marginsMm.right
+    // 0. Page background fill (solid or gradient)
+    await renderPageBackground(
+      targetDoc,
+      pdfPage,
+      pageDoc.backgroundFill,
+      pageWidthPt,
+      pageHeightPt,
+      pageDoc
+    );
+
+    const visibleElements = pageDoc.elements.filter((el) => el.visible !== false);
+    const behindElements = visibleElements.filter(
+      (el) => isImageElement(el) && el.wrapMode === 'behind'
+    );
+    const foregroundElements = visibleElements.filter(
+      (el) => !(isImageElement(el) && el.wrapMode === 'behind')
+    );
+
+    // Parallelize rasterization across elements, body, and header/footer bands
+    const hf = resolvePageHeaderFooter(
+      project,
+      pageDoc,
+      pageIdxInProject,
+      project.pages
+    );
+    const hfScale = Math.min(dpiPxPerMm, 10);
+
+    const [behindPayloads, foregroundPayloads, docBytes, headerBandBytes, footerBandBytes] =
+      await Promise.all([
+        Promise.all(behindElements.map(rasterizeElementPayload)),
+        Promise.all(foregroundElements.map(rasterizeElementPayload)),
+        (async () => {
+          if (!pageDoc.documentContent?.enabled || !pageDoc.documentContent.html.trim()) {
+            return null;
+          }
+          const printableW = Math.max(
+            10,
+            pageDoc.widthMm - pageDoc.marginsMm.left - pageDoc.marginsMm.right
+          );
+          const printableH = Math.max(
+            10,
+            pageDoc.heightMm - pageDoc.marginsMm.top - pageDoc.marginsMm.bottom
+          );
+          const docScale = Math.min(
+            dpiPxPerMm,
+            2400 / Math.max(1, printableW, printableH)
+          );
+          const docCanvas = renderPageDocumentBodyToCanvas(pageDoc, docScale);
+          if (!docCanvas) return null;
+          return {
+            bytes: await canvasToPngBytes(docCanvas, grayscale),
+            printableW,
+            printableH,
+          };
+        })(),
+        (async () => {
+          if (!hf.header.visible) return null;
+          const rectMm = getHeaderFooterBandRectMm(pageDoc, 'header');
+          const bandCanvas = renderHeaderFooterBandToCanvas(
+            hf.header,
+            rectMm.widthMm,
+            rectMm.heightMm,
+            hfScale,
+            'header'
+          );
+          if (!bandCanvas) return null;
+          const padMm = hf.header.style.shadowEnabled ? 2.5 : 0.6;
+          return {
+            bytes: await canvasToPngBytes(bandCanvas, grayscale),
+            rectMm,
+            padMm,
+          };
+        })(),
+        (async () => {
+          if (!hf.footer.visible) return null;
+          const rectMm = getHeaderFooterBandRectMm(pageDoc, 'footer');
+          const bandCanvas = renderHeaderFooterBandToCanvas(
+            hf.footer,
+            rectMm.widthMm,
+            rectMm.heightMm,
+            hfScale,
+            'footer'
+          );
+          if (!bandCanvas) return null;
+          const padMm = hf.footer.style.shadowEnabled ? 2.5 : 0.6;
+          return {
+            bytes: await canvasToPngBytes(bandCanvas, grayscale),
+            rectMm,
+            padMm,
+          };
+        })(),
+      ]);
+
+    const embedAndDrawPayload = async (payload: RasterizedElementPayload | null) => {
+      if (!payload) return;
+      const embedded =
+        payload.format === 'png'
+          ? await targetDoc.embedPng(payload.bytes)
+          : await targetDoc.embedJpg(payload.bytes);
+      drawRotatedElement(
+        pdfPage,
+        embedded,
+        payload.el,
+        pageHeightPt,
+        payload.padXMm,
+        payload.padYMm
       );
-      const printableH = Math.max(
-        10,
-        pageDoc.heightMm - pageDoc.marginsMm.top - pageDoc.marginsMm.bottom
-      );
-      const docScale = Math.min(
-        dpiPxPerMm,
-        2400 / Math.max(1, printableW, printableH)
-      );
-      const docCanvas = renderPageDocumentBodyToCanvas(pageDoc, docScale);
-      if (docCanvas) {
-        const docBytes = await canvasToPngBytes(docCanvas, grayscale);
-        const embeddedDoc = await targetDoc.embedPng(docBytes);
-        pdfPage.drawImage(embeddedDoc, {
-          x: mmToPt(pageDoc.marginsMm.left),
-          y: pageHeightPt - mmToPt(pageDoc.marginsMm.top + printableH),
-          width: mmToPt(printableW),
-          height: mmToPt(printableH),
-        });
-      }
+    };
+
+    // 1. Behind-text images
+    for (const p of behindPayloads) {
+      await embedAndDrawPayload(p);
     }
 
-    for (const el of pageDoc.elements) {
-      if (el.visible === false) continue;
+    // 2. Document body rich text
+    if (docBytes) {
+      const embeddedDoc = await targetDoc.embedPng(docBytes.bytes);
+      pdfPage.drawImage(embeddedDoc, {
+        x: mmToPt(pageDoc.marginsMm.left),
+        y: pageHeightPt - mmToPt(pageDoc.marginsMm.top + docBytes.printableH),
+        width: mmToPt(docBytes.printableW),
+        height: mmToPt(docBytes.printableH),
+      });
+    }
 
-      if (isImageElement(el)) {
-        let asset = assetCache.get(el.assetId);
-        if (!asset) {
-          asset = await getImageAsset(el.assetId);
-          if (!asset) {
-            throw new Error(
-              `No se encontró el archivo original de la imagen "${el.name}" en el almacenamiento local.`
-            );
-          }
-          assetCache.set(el.assetId, asset);
-        }
-        const { bytes, format, padXMm, padYMm } = await prepareImageBytesForPdf(
-          asset,
-          el,
-          dpiPxPerMm,
-          grayscale
-        );
-        const embedded =
-          format === 'png'
-            ? await targetDoc.embedPng(bytes)
-            : await targetDoc.embedJpg(bytes);
-        drawRotatedElement(pdfPage, embedded, el, pageHeightPt, padXMm, padYMm);
-      } else if (isShapeElement(el)) {
-        const { bytes, padMm } = await renderShapeToPngBytes(el, dpiPxPerMm, grayscale);
-        const embedded = await targetDoc.embedPng(bytes);
-        drawRotatedElement(pdfPage, embedded, el, pageHeightPt, padMm, padMm);
-      } else if (isIconElement(el)) {
-        const bytes = await renderIconToPngBytes(el, dpiPxPerMm, grayscale);
-        const embedded = await targetDoc.embedPng(bytes);
-        drawRotatedElement(pdfPage, embedded, el, pageHeightPt, 0, 0);
-      } else if (isDrawingElement(el)) {
-        const { bytes, padMm } = await renderDrawingToPngBytes(el, dpiPxPerMm, grayscale);
-        const embedded = await targetDoc.embedPng(bytes);
-        drawRotatedElement(pdfPage, embedded, el, pageHeightPt, padMm, padMm);
-      } else if (isTextElement(el)) {
-        const { bytes, padMm } = await renderTextBoxToPngBytes(el, dpiPxPerMm, grayscale);
-        const embedded = await targetDoc.embedPng(bytes);
-        drawRotatedElement(pdfPage, embedded, el, pageHeightPt, padMm, padMm);
-      }
+    // 3. Header & Footer bands
+    for (const band of [headerBandBytes, footerBandBytes]) {
+      if (!band) continue;
+      const embeddedBand = await targetDoc.embedPng(band.bytes);
+      pdfPage.drawImage(embeddedBand, {
+        x: mmToPt(band.rectMm.xMm - band.padMm),
+        y: pageHeightPt - mmToPt(band.rectMm.yMm + band.rectMm.heightMm + band.padMm),
+        width: mmToPt(band.rectMm.widthMm + band.padMm * 2),
+        height: mmToPt(band.rectMm.heightMm + band.padMm * 2),
+      });
+    }
+
+    // 4. Foreground elements
+    for (const p of foregroundPayloads) {
+      await embedAndDrawPayload(p);
     }
   };
 
+  const resolveProjectIndex = (pageDoc: PageDocument, fallbackIdx: number) => {
+    const found = project.pages.findIndex((p) => p.id === pageDoc.id);
+    return found >= 0 ? found : fallbackIdx;
+  };
+
   if (pagesPerSheet === 1) {
+    // Render unique pages ONCE, then duplicate via instant PDFDocument.copyPages if copies > 1
+    if (copies === 1) {
+      for (let i = 0; i < pagesToExport.length; i++) {
+        const pageDoc = pagesToExport[i];
+        await renderSinglePage(sourcePdfDoc, pageDoc, resolveProjectIndex(pageDoc, i));
+      }
+      const pdfBytes = await sourcePdfDoc.save();
+      return {
+        pdfBytes,
+        renderedPageIds: pagesToExport.map((p) => p.id),
+      };
+    }
+
+    const uniqueDoc = await PDFDocument.create();
+    for (let i = 0; i < pagesToExport.length; i++) {
+      const pageDoc = pagesToExport[i];
+      await renderSinglePage(uniqueDoc, pageDoc, resolveProjectIndex(pageDoc, i));
+    }
+
+    const copyIndices: number[] = [];
     if (collate) {
       for (let copyIdx = 0; copyIdx < copies; copyIdx++) {
-        for (const pageDoc of pagesToExport) {
-          await renderSinglePage(sourcePdfDoc, pageDoc);
+        for (let i = 0; i < pagesToExport.length; i++) {
+          copyIndices.push(i);
         }
       }
     } else {
-      for (const pageDoc of pagesToExport) {
+      for (let i = 0; i < pagesToExport.length; i++) {
         for (let copyIdx = 0; copyIdx < copies; copyIdx++) {
-          await renderSinglePage(sourcePdfDoc, pageDoc);
+          copyIndices.push(i);
         }
       }
     }
+    const copiedPages = await sourcePdfDoc.copyPages(uniqueDoc, copyIndices);
+    copiedPages.forEach((p) => sourcePdfDoc.addPage(p));
+
     const pdfBytes = await sourcePdfDoc.save();
     return {
       pdfBytes,
@@ -707,8 +967,9 @@ export async function generateProjectPdf(
   }
 
   // N-Up imposition (2 or 4 pages per physical sheet)
-  for (const pageDoc of pagesToExport) {
-    await renderSinglePage(sourcePdfDoc, pageDoc);
+  for (let i = 0; i < pagesToExport.length; i++) {
+    const pageDoc = pagesToExport[i];
+    await renderSinglePage(sourcePdfDoc, pageDoc, resolveProjectIndex(pageDoc, i));
   }
   const sheetDoc = await PDFDocument.create();
   sheetDoc.setTitle(project.name);

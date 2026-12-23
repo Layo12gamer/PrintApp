@@ -27,6 +27,40 @@ export interface HelperStylePatch {
   cornerRadiusMm?: number;
 }
 
+export interface HelperHeaderFooterPatch {
+  enabled?: boolean;
+  headerPresetId?: string;
+  headerText?: string;
+  footerText?: string;
+  headerColor?: string;
+  footerColor?: string;
+  headerFontFamily?: string;
+  showPageNumbers?: boolean;
+  pageNumberFormat?: string;
+  pageNumberPosition?: string;
+  allowDualPageNumber?: boolean;
+  secondaryPageNumberPosition?: string;
+  differentFirstPage?: boolean;
+  differentOddEven?: boolean;
+}
+
+export interface HelperPagePatch {
+  backgroundFillCss?: string;
+  backgroundColor?: string;
+  skipPageNumbering?: boolean;
+  customPageNumberOverride?: string;
+  uniqueHeader?: boolean;
+  customHeader?: string;
+  uniqueFooter?: boolean;
+  customFooter?: string;
+  marginsMm?: {
+    top?: number;
+    right?: number;
+    bottom?: number;
+    left?: number;
+  };
+}
+
 export interface HelperPendingEdit {
   id: string;
   pageId: string;

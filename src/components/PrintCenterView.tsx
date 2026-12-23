@@ -27,7 +27,9 @@ import {
 import { getAssetObjectUrl } from '../lib/imageUtils';
 import { generateProjectPdf } from '../lib/pdfEngine';
 import {
+  getPlatformEnvironmentInfo,
   saveBlobToUserDevice,
+  triggerFastDirectDomPrint,
   triggerPlatformPdfPrint,
 } from '../lib/platformAdapter';
 import {
@@ -65,10 +67,12 @@ const PAPER_FORMAT_META: Record<
   PrintCenterConfig['paperFormat'],
   { label: string; sub: string }
 > = {
+  Original: { label: 'Documento original (1:1)', sub: 'Respeta tamaño exacto del editor' },
   Carta: { label: 'Carta (8,5 x 11 pulg.)', sub: '21,59 cm × 27,94 cm' },
   A4: { label: 'A4 (ISO estándar)', sub: '21,0 cm × 29,7 cm' },
   Oficio: { label: 'Oficio', sub: '21,6 cm × 33,0 cm' },
   Legal: { label: 'Legal EE. UU.', sub: '21,59 cm × 35,56 cm' },
+  A3: { label: 'A3 (ISO grande)', sub: '29,7 cm × 42,0 cm' },
 };
 
 const MARGIN_META: Record<PrintMarginPreset, { label: string; sub: string }> = {
@@ -94,14 +98,6 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({
   const activeEditorPage =
     project.pages.find((p) => p.id === activePageId) ?? project.pages[0];
 
-  const initialFormat: PrintCenterConfig['paperFormat'] =
-    activeEditorPage?.paperPreset === 'Carta' ||
-    activeEditorPage?.paperPreset === 'A4' ||
-    activeEditorPage?.paperPreset === 'Oficio' ||
-    activeEditorPage?.paperPreset === 'Legal'
-      ? activeEditorPage.paperPreset
-      : 'A4';
-
   const [config, setConfig] = useState<PrintCenterConfig>({
     printerName: 'Impresora del sistema (Diálogo SO)',
     copies: resumeJob?.copies ?? 1,
@@ -113,7 +109,7 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({
     pageRange: '',
     duplex: 'single',
     orientation: resumeJob?.orientation ?? activeEditorPage?.orientation ?? 'vertical',
-    paperFormat: initialFormat,
+    paperFormat: 'Original',
     marginPreset: 'original',
     pagesPerSheet: 1,
     quality: 'high',
@@ -140,6 +136,7 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const previewViewportRef = useRef<HTMLDivElement | null>(null);
   const exactZoomRef = useRef<number>(previewZoom);
+  const pdfCacheRef = useRef<Map<string, Uint8Array>>(new Map());
 
   useEffect(() => {
     exactZoomRef.current = previewZoom;
@@ -258,6 +255,29 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({
   const previewSheetPxH = Math.round(physicalSheetHMm * pxScale);
 
   const buildCurrentPdfBytes = async () => {
+    const cacheKey = JSON.stringify({
+      u: project.updatedAt,
+      hf: project.headerFooter,
+      p: adaptedPages.map((pg) => ({
+        id: pg.id,
+        w: pg.widthMm,
+        h: pg.heightMm,
+        m: pg.marginsMm,
+        bg: pg.backgroundFill,
+        dc: pg.documentContent,
+        el: pg.elements.length,
+        eh: pg.uniqueHeader ? pg.customHeader : undefined,
+        ef: pg.uniqueFooter ? pg.customFooter : undefined,
+      })),
+      copies: config.copies,
+      collate: config.collate,
+      colorMode: config.colorMode,
+      quality: config.quality,
+      pagesPerSheet: config.pagesPerSheet,
+    });
+    const cached = pdfCacheRef.current.get(cacheKey);
+    if (cached) return cached;
+
     const result = await generateProjectPdf(project, {
       pagesOverride: adaptedPages,
       copies: config.copies,
@@ -266,6 +286,10 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({
       quality: config.quality,
       pagesPerSheet: config.pagesPerSheet,
     });
+    if (pdfCacheRef.current.size > 4) {
+      pdfCacheRef.current.clear();
+    }
+    pdfCacheRef.current.set(cacheKey, result.pdfBytes);
     return result.pdfBytes;
   };
 
@@ -274,7 +298,6 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({
     setIsPrinting(true);
     setErrorMsg(null);
     try {
-      const pdfBytes = await buildCurrentPdfBytes();
       const now = Date.now();
       const records: PrintJobPageRecord[] = adaptedPages.map((p, idx) => ({
         pageNumber: idx + 1,
@@ -303,6 +326,7 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({
       await onSavePrintJob(job);
 
       if (config.printerName === 'Guardar como PDF (Print App)') {
+        const pdfBytes = await buildCurrentPdfBytes();
         const safeName =
           project.name
             .trim()
@@ -320,20 +344,52 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({
           canComplete: true,
         });
       } else {
-        const printResult = await triggerPlatformPdfPrint({
-          iframeWindow: iframeRef.current?.contentWindow,
-          pdfBytes,
-          jobTitle: project.name,
-          printOptions: {
+        const platformInfo = getPlatformEnvironmentInfo();
+        const firstAdapted = adaptedPages[0];
+        const uniformSize = adaptedPages.every(
+          (p) =>
+            Math.abs(p.widthMm - firstAdapted.widthMm) < 0.8 &&
+            Math.abs(p.heightMm - firstAdapted.heightMm) < 0.8
+        );
+
+        let printResult: { usedNativeBridge: boolean; printedDirectly?: boolean };
+        if (
+          platformInfo.runtime === 'web' &&
+          config.pagesPerSheet === 1 &&
+          uniformSize
+        ) {
+          printResult = await triggerFastDirectDomPrint({
+            project,
+            pages: adaptedPages,
             copies: config.copies,
             collate: config.collate,
+            colorMode: config.colorMode,
             orientation: config.orientation,
             paperFormat: config.paperFormat,
             duplex: config.duplex,
-            colorMode: config.colorMode,
             quality: config.quality,
-          },
-        });
+            iframeElement: iframeRef.current,
+          });
+        } else {
+          const pdfBytes = await buildCurrentPdfBytes();
+          printResult = await triggerPlatformPdfPrint({
+            iframeElement: iframeRef.current,
+            iframeWindow: iframeRef.current?.contentWindow,
+            pdfBytes,
+            jobTitle: project.name,
+            printOptions: {
+              copies: config.copies,
+              collate: config.collate,
+              orientation: config.orientation,
+              paperFormat: config.paperFormat,
+              pageWidthMm: physicalSheetWMm,
+              pageHeightMm: physicalSheetHMm,
+              duplex: config.duplex,
+              colorMode: config.colorMode,
+              quality: config.quality,
+            },
+          });
+        }
 
         if (printResult.printedDirectly) {
           await onSavePrintJob({
@@ -483,7 +539,11 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({
 
   return (
     <div className="flex-1 flex flex-col min-h-0 bg-[#F7F7FC] dark:bg-slate-950 text-slate-900 dark:text-slate-100 select-none overflow-hidden">
-      <iframe ref={iframeRef} className="hidden" title="Print App Dispatch" />
+      <iframe
+        ref={iframeRef}
+        className="fixed -left-[9999px] top-0 w-[2px] h-[2px] opacity-0 pointer-events-none border-0"
+        title="Print App Dispatch"
+      />
 
       {/* Print Center Top Bar (Clean Print App Lavender/White Identity) */}
       <header className="h-12 bg-white dark:bg-slate-900 border-b border-[#EDE9FE] dark:border-slate-800 px-4 flex items-center justify-between gap-4 shrink-0">
@@ -959,6 +1019,8 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({
               >
                 {config.pagesPerSheet === 1 ? (
                   <PageSheetRenderer
+                    project={project}
+                    pageIndex={project.pages.findIndex((p) => p.id === currentSheetPages[0].id)}
                     page={currentSheetPages[0]}
                     widthPx={previewSheetPxW}
                     heightPx={previewSheetPxH}
@@ -988,6 +1050,8 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({
                           className="flex items-center justify-center border border-slate-200/80 bg-white overflow-hidden"
                         >
                           <PageSheetRenderer
+                            project={project}
+                            pageIndex={project.pages.findIndex((p) => p.id === pg.id)}
                             page={pg}
                             widthPx={subW}
                             heightPx={subH}

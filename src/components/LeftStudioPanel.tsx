@@ -1,10 +1,13 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowDown,
   ArrowUp,
   AudioLines,
+  Award,
   Bot,
   Brush,
+  Calendar,
   ChevronLeft,
   ClipboardPaste,
   CopyPlus,
@@ -31,20 +34,24 @@ import {
   PaintBucket,
   PenTool,
   Pencil,
+  Phone,
   Pipette,
   Plus,
   Printer,
   Puzzle,
   Quote,
+  Receipt,
   RotateCcw,
   Save,
   Search,
   Sparkles,
+  Stamp,
   Tag,
   Trash2,
   Type,
   Unlock,
   User,
+  Users,
   Wand2,
 } from 'lucide-react';
 import { type HelperChatMode } from '../lib/helperTypes';
@@ -54,6 +61,8 @@ import {
   buildDrawingPointsSvgPath,
   buildVectorNodesSvgPath,
   DECORATIVE_SYMBOLS_AND_EMOJIS,
+  isCuadroShape,
+  isMarcoShape,
   SHAPE_CATALOG,
   SHAPE_CATEGORIES,
   VECTOR_ICONS,
@@ -186,7 +195,7 @@ const LayerVisualPreview: React.FC<{
 }> = ({ element, assetUrl }) => {
   if (isImageElement(element)) {
     return (
-      <div className="w-10 h-10 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 overflow-hidden flex items-center justify-center shrink-0">
+      <div className="w-10 h-10 rounded-lg border border-slate-200 dark:border-[#252531] bg-slate-50 dark:bg-slate-800 overflow-hidden flex items-center justify-center shrink-0">
         {assetUrl ? (
           <img
             src={assetUrl}
@@ -430,11 +439,21 @@ export const LeftStudioPanel: React.FC<LeftStudioPanelProps> = ({
   const [templateNameInput, setTemplateNameInput] = useState('');
   const [snapshotLabel, setSnapshotLabel] = useState('');
 
+  const uniqueAssets = useMemo(() => {
+    const seen = new Set<string>();
+    return assets.filter((a) => {
+      const key = a.contentHash ? `h:${a.contentHash}` : `i:${a.id}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  }, [assets]);
+
   useEffect(() => {
     let active = true;
     const loadThumbs = async () => {
       const next: Record<string, string> = {};
-      for (const a of assets.slice(0, 60)) {
+      for (const a of uniqueAssets.slice(0, 60)) {
         const url = await getAssetObjectUrl(a.id);
         if (url) next[a.id] = url;
       }
@@ -444,7 +463,7 @@ export const LeftStudioPanel: React.FC<LeftStudioPanelProps> = ({
     return () => {
       active = false;
     };
-  }, [assets]);
+  }, [uniqueAssets]);
 
   const filteredIcons = VECTOR_ICONS.filter((ic) => {
     const matchesCat = iconCategory === 'all' || ic.category === iconCategory;
@@ -455,12 +474,23 @@ export const LeftStudioPanel: React.FC<LeftStudioPanelProps> = ({
     return matchesCat && matchesQuery;
   });
 
+  const wobbleHoverClass =
+    settings.dragDropWobbleEnabled !== false ? 'layco-wobble-hover' : '';
+
+  const makeDragProps = (payload: Record<string, unknown>) => ({
+    draggable: true as const,
+    onDragStart: (e: React.DragEvent<HTMLElement>) => {
+      e.dataTransfer.setData('application/x-printapp-drag', JSON.stringify(payload));
+      e.dataTransfer.effectAllowed = 'copy';
+    },
+  });
+
   const allTemplates = [...BUILT_IN_TEMPLATES, ...savedTemplates];
 
   return (
     <div className="flex shrink-0 h-full select-none z-10">
       {/* Slim Vertical Tool Rail (Print App identity) */}
-      <nav className="w-[74px] bg-white dark:bg-slate-900 border-r border-[#EDE9FE] dark:border-slate-800 py-2 px-1.5 flex flex-col items-center gap-1 overflow-y-auto shrink-0">
+      <nav className="w-[74px] bg-gradient-to-b from-white via-[#FCFBFD] to-[#F6F3FD] dark:from-[#0B0B0F] dark:via-[#0B0B0F] dark:to-[#07070A] border-r border-[#EDE9FE]/80 dark:border-[#252531] py-2 px-1.5 flex flex-col items-center gap-1 overflow-y-auto shrink-0">
         {RAIL_CATEGORIES.map((cat) => {
           const Icon = cat.icon;
           const isRailActive =
@@ -474,8 +504,8 @@ export const LeftStudioPanel: React.FC<LeftStudioPanelProps> = ({
               onClick={() => onSelectCategory(cat.id)}
               className={`w-full py-2 px-1 rounded-xl flex flex-col items-center justify-center gap-1 transition-all cursor-pointer ${
                 isRailActive
-                  ? 'bg-[#EDE9FE] dark:bg-violet-950/60 text-[#6D28D9] dark:text-violet-300 font-semibold shadow-xs'
-                  : 'text-slate-600 dark:text-slate-400 hover:bg-[#F5F3FF] dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white'
+                  ? 'layco-pill-active font-semibold shadow-xs border'
+                  : 'text-slate-600 dark:text-slate-400 hover:bg-[#F5F3FF] dark:hover:bg-[#191922] hover:text-slate-900 dark:hover:text-white'
               }`}
             >
               <Icon className="w-4 h-4 shrink-0" />
@@ -489,8 +519,8 @@ export const LeftStudioPanel: React.FC<LeftStudioPanelProps> = ({
 
       {/* Expandable Secondary Tool Drawer */}
       {drawerOpen && (
-        <aside className="w-[268px] bg-white dark:bg-slate-900 border-r border-[#EDE9FE] dark:border-slate-800 flex flex-col h-full shrink-0 shadow-xs">
-          <div className="h-10 px-3 border-b border-[#EDE9FE] dark:border-slate-800 flex items-center justify-between shrink-0">
+        <aside className="w-[268px] bg-gradient-to-b from-white via-[#FEFDFF] to-[#F9F7FE] dark:from-[#0B0B0F] dark:via-[#0B0B0F] dark:to-[#07070A] border-r border-[#EDE9FE]/80 dark:border-[#252531] flex flex-col h-full shrink-0 shadow-xs">
+          <div className="h-10 px-3 border-b border-[#EDE9FE]/70 dark:border-[#252531] bg-gradient-to-r from-[#FAF9FE] to-white dark:from-[#0B0B0F] dark:to-[#121218] flex items-center justify-between shrink-0">
             <span className="text-xs font-semibold text-slate-800 dark:text-slate-100">
               {RAIL_CATEGORIES.find((c) => c.id === activeTab)?.label ?? 'Herramientas'}
             </span>
@@ -498,7 +528,7 @@ export const LeftStudioPanel: React.FC<LeftStudioPanelProps> = ({
               type="button"
               onClick={onCloseDrawer}
               title="Ocultar cajón"
-              className="p-1 rounded-md text-slate-400 hover:text-slate-700 hover:bg-[#F5F3FF] dark:hover:bg-slate-800 cursor-pointer"
+              className="p-1 rounded-md text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-[#F5F3FF] dark:hover:bg-[#191922] cursor-pointer"
             >
               <ChevronLeft className="w-4 h-4" />
             </button>
@@ -515,10 +545,11 @@ export const LeftStudioPanel: React.FC<LeftStudioPanelProps> = ({
                   <div className="grid grid-cols-3 gap-1.5">
                     <button
                       type="button"
+                      {...makeDragProps({ kind: 'text-box' })}
                       onClick={onInsertTextBoxAt}
-                      className="p-2 rounded-xl border border-[#DDD6FE] bg-[#FAF9FE] hover:bg-[#F5F3FF] dark:bg-slate-800 dark:border-slate-700 flex flex-col items-center gap-1.5 cursor-pointer"
+                      className={`p-2 rounded-xl border border-[#DDD6FE] bg-[#FAF9FE] hover:bg-[#F5F3FF] dark:bg-[#121218] dark:border-[#252531] dark:hover:border-[var(--layco-accent)] flex flex-col items-center gap-1.5 cursor-pointer ${wobbleHoverClass}`}
                     >
-                      <div className="w-full h-9 rounded-lg border border-dashed border-[#6D28D9] bg-white dark:bg-slate-900 flex items-center justify-center text-[11px] font-bold text-[#6D28D9]">
+                      <div className="w-full h-9 rounded-lg border border-dashed border-[var(--layco-accent)] bg-white dark:bg-[#0B0B0F] flex items-center justify-center text-[11px] font-bold layco-accent-text">
                         Aa
                       </div>
                       <span className="text-[10px] font-medium text-center leading-tight">
@@ -527,15 +558,16 @@ export const LeftStudioPanel: React.FC<LeftStudioPanelProps> = ({
                     </button>
                     <button
                       type="button"
+                      {...makeDragProps({ kind: 'tool', tool: 'text' })}
                       onClick={() => onSetDrawingTool('text')}
-                      className={`p-2 rounded-xl border flex flex-col items-center gap-1.5 cursor-pointer ${
+                      className={`p-2 rounded-xl border flex flex-col items-center gap-1.5 cursor-pointer ${wobbleHoverClass} ${
                         drawingTool === 'text'
-                          ? 'border-[#6D28D9] bg-[#EDE9FE] text-[#6D28D9] font-semibold'
-                          : 'border-slate-200 dark:border-slate-700 hover:bg-[#F5F3FF]/60'
+                          ? 'layco-pill-active font-semibold'
+                          : 'border-slate-200 dark:border-[#252531] hover:bg-[#F5F3FF]/60 dark:hover:bg-[#191922]'
                       }`}
                     >
-                      <div className="w-full h-9 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 flex items-center justify-center">
-                        <Type className="w-4 h-4 text-[#6D28D9]" />
+                      <div className="w-full h-9 rounded-lg border border-slate-200 dark:border-[#252531] bg-white dark:bg-[#0B0B0F] flex items-center justify-center">
+                        <Type className="w-4 h-4 layco-accent-text" />
                       </div>
                       <span className="text-[10px] font-medium text-center leading-tight">
                         Clic en hoja
@@ -543,10 +575,11 @@ export const LeftStudioPanel: React.FC<LeftStudioPanelProps> = ({
                     </button>
                     <button
                       type="button"
+                      {...makeDragProps({ kind: 'doc-mode' })}
                       onClick={onToggleDocumentBodyMode}
-                      className="p-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-[#F5F3FF]/60 flex flex-col items-center gap-1.5 cursor-pointer"
+                      className={`p-2 rounded-xl border border-slate-200 dark:border-[#252531] hover:bg-[#F5F3FF]/60 dark:hover:bg-[#191922] flex flex-col items-center gap-1.5 cursor-pointer ${wobbleHoverClass}`}
                     >
-                      <div className="w-full h-9 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-1.5 py-1 flex flex-col justify-center gap-1">
+                      <div className="w-full h-9 rounded-lg border border-slate-200 dark:border-[#252531] bg-white dark:bg-[#0B0B0F] px-1.5 py-1 flex flex-col justify-center gap-1">
                         <span className="h-0.5 w-full bg-slate-400 rounded" />
                         <span className="h-0.5 w-4/5 bg-slate-300 rounded" />
                         <span className="h-0.5 w-3/5 bg-slate-300 rounded" />
@@ -558,21 +591,25 @@ export const LeftStudioPanel: React.FC<LeftStudioPanelProps> = ({
                   </div>
                 </div>
 
-                <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-2">
+                <div className="pt-2 border-t border-slate-100 dark:border-[#252531] space-y-2">
                   <span className="font-semibold text-slate-700 dark:text-slate-200 block">
-                    Formas con texto
+                    Formas con texto (clic o arrastra)
                   </span>
                   <div className="grid grid-cols-2 gap-2">
                     <button
                       type="button"
+                      {...makeDragProps({ kind: 'text-preset', presetId: 'banner-title' })}
                       onClick={() => onInsertTextPreset?.('banner-title')}
-                      className="p-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-[#6D28D9] text-left space-y-1.5 cursor-pointer transition-colors"
+                      className={`p-2 rounded-xl border border-slate-200 dark:border-[#252531] hover:border-[var(--layco-accent)] text-left space-y-1.5 cursor-pointer transition-colors dark:bg-[#121218] ${wobbleHoverClass}`}
                     >
-                      <div className="h-11 rounded-lg bg-[#6D28D9] text-white px-2 flex flex-col justify-center">
+                      <div
+                        className="h-11 rounded-lg text-white px-2 flex flex-col justify-center"
+                        style={{ background: 'var(--layco-accent-bg)' }}
+                      >
                         <span className="text-[9px] font-bold tracking-wide uppercase">
                           TÍTULO PRINCIPAL
                         </span>
-                        <span className="text-[7px] text-violet-100 truncate">
+                        <span className="text-[7px] text-white/80 truncate">
                           Subtítulo destacado
                         </span>
                       </div>
@@ -583,14 +620,15 @@ export const LeftStudioPanel: React.FC<LeftStudioPanelProps> = ({
 
                     <button
                       type="button"
+                      {...makeDragProps({ kind: 'text-preset', presetId: 'info-card' })}
                       onClick={() => onInsertTextPreset?.('info-card')}
-                      className="p-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-[#6D28D9] text-left space-y-1.5 cursor-pointer transition-colors"
+                      className={`p-2 rounded-xl border border-slate-200 dark:border-[#252531] hover:border-[var(--layco-accent)] text-left space-y-1.5 cursor-pointer transition-colors dark:bg-[#121218] ${wobbleHoverClass}`}
                     >
-                      <div className="h-11 rounded-lg bg-[#FAF9FE] border border-[#DDD6FE] p-1.5 flex flex-col justify-between">
-                        <div className="h-1.5 w-10 rounded-full bg-[#6D28D9]" />
+                      <div className="h-11 rounded-lg bg-[#FAF9FE] dark:bg-[#0B0B0F] border border-[#DDD6FE] dark:border-[#252531] p-1.5 flex flex-col justify-between">
+                        <div className="h-1.5 w-10 rounded-full" style={{ background: 'var(--layco-accent)' }} />
                         <div className="space-y-0.5">
-                          <div className="h-1 w-full rounded bg-slate-300" />
-                          <div className="h-1 w-3/4 rounded bg-slate-200" />
+                          <div className="h-1 w-full rounded bg-slate-300 dark:bg-slate-600" />
+                          <div className="h-1 w-3/4 rounded bg-slate-200 dark:bg-slate-700" />
                         </div>
                       </div>
                       <span className="text-[10px] font-semibold text-slate-700 dark:text-slate-200 block">
@@ -600,11 +638,12 @@ export const LeftStudioPanel: React.FC<LeftStudioPanelProps> = ({
 
                     <button
                       type="button"
+                      {...makeDragProps({ kind: 'text-preset', presetId: 'pill-badge' })}
                       onClick={() => onInsertTextPreset?.('pill-badge')}
-                      className="p-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-[#6D28D9] text-left space-y-1.5 cursor-pointer transition-colors"
+                      className={`p-2 rounded-xl border border-slate-200 dark:border-[#252531] hover:border-[var(--layco-accent)] text-left space-y-1.5 cursor-pointer transition-colors dark:bg-[#121218] ${wobbleHoverClass}`}
                     >
-                      <div className="h-11 rounded-lg bg-slate-50 dark:bg-slate-800 flex items-center justify-center">
-                        <span className="px-2.5 py-1 rounded-full bg-[#EDE9FE] border border-[#C4B5FD] text-[#5B21B6] text-[9px] font-bold flex items-center gap-1">
+                      <div className="h-11 rounded-lg bg-slate-50 dark:bg-[#0B0B0F] flex items-center justify-center">
+                        <span className="px-2.5 py-1 rounded-full layco-pill-active border text-[9px] font-bold flex items-center gap-1">
                           <Tag className="w-2.5 h-2.5" />
                           ETIQUETA
                         </span>
@@ -616,12 +655,13 @@ export const LeftStudioPanel: React.FC<LeftStudioPanelProps> = ({
 
                     <button
                       type="button"
+                      {...makeDragProps({ kind: 'text-preset', presetId: 'callout-quote' })}
                       onClick={() => onInsertTextPreset?.('callout-quote')}
-                      className="p-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-[#6D28D9] text-left space-y-1.5 cursor-pointer transition-colors"
+                      className={`p-2 rounded-xl border border-slate-200 dark:border-[#252531] hover:border-[var(--layco-accent)] text-left space-y-1.5 cursor-pointer transition-colors dark:bg-[#121218] ${wobbleHoverClass}`}
                     >
-                      <div className="h-11 rounded-lg bg-[#FAF9FE] border-l-4 border-[#6D28D9] px-2 flex items-center gap-1.5">
-                        <Quote className="w-3.5 h-3.5 text-[#6D28D9] shrink-0" />
-                        <span className="text-[8px] italic text-slate-600 line-clamp-2">
+                      <div className="h-11 rounded-lg bg-[#FAF9FE] dark:bg-[#0B0B0F] border-l-4 border-[var(--layco-accent)] px-2 flex items-center gap-1.5">
+                        <Quote className="w-3.5 h-3.5 layco-accent-text shrink-0" />
+                        <span className="text-[8px] italic text-slate-600 dark:text-slate-300 line-clamp-2">
                           “Nota o cita destacada en bloque”
                         </span>
                       </div>
@@ -632,7 +672,7 @@ export const LeftStudioPanel: React.FC<LeftStudioPanelProps> = ({
                   </div>
                 </div>
 
-                <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-2">
+                <div className="pt-2 border-t border-slate-100 dark:border-[#252531] space-y-2">
                   <span className="font-semibold text-slate-700 dark:text-slate-200 block">
                     Plantillas de secciones de texto
                   </span>
@@ -654,13 +694,55 @@ export const LeftStudioPanel: React.FC<LeftStudioPanelProps> = ({
                         {
                           id: 'signature',
                           title: 'Sección de firma',
-                          preview: '______________________ / Firma y Autorización',
+                          preview: 'Trazo caligráfico + línea separada + cargo',
                           Icon: PenTool,
+                        },
+                        {
+                          id: 'signature-dual',
+                          title: 'Doble firma autorizada',
+                          preview: 'Elaboró / Autorizó con líneas independientes',
+                          Icon: Users,
+                        },
+                        {
+                          id: 'certificate-seal',
+                          title: 'Título de certificado',
+                          preview: 'Certificado de Excelencia + líneas doradas',
+                          Icon: Award,
+                        },
+                        {
+                          id: 'invoice-summary',
+                          title: 'Resumen de factura',
+                          preview: 'Folio · Concepto · Subtotal, IVA y Total',
+                          Icon: Receipt,
+                        },
+                        {
+                          id: 'notice-callout',
+                          title: 'Aviso importante',
+                          preview: 'Etiqueta destacada · Alerta para revisión',
+                          Icon: AlertTriangle,
+                        },
+                        {
+                          id: 'schedule-block',
+                          title: 'Agenda / Horario',
+                          preview: 'Fecha · Hora · Actividad y ubicación',
+                          Icon: Calendar,
+                        },
+                        {
+                          id: 'contact-strip',
+                          title: 'Pie de contacto',
+                          preview: 'Empresa · Teléfono · Correo / Web',
+                          Icon: Phone,
+                        },
+                        {
+                          id: 'official-stamp',
+                          title: 'Sello aprobado',
+                          preview: 'APROBADO · REG-2026-OK · Rotado -8°',
+                          Icon: Stamp,
                         },
                         {
                           id: 'letter-header',
                           title: 'Encabezado de carta',
-                          preview: 'Ciudad, 15 de diciembre · Asunto / Destinatario',
+                          preview: 'Ciudad, 22 de diciembre · Asunto / Destinatario',
                           Icon: FileText,
                         },
                         {
@@ -680,10 +762,11 @@ export const LeftStudioPanel: React.FC<LeftStudioPanelProps> = ({
                       <button
                         key={id}
                         type="button"
+                        {...makeDragProps({ kind: 'text-preset', presetId: id })}
                         onClick={() => onInsertTextPreset?.(id)}
-                        className="w-full p-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-[#6D28D9] hover:bg-[#FAF9FE] dark:hover:bg-slate-800 text-left flex items-start gap-2 cursor-pointer transition-colors"
+                        className={`w-full p-2 rounded-xl border border-slate-200 dark:border-[#252531] hover:border-[var(--layco-accent)] hover:bg-[#FAF9FE] dark:bg-[#121218] dark:hover:bg-[#191922] text-left flex items-start gap-2 cursor-pointer transition-colors ${wobbleHoverClass}`}
                       >
-                        <div className="w-7 h-7 rounded-lg bg-[#EDE9FE] dark:bg-violet-950/60 text-[#6D28D9] flex items-center justify-center shrink-0 mt-0.5">
+                        <div className="w-7 h-7 rounded-lg layco-pill-active flex items-center justify-center shrink-0 mt-0.5">
                           <Icon className="w-3.5 h-3.5" />
                         </div>
                         <div className="min-w-0 flex-1">
@@ -710,11 +793,11 @@ export const LeftStudioPanel: React.FC<LeftStudioPanelProps> = ({
                     onClick={() => setAssetSubTab('photos')}
                     className={`h-7 rounded-lg text-[11px] font-medium cursor-pointer transition-colors ${
                       assetSubTab === 'photos'
-                        ? 'bg-white dark:bg-slate-900 text-[#6D28D9] dark:text-violet-300 shadow-xs'
+                        ? 'bg-white dark:bg-slate-900 layco-accent-text dark:text-violet-300 shadow-xs'
                         : 'text-slate-600 dark:text-slate-400'
                     }`}
                   >
-                    Fotos ({assets.length})
+                    Fotos ({uniqueAssets.length})
                   </button>
                   <button
                     type="button"
@@ -762,7 +845,7 @@ export const LeftStudioPanel: React.FC<LeftStudioPanelProps> = ({
                           setUrlBusy(false);
                         }
                       }}
-                      className="space-y-1.5 pt-2 border-t border-slate-100 dark:border-slate-800"
+                      className="space-y-1.5 pt-2 border-t border-slate-100 dark:border-[#252531]"
                     >
                       <label className="text-[11px] font-medium text-slate-600 dark:text-slate-300 flex items-center gap-1">
                         <Link2 className="w-3 h-3 text-[#6D28D9]" />
@@ -774,7 +857,7 @@ export const LeftStudioPanel: React.FC<LeftStudioPanelProps> = ({
                           placeholder="https://..."
                           value={urlInput}
                           onChange={(e) => setUrlInput(e.target.value)}
-                          className="flex-1 h-8 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-[11px]"
+                          className="flex-1 h-8 px-2.5 rounded-lg border border-slate-200 dark:border-[#252531] dark:bg-[#121218] text-[11px]"
                         />
                         <button
                           type="submit"
@@ -789,33 +872,35 @@ export const LeftStudioPanel: React.FC<LeftStudioPanelProps> = ({
                     <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-2">
                       <div>
                         <span className="font-semibold text-slate-700 dark:text-slate-200 block">
-                          Fotos guardadas ({assets.length})
+                          Fotos guardadas ({uniqueAssets.length})
                         </span>
                         <p className="text-[10px] text-slate-400">
-                          Se conservan aquí aunque las elimines de la hoja.
+                          Se conservan aquí aunque las elimines de la hoja (sin duplicados).
                         </p>
                       </div>
-                      {assets.length === 0 ? (
+                      {uniqueAssets.length === 0 ? (
                         <div className="p-4 text-center rounded-xl border border-dashed border-[#DDD6FE] dark:border-slate-700 text-slate-400">
                           Sube o pega imágenes y quedarán guardadas en tus Assets.
                         </div>
                       ) : (
                         <div className="grid grid-cols-3 gap-1.5">
-                          {assets.slice(0, 60).map((asset) => (
+                          {uniqueAssets.slice(0, 60).map((asset) => (
                             <div
                               key={asset.id}
-                              className="group relative aspect-square rounded-lg border border-slate-200 dark:border-slate-700 overflow-hidden bg-slate-50 hover:border-[#6D28D9] transition-colors"
+                              {...makeDragProps({ kind: 'asset-image', assetId: asset.id })}
+                              title={`Arrastra a un cuadro o hoja · Clic para insertar ${asset.name}`}
+                              className="group relative aspect-square rounded-lg border border-slate-200 dark:border-[#252531] overflow-hidden bg-slate-50 dark:bg-[#121218] hover:border-[var(--layco-accent)] transition-colors cursor-grab active:cursor-grabbing"
                             >
                               <button
                                 type="button"
                                 onClick={() => onInsertExistingAsset(asset)}
-                                title={`Insertar ${asset.name}`}
                                 className="w-full h-full cursor-pointer block"
                               >
                                 {assetUrls[asset.id] ? (
                                   <img
                                     src={assetUrls[asset.id]}
                                     alt={asset.name}
+                                    draggable={false}
                                     className="w-full h-full object-cover"
                                   />
                                 ) : (
@@ -1043,7 +1128,8 @@ export const LeftStudioPanel: React.FC<LeftStudioPanelProps> = ({
                                 <button
                                   key={shape.shapeType}
                                   type="button"
-                                  title={`${shape.label} — Clic para dibujar o doble clic para insertar`}
+                                  {...makeDragProps({ kind: 'shape', shapeType: shape.shapeType })}
+                                  title={`${shape.label} — Clic, doble clic o arrastra a la hoja`}
                                   onClick={() =>
                                     onArmDrawShape
                                       ? onArmDrawShape(shape.shapeType)
@@ -1052,19 +1138,21 @@ export const LeftStudioPanel: React.FC<LeftStudioPanelProps> = ({
                                   onDoubleClick={() =>
                                     onInsertShape(shape.shapeType)
                                   }
-                                  className={`p-1.5 rounded-xl border flex flex-col items-center justify-center gap-1 cursor-pointer transition-all ${
+                                  className={`p-1.5 rounded-xl border flex flex-col items-center justify-center gap-1 cursor-pointer transition-all ${wobbleHoverClass} ${
                                     isArmed
-                                      ? 'border-[#6D28D9] bg-[#EDE9FE] dark:bg-violet-950/60 text-[#6D28D9] dark:text-violet-200 ring-1 ring-[#6D28D9]/30'
-                                      : 'border-slate-200 dark:border-slate-700 hover:border-[#6D28D9] hover:bg-[#F5F3FF]/60 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200'
+                                      ? 'layco-pill-active ring-1 ring-[var(--layco-accent-ring)]'
+                                      : 'border-slate-200 dark:border-[#252531] hover:border-[var(--layco-accent)] hover:bg-[#F5F3FF]/60 dark:bg-[#121218] dark:hover:bg-[#191922] text-slate-700 dark:text-slate-200'
                                   }`}
                                 >
                                   <svg
                                     viewBox="0 0 32 32"
                                     className="w-7 h-7"
                                     fill={
-                                      shape.isLineLike
+                                      shape.isLineLike || isMarcoShape(shape.shapeType)
                                         ? 'none'
-                                        : 'rgba(109,40,217,0.14)'
+                                        : isCuadroShape(shape.shapeType)
+                                          ? 'url(#cuadroSkyPreviewGrad)'
+                                          : 'var(--layco-accent-soft)'
                                     }
                                     stroke="currentColor"
                                     strokeWidth="1.8"
@@ -1074,6 +1162,15 @@ export const LeftStudioPanel: React.FC<LeftStudioPanelProps> = ({
                                       shape.previewDashed ? '3 2.5' : undefined
                                     }
                                   >
+                                    {isCuadroShape(shape.shapeType) && (
+                                      <defs>
+                                        <linearGradient id="cuadroSkyPreviewGrad" x1="0" y1="0" x2="0" y2="1">
+                                          <stop offset="0%" stopColor="#BAE6FD" />
+                                          <stop offset="65%" stopColor="#E0F2FE" />
+                                          <stop offset="100%" stopColor="#6EE7B7" />
+                                        </linearGradient>
+                                      </defs>
+                                    )}
                                     {shape.previewSvgPaths.map((d, idx) => (
                                       <path key={idx} d={d} />
                                     ))}
@@ -1100,7 +1197,7 @@ export const LeftStudioPanel: React.FC<LeftStudioPanelProps> = ({
                         value={iconQuery}
                         onChange={(e) => setIconQuery(e.target.value)}
                         placeholder="Buscar icono..."
-                        className="w-full h-8 pl-8 pr-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-[11px]"
+                        className="w-full h-8 pl-8 pr-2.5 rounded-lg border border-slate-200 dark:border-[#252531] bg-white dark:bg-[#121218] text-[11px]"
                       />
                     </div>
                     <select
@@ -1108,7 +1205,7 @@ export const LeftStudioPanel: React.FC<LeftStudioPanelProps> = ({
                       onChange={(e) =>
                         setIconCategory(e.target.value as VectorIconCategory | 'all')
                       }
-                      className="w-full h-8 px-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-[11px]"
+                      className="w-full h-8 px-2 rounded-lg border border-slate-200 dark:border-[#252531] bg-white dark:bg-[#121218] text-[11px]"
                     >
                       <option value="all">Todas las categorías</option>
                       {VECTOR_ICON_CATEGORIES.map((c) => (
@@ -1118,13 +1215,14 @@ export const LeftStudioPanel: React.FC<LeftStudioPanelProps> = ({
                       ))}
                     </select>
                     <div className="grid grid-cols-4 gap-1.5">
-                      {filteredIcons.slice(0, 48).map((ic) => (
+                      {filteredIcons.map((ic) => (
                         <button
                           key={ic.key}
                           type="button"
+                          {...makeDragProps({ kind: 'icon', iconKind: 'svg', iconKey: ic.key, label: ic.label })}
                           title={ic.label}
                           onClick={() => onInsertIcon('svg', ic.key, ic.label)}
-                          className="h-10 rounded-lg border border-slate-200 dark:border-slate-700 hover:border-[#6D28D9] hover:bg-[#F5F3FF]/60 flex items-center justify-center cursor-pointer"
+                          className={`h-10 rounded-lg border border-slate-200 dark:border-[#252531] hover:border-[var(--layco-accent)] hover:bg-[#F5F3FF]/60 dark:bg-[#121218] dark:hover:bg-[#191922] flex items-center justify-center cursor-pointer ${wobbleHoverClass}`}
                         >
                           <svg
                             viewBox={ic.viewBox ?? '0 0 24 24'}
@@ -1142,20 +1240,21 @@ export const LeftStudioPanel: React.FC<LeftStudioPanelProps> = ({
                         </button>
                       ))}
                     </div>
-                    <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
+                    <div className="pt-2 border-t border-slate-100 dark:border-[#252531]">
                       <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 block mb-1.5">
-                        Símbolos decorativos
+                        Símbolos y emojis ({DECORATIVE_SYMBOLS_AND_EMOJIS.length})
                       </span>
                       <div className="grid grid-cols-6 gap-1">
-                        {DECORATIVE_SYMBOLS_AND_EMOJIS.slice(0, 18).map((sym) => (
+                        {DECORATIVE_SYMBOLS_AND_EMOJIS.map((sym) => (
                           <button
                             key={sym.key}
                             type="button"
+                            {...makeDragProps({ kind: 'icon', iconKind: 'emoji', iconKey: sym.key, label: sym.label })}
                             title={sym.label}
                             onClick={() =>
                               onInsertIcon('emoji', sym.key, sym.label)
                             }
-                            className="h-8 rounded-lg hover:bg-[#F5F3FF] dark:hover:bg-slate-800 text-base flex items-center justify-center cursor-pointer"
+                            className={`h-8 rounded-lg hover:bg-[#F5F3FF] dark:hover:bg-[#191922] text-base flex items-center justify-center cursor-pointer ${wobbleHoverClass}`}
                           >
                             {sym.key}
                           </button>
@@ -1307,38 +1406,64 @@ export const LeftStudioPanel: React.FC<LeftStudioPanelProps> = ({
             {/* 3. DRAW & COLORS */}
             {activeTab === 'draw' && (
               <div className="space-y-4">
-                <div>
-                  <span className="font-semibold text-slate-700 dark:text-slate-200 block mb-2">
-                    Herramientas de dibujo y trazo
-                  </span>
+                <div className="sticky -top-3 z-30 -mx-3 px-3 pt-2 pb-2.5 bg-white/95 dark:bg-[#0B0B0F]/95 backdrop-blur-md border-b border-slate-100 dark:border-[#252531] shadow-xs space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-slate-700 dark:text-slate-200">
+                      Herramientas de dibujo y trazo
+                    </span>
+                    {drawingTool !== 'select' && (
+                      <button
+                        type="button"
+                        onClick={() => onSetDrawingTool('select')}
+                        className="px-2 py-0.5 rounded-md text-[10px] font-medium border border-slate-200 dark:border-[#252531] text-slate-600 dark:text-zinc-300 hover:border-[var(--layco-accent)] cursor-pointer"
+                      >
+                        Modo seleccionar
+                      </button>
+                    )}
+                  </div>
                   <div className="grid grid-cols-3 gap-1.5">
                     {(
                       [
+                        ['bucket', 'Cubeta', PaintBucket],
                         ['pen', 'Pluma', PenTool],
                         ['connector', 'Conectores', GitBranch],
-                        ['selection-brush', 'Brocha sel.', Lasso],
+                        ['selection-brush', 'Lazo', Lasso],
                         ['pencil', 'Lápiz', Pencil],
                         ['brush', 'Pincel', Brush],
-                        ['bucket', 'Relleno', PaintBucket],
                         ['eyedropper', 'Gotero', Pipette],
                         ['eraser', 'Borrador', Eraser],
+                        ['select', 'Seleccionar', MousePointer2],
                       ] as const
-                    ).map(([id, label, Icon]) => (
-                      <button
-                        key={id}
-                        type="button"
-                        onClick={() => onSetDrawingTool(id)}
-                        className={`h-12 rounded-xl border flex flex-col items-center justify-center gap-1 cursor-pointer transition-colors ${
-                          drawingTool === id
-                            ? 'border-[#6D28D9] bg-[#F5F3FF] dark:bg-violet-950/60 text-[#6D28D9] dark:text-violet-300 font-semibold'
-                            : 'border-slate-200 dark:border-slate-700 hover:bg-[#F5F3FF]/50'
-                        }`}
-                      >
-                        <Icon className="w-4 h-4" />
-                        <span className="text-[10px]">{label}</span>
-                      </button>
-                    ))}
+                    ).map(([id, label, Icon]) => {
+                      const isActiveTool = drawingTool === id;
+                      return (
+                        <button
+                          key={id}
+                          type="button"
+                          {...makeDragProps({ kind: 'tool', tool: id })}
+                          onClick={() => onSetDrawingTool(id)}
+                          title={
+                            isActiveTool && id !== 'select'
+                              ? `${label} activa · Haz clic otra vez para volver a Seleccionar`
+                              : label
+                          }
+                          className={`h-12 rounded-xl border flex flex-col items-center justify-center gap-1 cursor-pointer transition-colors ${wobbleHoverClass} ${
+                            isActiveTool
+                              ? 'layco-pill-active font-semibold ring-1 ring-[var(--layco-accent)]'
+                              : 'border-slate-200 dark:border-[#252531] hover:bg-[#F5F3FF]/50 dark:bg-[#121218] dark:hover:bg-[#191922]'
+                          }`}
+                        >
+                          <Icon className="w-4 h-4" />
+                          <span className="text-[10px]">{label}</span>
+                        </button>
+                      );
+                    })}
                   </div>
+                  {drawingTool === 'bucket' && (
+                    <p className="text-[10px] text-slate-600 dark:text-zinc-300 leading-snug bg-[#F5F3FF] dark:bg-[#14141C] border border-[#DDD6FE] dark:border-[#252531] rounded-lg px-2 py-1.5">
+                      Cubeta activa: haz clic directo sobre una forma, línea, cuadro o sobre la hoja para pintar. Vuelve a pulsar <strong>Cubeta</strong> para regresar a Seleccionar.
+                    </p>
+                  )}
                 </div>
 
                 {drawingTool === 'connector' && (
@@ -1405,7 +1530,7 @@ export const LeftStudioPanel: React.FC<LeftStudioPanelProps> = ({
                         onChange={(e) =>
                           onChangeDrawingWidthMm?.(Number(e.target.value))
                         }
-                        className="w-full accent-[#6D28D9] cursor-pointer"
+                        className="w-full accent-[var(--layco-accent)] cursor-pointer"
                       />
                     </label>
 

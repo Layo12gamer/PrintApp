@@ -6,23 +6,67 @@ import type {
 } from '../types/print';
 import { isTextElement } from '../types/print';
 
+export type FontCategory = 'sans' | 'serif' | 'signature' | 'display' | 'mono';
+
 export interface FontOption {
   label: string;
   value: string;
+  category?: FontCategory;
+  sampleText?: string;
 }
 
+export const SIGNATURE_DEFAULT_FONT =
+  '"Great Vibes", "Brush Script MT", "Segoe Script", cursive';
+
 export const AVAILABLE_FONTS: FontOption[] = [
-  { label: 'Segoe UI', value: '"Segoe UI", system-ui, sans-serif' },
-  { label: 'Calibri / Sans', value: 'Calibri, "DM Sans", sans-serif' },
-  { label: 'Arial', value: 'Arial, Helvetica, sans-serif' },
-  { label: 'Times New Roman', value: '"Times New Roman", Georgia, serif' },
-  { label: 'Georgia', value: 'Georgia, serif' },
-  { label: 'Cambria', value: 'Cambria, Georgia, serif' },
-  { label: 'Verdana', value: 'Verdana, Geneva, sans-serif' },
-  { label: 'Tahoma', value: 'Tahoma, Geneva, sans-serif' },
-  { label: 'Plus Jakarta', value: '"Plus Jakarta Sans", system-ui, sans-serif' },
-  { label: 'Consolas (Mono)', value: 'Consolas, "JetBrains Mono", monospace' },
+  { label: 'Arial', value: 'Arial, Helvetica, sans-serif', category: 'sans' },
+  { label: 'Segoe UI', value: '"Segoe UI", system-ui, sans-serif', category: 'sans' },
+  { label: 'DM Sans', value: '"DM Sans", system-ui, sans-serif', category: 'sans' },
+  { label: 'Plus Jakarta', value: '"Plus Jakarta Sans", system-ui, sans-serif', category: 'sans' },
+  { label: 'Montserrat', value: 'Montserrat, "Segoe UI", sans-serif', category: 'sans' },
+  { label: 'Calibri / Sans', value: 'Calibri, "DM Sans", sans-serif', category: 'sans' },
+  { label: 'Verdana', value: 'Verdana, Geneva, sans-serif', category: 'sans' },
+  { label: 'Tahoma', value: 'Tahoma, Geneva, sans-serif', category: 'sans' },
+  { label: 'Playfair Display', value: '"Playfair Display", Georgia, serif', category: 'serif' },
+  { label: 'Times New Roman', value: '"Times New Roman", Georgia, serif', category: 'serif' },
+  { label: 'Georgia', value: 'Georgia, serif', category: 'serif' },
+  { label: 'Cambria', value: 'Cambria, Georgia, serif', category: 'serif' },
+  { label: 'Roboto Slab', value: '"Roboto Slab", Georgia, serif', category: 'serif' },
+  { label: 'Oswald (Impacto)', value: 'Oswald, Impact, sans-serif', category: 'display' },
+  {
+    label: 'Firma Clásica (Great Vibes)',
+    value: '"Great Vibes", "Brush Script MT", "Segoe Script", cursive',
+    category: 'signature',
+    sampleText: 'Firma Autorizada',
+  },
+  {
+    label: 'Manuscrita Natural (Caveat)',
+    value: 'Caveat, "Segoe Print", cursive',
+    category: 'signature',
+    sampleText: 'Rúbrica Personal',
+  },
+  {
+    label: 'Caligrafía Fluida (Dancing)',
+    value: '"Dancing Script", "Lucida Handwriting", cursive',
+    category: 'signature',
+    sampleText: 'Atentamente',
+  },
+  { label: 'Consolas / JetBrains', value: '"JetBrains Mono", Consolas, monospace', category: 'mono' },
 ];
+
+export function findFontMeta(rawFamily?: string): FontOption | undefined {
+  const norm = (rawFamily || '').toLowerCase().trim();
+  if (!norm) return undefined;
+  const exact = AVAILABLE_FONTS.find((f) => f.value.toLowerCase() === norm);
+  if (exact) return exact;
+  const firstToken = norm.split(',')[0]?.replace(/["']/g, '').trim();
+  if (!firstToken) return undefined;
+  return AVAILABLE_FONTS.find(
+    (f) =>
+      f.value.toLowerCase().includes(firstToken) ||
+      f.label.toLowerCase().includes(firstToken)
+  );
+}
 
 export const FONT_SIZES_PT: number[] = [
   8, 9, 10, 11, 12, 14, 16, 18, 20, 22, 24, 28, 32, 36, 48, 60, 72,
@@ -35,7 +79,7 @@ export const BUILT_IN_TEXT_STYLES: TextStyleDefinition[] = [
     tag: 'normal',
     fontFamily: '"Segoe UI", system-ui, sans-serif',
     fontSizePt: 11,
-    color: '#1E293B',
+    color: '#000000',
     bold: false,
     italic: false,
     underline: false,
@@ -51,7 +95,7 @@ export const BUILT_IN_TEXT_STYLES: TextStyleDefinition[] = [
     tag: 'title',
     fontFamily: '"Plus Jakarta Sans", "Segoe UI", sans-serif',
     fontSizePt: 24,
-    color: '#0F172A',
+    color: '#000000',
     bold: true,
     italic: false,
     underline: false,
@@ -67,7 +111,7 @@ export const BUILT_IN_TEXT_STYLES: TextStyleDefinition[] = [
     tag: 'subtitle',
     fontFamily: '"Segoe UI", system-ui, sans-serif',
     fontSizePt: 14,
-    color: '#475569',
+    color: '#334155',
     bold: false,
     italic: true,
     underline: false,
@@ -83,7 +127,7 @@ export const BUILT_IN_TEXT_STYLES: TextStyleDefinition[] = [
     tag: 'h1',
     fontFamily: '"Plus Jakarta Sans", "Segoe UI", sans-serif',
     fontSizePt: 18,
-    color: '#1E40AF',
+    color: '#000000',
     bold: true,
     italic: false,
     underline: false,
@@ -99,7 +143,7 @@ export const BUILT_IN_TEXT_STYLES: TextStyleDefinition[] = [
     tag: 'h2',
     fontFamily: '"Plus Jakarta Sans", "Segoe UI", sans-serif',
     fontSizePt: 14,
-    color: '#1E3A8A',
+    color: '#000000',
     bold: true,
     italic: false,
     underline: false,
@@ -115,7 +159,7 @@ export const BUILT_IN_TEXT_STYLES: TextStyleDefinition[] = [
     tag: 'h3',
     fontFamily: '"Segoe UI", system-ui, sans-serif',
     fontSizePt: 12,
-    color: '#334155',
+    color: '#000000',
     bold: true,
     italic: false,
     underline: false,
@@ -131,8 +175,8 @@ export const BUILT_IN_TEXT_STYLES: TextStyleDefinition[] = [
     tag: 'quote',
     fontFamily: 'Georgia, serif',
     fontSizePt: 11,
-    color: '#475569',
-    borderLeftColor: '#2563EB',
+    color: '#000000',
+    borderLeftColor: '#6D28D9',
     bold: false,
     italic: true,
     underline: false,
@@ -148,7 +192,7 @@ export const BUILT_IN_TEXT_STYLES: TextStyleDefinition[] = [
     tag: 'highlight',
     fontFamily: '"Segoe UI", system-ui, sans-serif',
     fontSizePt: 11,
-    color: '#0F172A',
+    color: '#000000',
     backgroundColor: '#FEF9C3',
     bold: true,
     italic: false,

@@ -171,12 +171,156 @@ export function hsvToRgb(
   };
 }
 
+export interface GradientPreset {
+  id: string;
+  name: string;
+  type: 'linear' | 'radial';
+  angle: number;
+  stops: GradientStop[];
+}
+
+export const PRESET_GRADIENTS: GradientPreset[] = [
+  {
+    id: 'grad-violeta-estudio',
+    name: 'Violeta Estudio',
+    type: 'linear',
+    angle: 135,
+    stops: [{ offset: 0, color: '#6D28D9' }, { offset: 1, color: '#A855F7' }],
+  },
+  {
+    id: 'grad-oro-obsidiana',
+    name: 'Oro Obsidiana',
+    type: 'linear',
+    angle: 135,
+    stops: [{ offset: 0, color: '#F59E0B' }, { offset: 1, color: '#FDE047' }],
+  },
+  {
+    id: 'grad-oceano',
+    name: 'Océano Profundo',
+    type: 'linear',
+    angle: 135,
+    stops: [{ offset: 0, color: '#1D4ED8' }, { offset: 1, color: '#06B6D4' }],
+  },
+  {
+    id: 'grad-esmeralda',
+    name: 'Esmeralda Viva',
+    type: 'linear',
+    angle: 135,
+    stops: [{ offset: 0, color: '#047857' }, { offset: 1, color: '#34D399' }],
+  },
+  {
+    id: 'grad-atardecer',
+    name: 'Atardecer Coral',
+    type: 'linear',
+    angle: 135,
+    stops: [{ offset: 0, color: '#E11D48' }, { offset: 0.55, color: '#F97316' }, { offset: 1, color: '#FACC15' }],
+  },
+  {
+    id: 'grad-neon-berry',
+    name: 'Fucsia & Índigo',
+    type: 'linear',
+    angle: 135,
+    stops: [{ offset: 0, color: '#EC4899' }, { offset: 1, color: '#6366F1' }],
+  },
+  {
+    id: 'grad-plata',
+    name: 'Plata Ejecutiva',
+    type: 'linear',
+    angle: 135,
+    stops: [{ offset: 0, color: '#334155' }, { offset: 0.5, color: '#94A3B8' }, { offset: 1, color: '#E2E8F0' }],
+  },
+  {
+    id: 'grad-carmesi',
+    name: 'Carmesí Intenso',
+    type: 'linear',
+    angle: 135,
+    stops: [{ offset: 0, color: '#7F1D1D' }, { offset: 1, color: '#EF4444' }],
+  },
+  {
+    id: 'grad-aurora',
+    name: 'Aurora Boreal',
+    type: 'linear',
+    angle: 135,
+    stops: [{ offset: 0, color: '#06B6D4' }, { offset: 0.5, color: '#3B82F6' }, { offset: 1, color: '#8B5CF6' }],
+  },
+  {
+    id: 'grad-carbon',
+    name: 'Carbón Minimal',
+    type: 'linear',
+    angle: 135,
+    stops: [{ offset: 0, color: '#09090B' }, { offset: 1, color: '#52525B' }],
+  },
+];
+
+export function fillStyleToCss(fill: FillStyle): string {
+  if (fill.type === 'none') return 'transparent';
+  if (fill.type === 'solid') return fill.color || '#6D28D9';
+  const stops =
+    fill.stops && fill.stops.length >= 2
+      ? [...fill.stops].sort((a, b) => a.offset - b.offset)
+      : [
+          { offset: 0, color: fill.color || '#6D28D9' },
+          { offset: 1, color: fill.secondaryColor || '#7C3AED' },
+        ];
+  const stopsStr = stops
+    .map((s) => `${s.color} ${Math.round(s.offset * 100)}%`)
+    .join(', ');
+  if (fill.type === 'radial') {
+    const cx = Math.round((fill.radialCenterX ?? 0.5) * 100);
+    const cy = Math.round((fill.radialCenterY ?? 0.5) * 100);
+    return `radial-gradient(circle at ${cx}% ${cy}%, ${stopsStr})`;
+  }
+  const angle = Math.round(fill.angle ?? 135);
+  return `linear-gradient(${angle}deg, ${stopsStr})`;
+}
+
+export function parseCssToFillStyle(cssValue: string): FillStyle {
+  const val = (cssValue || '').trim();
+  if (!val || val === 'transparent') {
+    return { type: 'none', color: '#FFFFFF' };
+  }
+  const hexMatches = val.match(/#[0-9a-fA-F]{3,8}|rgba?\([^)]+\)/g) ?? [];
+  if (val.startsWith('linear-gradient(') && hexMatches.length >= 2) {
+    const angleMatch = val.match(/(-?\d+(?:\.\d+)?)deg/i);
+    const angle = angleMatch ? parseFloat(angleMatch[1]) : 135;
+    const stops: GradientStop[] = hexMatches.map((col, idx) => ({
+      offset: hexMatches.length === 1 ? 0 : idx / (hexMatches.length - 1),
+      color: col,
+    }));
+    return {
+      type: 'linear',
+      angle,
+      color: stops[0].color,
+      secondaryColor: stops[stops.length - 1].color,
+      stops,
+      opacity: 1,
+    };
+  }
+  if (val.startsWith('radial-gradient(') && hexMatches.length >= 2) {
+    const stops: GradientStop[] = hexMatches.map((col, idx) => ({
+      offset: hexMatches.length === 1 ? 0 : idx / (hexMatches.length - 1),
+      color: col,
+    }));
+    return {
+      type: 'radial',
+      color: stops[0].color,
+      secondaryColor: stops[stops.length - 1].color,
+      stops,
+      radialCenterX: 0.5,
+      radialCenterY: 0.5,
+      radialRadius: 0.9,
+      opacity: 1,
+    };
+  }
+  return { type: 'solid', color: val, opacity: 1 };
+}
+
 interface ColorWheelPickerProps {
   value: FillStyle;
   allowNone?: boolean;
   allowGradient?: boolean;
-  recentColors: string[];
-  favoriteColors: string[];
+  recentColors?: string[];
+  favoriteColors?: string[];
   customPalettes?: CustomColorPalette[];
   onChange: (next: FillStyle) => void;
   onAddFavoriteColor?: (hex: string) => void;
@@ -189,8 +333,8 @@ export const ColorWheelPicker: React.FC<ColorWheelPickerProps> = ({
   value,
   allowNone = true,
   allowGradient = true,
-  recentColors,
-  favoriteColors,
+  recentColors = [],
+  favoriteColors = [],
   customPalettes = [],
   onChange,
   onAddFavoriteColor,
@@ -380,7 +524,7 @@ export const ColorWheelPicker: React.FC<ColorWheelPickerProps> = ({
       {/* Fill Mode Switch */}
       {(allowGradient || allowNone) && (
         <div
-          className={`grid gap-1 p-1 rounded-xl bg-[#F5F3FF] dark:bg-slate-800 border border-[#EDE9FE] dark:border-slate-700 ${
+          className={`grid gap-1 p-1 rounded-xl bg-[#F5F3FF] dark:bg-[#121218] border border-[#EDE9FE] dark:border-[#252531] ${
             allowNone && allowGradient
               ? 'grid-cols-4'
               : allowGradient
@@ -394,8 +538,8 @@ export const ColorWheelPicker: React.FC<ColorWheelPickerProps> = ({
               onClick={() => onChange({ ...value, type: 'none' })}
               className={`py-1 rounded-lg text-[10px] font-semibold cursor-pointer transition-colors ${
                 value.type === 'none'
-                  ? 'bg-white dark:bg-slate-700 text-[#6D28D9] dark:text-violet-200 shadow-xs'
-                  : 'text-slate-600 dark:text-slate-300'
+                  ? 'layco-pill-active shadow-xs'
+                  : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
               Ninguno
@@ -406,8 +550,8 @@ export const ColorWheelPicker: React.FC<ColorWheelPickerProps> = ({
             onClick={() => onChange({ ...value, type: 'solid' })}
             className={`py-1 rounded-lg text-[10px] font-semibold cursor-pointer transition-colors ${
               value.type === 'solid'
-                ? 'bg-white dark:bg-slate-700 text-[#6D28D9] dark:text-violet-200 shadow-xs'
-                : 'text-slate-600 dark:text-slate-300'
+                ? 'layco-pill-active shadow-xs'
+                : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
             Sólido
@@ -427,8 +571,8 @@ export const ColorWheelPicker: React.FC<ColorWheelPickerProps> = ({
                 }
                 className={`py-1 rounded-lg text-[10px] font-semibold cursor-pointer transition-colors ${
                   value.type === 'linear'
-                    ? 'bg-white dark:bg-slate-700 text-[#6D28D9] dark:text-violet-200 shadow-xs'
-                    : 'text-slate-600 dark:text-slate-300'
+                    ? 'layco-pill-active shadow-xs'
+                    : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
                 Lineal
@@ -448,8 +592,8 @@ export const ColorWheelPicker: React.FC<ColorWheelPickerProps> = ({
                 }
                 className={`py-1 rounded-lg text-[10px] font-semibold cursor-pointer transition-colors ${
                   value.type === 'radial'
-                    ? 'bg-white dark:bg-slate-700 text-[#6D28D9] dark:text-violet-200 shadow-xs'
-                    : 'text-slate-600 dark:text-slate-300'
+                    ? 'layco-pill-active shadow-xs'
+                    : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
                 Radial
@@ -459,11 +603,46 @@ export const ColorWheelPicker: React.FC<ColorWheelPickerProps> = ({
         </div>
       )}
 
+      {/* Curated Preset Gradients */}
+      {allowGradient && (
+        <div className="space-y-1.5">
+          <span className="text-[10px] font-semibold text-slate-600 dark:text-zinc-300 block">
+            Degradados predeterminados
+          </span>
+          <div className="grid grid-cols-5 gap-1.5">
+            {PRESET_GRADIENTS.map((gp) => {
+              const gpCss = `linear-gradient(${gp.angle}deg, ${gp.stops
+                .map((s) => `${s.color} ${Math.round(s.offset * 100)}%`)
+                .join(', ')})`;
+              return (
+                <button
+                  key={gp.id}
+                  type="button"
+                  title={gp.name}
+                  onClick={() =>
+                    onChange({
+                      type: gp.type,
+                      angle: gp.angle,
+                      color: gp.stops[0].color,
+                      secondaryColor: gp.stops[gp.stops.length - 1].color,
+                      stops: gp.stops,
+                      opacity: value.opacity ?? 1,
+                    })
+                  }
+                  className="h-5 rounded-md border border-slate-300/70 dark:border-[#2C2C3A] hover:scale-105 transition-transform cursor-pointer shadow-2xs"
+                  style={{ background: gpCss }}
+                />
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       {/* Multi-stop Gradient Controls */}
       {isGradient && (
-        <div className="p-2.5 rounded-xl border border-[#EDE9FE] dark:border-slate-700 bg-[#FAF9FE] dark:bg-slate-800/50 space-y-2">
+        <div className="p-2.5 rounded-xl border border-[#EDE9FE] dark:border-[#252531] bg-[#FAF9FE] dark:bg-[#121218] space-y-2">
           <div
-            className="h-4 w-full rounded-full border border-slate-200 dark:border-slate-600"
+            className="h-4 w-full rounded-full border border-slate-200 dark:border-[#2C2C3A]"
             style={{ background: gradientCss }}
           />
           <div className="flex items-center justify-between gap-1.5 flex-wrap">
@@ -475,8 +654,8 @@ export const ColorWheelPicker: React.FC<ColorWheelPickerProps> = ({
                   onClick={() => setActiveStopIdx(idx)}
                   className={`h-6 px-1.5 rounded-md border text-[10px] font-mono inline-flex items-center gap-1 cursor-pointer ${
                     safeStopIdx === idx
-                      ? 'border-[#6D28D9] bg-violet-100/70 dark:bg-violet-950/60 text-[#5B21B6] dark:text-violet-200'
-                      : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900'
+                      ? 'layco-pill-active'
+                      : 'border-slate-200 dark:border-[#252531] bg-white dark:bg-[#0B0B0F] text-slate-700 dark:text-zinc-300'
                   }`}
                 >
                   <span
@@ -498,7 +677,7 @@ export const ColorWheelPicker: React.FC<ColorWheelPickerProps> = ({
                     onChange({ ...value, stops: nextStops });
                     setActiveStopIdx(nextStops.findIndex((s) => s.offset === 0.5));
                   }}
-                  className="h-6 w-6 rounded-md border border-dashed border-violet-300 text-[#6D28D9] flex items-center justify-center cursor-pointer hover:bg-violet-50"
+                  className="h-6 w-6 rounded-md border border-dashed layco-accent-border layco-accent-text flex items-center justify-center cursor-pointer hover:opacity-80"
                 >
                   <Plus className="w-3 h-3" />
                 </button>
@@ -517,7 +696,7 @@ export const ColorWheelPicker: React.FC<ColorWheelPickerProps> = ({
                     });
                     setActiveStopIdx(0);
                   }}
-                  className="h-6 w-6 rounded-md text-red-500 hover:bg-red-50 flex items-center justify-center cursor-pointer"
+                  className="h-6 w-6 rounded-md text-red-500 hover:bg-red-500/10 flex items-center justify-center cursor-pointer"
                 >
                   <Trash2 className="w-3 h-3" />
                 </button>
@@ -526,7 +705,7 @@ export const ColorWheelPicker: React.FC<ColorWheelPickerProps> = ({
           </div>
 
           <label className="block">
-            <div className="flex justify-between text-[10px] text-slate-500">
+            <div className="flex justify-between text-[10px] text-slate-500 dark:text-zinc-400">
               <span>Posición parada #{safeStopIdx + 1}</span>
               <span className="font-mono">
                 {Math.round((stops[safeStopIdx]?.offset ?? 0) * 100)}%
@@ -549,7 +728,7 @@ export const ColorWheelPicker: React.FC<ColorWheelPickerProps> = ({
           </label>
 
           {value.type === 'linear' ? (
-            <label className="flex items-center justify-between gap-2 text-[10px] text-slate-500">
+            <label className="flex items-center justify-between gap-2 text-[10px] text-slate-500 dark:text-zinc-400">
               <span>Ángulo del degradado</span>
               <div className="flex items-center gap-1.5">
                 <input
@@ -568,7 +747,7 @@ export const ColorWheelPicker: React.FC<ColorWheelPickerProps> = ({
           ) : (
             <div className="grid grid-cols-3 gap-1.5 text-[10px]">
               <label>
-                <span className="text-slate-500">Centro X%</span>
+                <span className="text-slate-500 dark:text-zinc-400">Centro X%</span>
                 <input
                   type="number"
                   min="0"
@@ -580,11 +759,11 @@ export const ColorWheelPicker: React.FC<ColorWheelPickerProps> = ({
                       radialCenterX: clamp(Number(e.target.value) / 100, 0, 1),
                     })
                   }
-                  className="mt-0.5 w-full h-6 px-1.5 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 font-mono"
+                  className="mt-0.5 w-full h-6 px-1.5 rounded border border-slate-200 dark:border-[#252531] bg-white dark:bg-[#0B0B0F] text-slate-900 dark:text-white font-mono"
                 />
               </label>
               <label>
-                <span className="text-slate-500">Centro Y%</span>
+                <span className="text-slate-500 dark:text-zinc-400">Centro Y%</span>
                 <input
                   type="number"
                   min="0"
@@ -596,11 +775,11 @@ export const ColorWheelPicker: React.FC<ColorWheelPickerProps> = ({
                       radialCenterY: clamp(Number(e.target.value) / 100, 0, 1),
                     })
                   }
-                  className="mt-0.5 w-full h-6 px-1.5 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 font-mono"
+                  className="mt-0.5 w-full h-6 px-1.5 rounded border border-slate-200 dark:border-[#252531] bg-white dark:bg-[#0B0B0F] text-slate-900 dark:text-white font-mono"
                 />
               </label>
               <label>
-                <span className="text-slate-500">Radio%</span>
+                <span className="text-slate-500 dark:text-zinc-400">Radio%</span>
                 <input
                   type="number"
                   min="15"
@@ -612,7 +791,7 @@ export const ColorWheelPicker: React.FC<ColorWheelPickerProps> = ({
                       radialRadius: clamp(Number(e.target.value) / 100, 0.15, 1.6),
                     })
                   }
-                  className="mt-0.5 w-full h-6 px-1.5 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 font-mono"
+                  className="mt-0.5 w-full h-6 px-1.5 rounded border border-slate-200 dark:border-[#252531] bg-white dark:bg-[#0B0B0F] text-slate-900 dark:text-white font-mono"
                 />
               </label>
             </div>
@@ -731,11 +910,22 @@ export const ColorWheelPicker: React.FC<ColorWheelPickerProps> = ({
       </div>
 
       {/* HEX / RGB / HSL table + Eyedropper & Copy/Paste */}
-      <div className="rounded-xl border border-[#EDE9FE] dark:border-slate-700 overflow-hidden divide-y divide-[#EDE9FE] dark:divide-slate-700 bg-white dark:bg-slate-900">
+      {onActivateEyedropper && (
+        <button
+          type="button"
+          onClick={onActivateEyedropper}
+          className="w-full h-7 px-2.5 rounded-lg border layco-accent-border layco-accent-soft-bg layco-accent-text hover:opacity-90 font-semibold text-[11px] flex items-center justify-center gap-1.5 cursor-pointer transition-opacity"
+        >
+          <Pipette className="w-3.5 h-3.5" />
+          <span>Activar cuentagotas</span>
+        </button>
+      )}
+
+      <div className="rounded-xl border border-[#EDE9FE] dark:border-[#252531] overflow-hidden divide-y divide-[#EDE9FE] dark:divide-[#252531] bg-white dark:bg-[#0B0B0F]">
         <div className="flex items-center px-2.5 py-1.5 gap-2">
-          <span className="text-[10px] font-semibold text-slate-500 w-8">HEX</span>
+          <span className="text-[10px] font-semibold text-slate-500 dark:text-zinc-400 w-8">HEX</span>
           <span
-            className="w-4 h-4 rounded border border-slate-300 shrink-0"
+            className="w-4 h-4 rounded border border-slate-300 dark:border-[#2C2C3A] shrink-0"
             style={{ backgroundColor: activeHex }}
           />
           <input
@@ -748,38 +938,28 @@ export const ColorWheelPicker: React.FC<ColorWheelPickerProps> = ({
                 applyNewColor(v.toUpperCase(), true);
               }
             }}
-            className="flex-1 min-w-0 font-mono text-[11px] bg-transparent focus:outline-none text-slate-800 dark:text-slate-100"
+            className="flex-1 min-w-0 font-mono text-[11px] bg-transparent focus:outline-none text-slate-800 dark:text-zinc-100"
           />
-          {onActivateEyedropper && (
-            <button
-              type="button"
-              onClick={onActivateEyedropper}
-              title="Cuentagotas (tomar color del lienzo)"
-              className="p-1 rounded hover:bg-[#F5F3FF] text-[#6D28D9] dark:text-violet-300 cursor-pointer"
-            >
-              <Pipette className="w-3.5 h-3.5" />
-            </button>
-          )}
           <button
             type="button"
             onClick={handleCopyHex}
             title="Copiar HEX"
-            className="p-1 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 cursor-pointer"
+            className="p-1 rounded hover:bg-slate-100 dark:hover:bg-[#191922] text-slate-500 dark:text-zinc-400 cursor-pointer"
           >
-            {copiedFlag ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+            {copiedFlag ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
           </button>
           <button
             type="button"
             onClick={handlePasteHex}
             title="Pegar color del portapapeles"
-            className="p-1 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 cursor-pointer"
+            className="p-1 rounded hover:bg-slate-100 dark:hover:bg-[#191922] text-slate-500 dark:text-zinc-400 cursor-pointer"
           >
             <ClipboardPaste className="w-3.5 h-3.5" />
           </button>
         </div>
 
         <div className="flex items-center px-2.5 py-1.5 gap-1.5">
-          <span className="text-[10px] font-semibold text-slate-500 w-8">RGB</span>
+          <span className="text-[10px] font-semibold text-slate-500 dark:text-zinc-400 w-8">RGB</span>
           {(['r', 'g', 'b'] as const).map((chan) => (
             <input
               key={chan}
@@ -792,13 +972,13 @@ export const ColorWheelPicker: React.FC<ColorWheelPickerProps> = ({
                 const nextRgb = { ...rgb, [chan]: val };
                 applyNewColor(rgbToHex(nextRgb.r, nextRgb.g, nextRgb.b), true);
               }}
-              className="w-full h-5 px-1 rounded bg-slate-50 dark:bg-slate-800 font-mono text-[10px] text-center"
+              className="w-full h-5 px-1 rounded bg-slate-50 dark:bg-[#121218] text-slate-800 dark:text-zinc-100 font-mono text-[10px] text-center"
             />
           ))}
         </div>
 
         <div className="flex items-center px-2.5 py-1.5 gap-1.5">
-          <span className="text-[10px] font-semibold text-slate-500 w-8">HSL</span>
+          <span className="text-[10px] font-semibold text-slate-500 dark:text-zinc-400 w-8">HSL</span>
           <input
             type="number"
             min={0}
@@ -808,7 +988,7 @@ export const ColorWheelPicker: React.FC<ColorWheelPickerProps> = ({
               const nextRgb = hslToRgb(Number(e.target.value) || 0, hsl.s, hsl.l);
               applyNewColor(rgbToHex(nextRgb.r, nextRgb.g, nextRgb.b), true);
             }}
-            className="w-full h-5 px-1 rounded bg-slate-50 dark:bg-slate-800 font-mono text-[10px] text-center"
+            className="w-full h-5 px-1 rounded bg-slate-50 dark:bg-[#121218] text-slate-800 dark:text-zinc-100 font-mono text-[10px] text-center"
           />
           <input
             type="number"
@@ -819,7 +999,7 @@ export const ColorWheelPicker: React.FC<ColorWheelPickerProps> = ({
               const nextRgb = hslToRgb(hsl.h, clamp(Number(e.target.value) || 0, 0, 100), hsl.l);
               applyNewColor(rgbToHex(nextRgb.r, nextRgb.g, nextRgb.b), true);
             }}
-            className="w-full h-5 px-1 rounded bg-slate-50 dark:bg-slate-800 font-mono text-[10px] text-center"
+            className="w-full h-5 px-1 rounded bg-slate-50 dark:bg-[#121218] text-slate-800 dark:text-zinc-100 font-mono text-[10px] text-center"
           />
           <input
             type="number"
@@ -830,21 +1010,77 @@ export const ColorWheelPicker: React.FC<ColorWheelPickerProps> = ({
               const nextRgb = hslToRgb(hsl.h, hsl.s, clamp(Number(e.target.value) || 0, 0, 100));
               applyNewColor(rgbToHex(nextRgb.r, nextRgb.g, nextRgb.b), true);
             }}
-            className="w-full h-5 px-1 rounded bg-slate-50 dark:bg-slate-800 font-mono text-[10px] text-center"
+            className="w-full h-5 px-1 rounded bg-slate-50 dark:bg-[#121218] text-slate-800 dark:text-zinc-100 font-mono text-[10px] text-center"
           />
         </div>
       </div>
 
+      {/* Multi-Tone Preset Swatches Matrix */}
+      <div className="space-y-1.5 pt-1 border-t border-slate-100 dark:border-[#252531]">
+        <span className="text-[10px] font-semibold text-slate-600 dark:text-zinc-300 block">
+          Paleta rápida de tonos predeterminados
+        </span>
+        <div className="space-y-1">
+          {/* Grayscale row */}
+          <div className="grid grid-cols-7 gap-1">
+            {['#FFFFFF', '#E2E8F0', '#94A3B8', '#64748B', '#334155', '#0F172A', '#000000'].map((hex) => (
+              <button
+                key={hex}
+                type="button"
+                title={hex}
+                onClick={() => applyNewColor(hex, true)}
+                className={`h-4 rounded border transition-transform hover:scale-110 cursor-pointer ${
+                  activeHex.toUpperCase() === hex.toUpperCase()
+                    ? 'ring-2 ring-[var(--layco-accent)] border-white z-10'
+                    : 'border-slate-300 dark:border-[#2C2C3A]'
+                }`}
+                style={{ backgroundColor: hex }}
+              />
+            ))}
+          </div>
+          {/* Spectrum matrix: 8 hue columns x 5 tones */}
+          <div className="grid grid-cols-8 gap-1">
+            {[
+              ['#FEE2E2', '#FCA5A5', '#EF4444', '#DC2626', '#991B1B'],
+              ['#FFEDD5', '#FDBA74', '#F97316', '#EA580C', '#9A3412'],
+              ['#FEF3C7', '#FCD34D', '#F59E0B', '#D97706', '#92400E'],
+              ['#DCFCE7', '#86EFAC', '#22C55E', '#16A34A', '#166534'],
+              ['#CCFBF1', '#5EEAD4', '#14B8A6', '#0D9488', '#115E59'],
+              ['#DBEAFE', '#93C5FD', '#3B82F6', '#2563EB', '#1E40AF'],
+              ['#EDE9FE', '#C4B5FD', '#8B5CF6', '#6D28D9', '#4C1D95'],
+              ['#FCE7F3', '#F472B6', '#EC4899', '#DB2777', '#9D174D'],
+            ].map((col, colIdx) => (
+              <div key={colIdx} className="flex flex-col gap-1">
+                {col.map((hex) => (
+                  <button
+                    key={hex}
+                    type="button"
+                    title={hex}
+                    onClick={() => applyNewColor(hex, true)}
+                    className={`h-3.5 rounded border transition-transform hover:scale-115 cursor-pointer ${
+                      activeHex.toUpperCase() === hex.toUpperCase()
+                        ? 'ring-2 ring-[var(--layco-accent)] border-white z-10'
+                        : 'border-slate-200/80 dark:border-[#252531]'
+                    }`}
+                    style={{ backgroundColor: hex }}
+                  />
+                ))}
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+
       {/* Recent & Favorite Colors */}
-      <div className="space-y-1.5 pt-1">
-        <div className="flex items-center justify-between text-[10px] font-semibold text-slate-600 dark:text-slate-300">
+      <div className="space-y-1.5 pt-1 border-t border-slate-100 dark:border-[#252531]">
+        <div className="flex items-center justify-between text-[10px] font-semibold text-slate-600 dark:text-zinc-300">
           <span>Colores recientes y favoritos</span>
           {onAddFavoriteColor && (
             <button
               type="button"
               onClick={() => onAddFavoriteColor(activeHex)}
               title="Guardar color en favoritos"
-              className="p-1 rounded hover:bg-[#F5F3FF] text-[#6D28D9] dark:text-violet-300 cursor-pointer"
+              className="p-1 rounded hover:bg-[#F5F3FF] dark:hover:bg-[#191922] layco-accent-text cursor-pointer"
             >
               <Star className="w-3.5 h-3.5" />
             </button>
@@ -861,8 +1097,8 @@ export const ColorWheelPicker: React.FC<ColorWheelPickerProps> = ({
                 onClick={() => applyNewColor(swatch, true)}
                 className={`w-5 h-5 rounded-md border cursor-pointer transition-transform hover:scale-110 ${
                   activeHex.toUpperCase() === swatch.toUpperCase()
-                    ? 'ring-2 ring-[#6D28D9] border-white'
-                    : 'border-slate-300 dark:border-slate-600'
+                    ? 'ring-2 ring-[var(--layco-accent)] border-white'
+                    : 'border-slate-300 dark:border-[#2C2C3A]'
                 }`}
                 style={{ backgroundColor: swatch }}
               />
@@ -872,13 +1108,13 @@ export const ColorWheelPicker: React.FC<ColorWheelPickerProps> = ({
 
       {/* Custom Palettes */}
       {onSaveCustomPalettes && (
-        <div className="space-y-2 pt-2 border-t border-slate-100 dark:border-slate-800">
-          <div className="flex items-center justify-between text-[10px] font-semibold text-slate-600 dark:text-slate-300">
+        <div className="space-y-2 pt-2 border-t border-slate-100 dark:border-[#252531]">
+          <div className="flex items-center justify-between text-[10px] font-semibold text-slate-600 dark:text-zinc-300">
             <span>Paletas guardadas ({customPalettes.length})</span>
             <button
               type="button"
               onClick={() => setShowNewPaletteInput((v) => !v)}
-              className="inline-flex items-center gap-0.5 text-[#6D28D9] dark:text-violet-300 hover:underline cursor-pointer"
+              className="inline-flex items-center gap-0.5 layco-accent-text hover:underline cursor-pointer"
             >
               <Plus className="w-3 h-3" />
               <span>Nueva</span>
@@ -892,7 +1128,7 @@ export const ColorWheelPicker: React.FC<ColorWheelPickerProps> = ({
                 placeholder="Nombre paleta..."
                 value={newPaletteName}
                 onChange={(e) => setNewPaletteName(e.target.value)}
-                className="flex-1 h-7 px-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-[11px]"
+                className="flex-1 h-7 px-2 rounded-lg border border-slate-200 dark:border-[#252531] bg-white dark:bg-[#0B0B0F] text-[11px] dark:text-zinc-100"
               />
               <button
                 type="button"
@@ -918,10 +1154,10 @@ export const ColorWheelPicker: React.FC<ColorWheelPickerProps> = ({
             {customPalettes.map((pal) => (
               <div
                 key={pal.id}
-                className="p-2 rounded-xl border border-[#EDE9FE] dark:border-slate-800 bg-[#FAF9FE] dark:bg-slate-800/40 space-y-1.5"
+                className="p-2 rounded-xl border border-[#EDE9FE] dark:border-[#252531] bg-[#FAF9FE] dark:bg-[#121218] space-y-1.5"
               >
                 <div className="flex items-center justify-between gap-1 text-[10px]">
-                  <span className="font-semibold text-slate-700 dark:text-slate-200 truncate">
+                  <span className="font-semibold text-slate-700 dark:text-zinc-200 truncate">
                     {pal.name}
                   </span>
                   <div className="flex items-center gap-1">
@@ -938,7 +1174,7 @@ export const ColorWheelPicker: React.FC<ColorWheelPickerProps> = ({
                           )
                         );
                       }}
-                      className="p-0.5 rounded hover:bg-violet-100 text-[#6D28D9] cursor-pointer"
+                      className="p-0.5 rounded hover:bg-[#191922] layco-accent-text cursor-pointer"
                     >
                       <Plus className="w-3 h-3" />
                     </button>
@@ -948,7 +1184,7 @@ export const ColorWheelPicker: React.FC<ColorWheelPickerProps> = ({
                       onClick={() =>
                         onSaveCustomPalettes(customPalettes.filter((p) => p.id !== pal.id))
                       }
-                      className="p-0.5 rounded hover:bg-red-50 text-slate-400 hover:text-red-500 cursor-pointer"
+                      className="p-0.5 rounded hover:bg-red-500/10 text-slate-400 hover:text-red-500 cursor-pointer"
                     >
                       <Trash2 className="w-3 h-3" />
                     </button>
@@ -961,7 +1197,7 @@ export const ColorWheelPicker: React.FC<ColorWheelPickerProps> = ({
                       type="button"
                       title={c}
                       onClick={() => applyNewColor(c, true)}
-                      className="w-4 h-4 rounded border border-slate-300 dark:border-slate-600 cursor-pointer hover:scale-110 transition-transform"
+                      className="w-4 h-4 rounded border border-slate-300 dark:border-[#2C2C3A] cursor-pointer hover:scale-110 transition-transform"
                       style={{ backgroundColor: c }}
                     />
                   ))}
@@ -971,18 +1207,6 @@ export const ColorWheelPicker: React.FC<ColorWheelPickerProps> = ({
           </div>
         </div>
       )}
-
-      {/* Confirm Button */}
-      <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex justify-end">
-        <button
-          type="button"
-          onClick={() => applyNewColor(activeHex, true)}
-          className="w-full h-8 rounded-xl bg-[#6D28D9] hover:bg-[#5B21B6] text-white font-medium text-xs shadow-sm cursor-pointer transition-colors flex items-center justify-center gap-1.5"
-        >
-          <Check className="w-3.5 h-3.5" />
-          <span>Confirmar color</span>
-        </button>
-      </div>
     </div>
   );
 };

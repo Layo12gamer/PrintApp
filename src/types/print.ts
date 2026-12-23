@@ -33,6 +33,7 @@ export interface ImageAsset {
   heightPx: number;
   blob: Blob;
   createdAt: number;
+  contentHash?: string;
 }
 
 export interface CornerRadiiMm {
@@ -101,6 +102,52 @@ export interface VectorPathNode {
   outYMm?: number;
 }
 
+export interface TextTemplateField {
+  key: string;
+  label: string;
+  value: string;
+  fontFamily: string;
+  fontSizePt: number;
+  color: string;
+  bold?: boolean;
+  italic?: boolean;
+}
+
+export interface TextTemplateMeta {
+  presetId: string;
+  title: string;
+  fields: TextTemplateField[];
+}
+
+export interface CardShapeObjectConfig {
+  id: string;
+  shapeType: ShapeKind;
+  xMm: number;
+  yMm: number;
+  widthMm: number;
+  heightMm: number;
+  fill: FillStyle;
+  stroke: StrokeStyle;
+}
+
+export interface CardTemplateMeta {
+  cardId: string;
+  mode: 'solid' | 'structured';
+  assetId?: string;
+  photoAssetId?: string;
+  nombre: string;
+  cargo: string;
+  folio: string;
+  empresa: string;
+  background: FillStyle;
+  cornerRadiusMm: number;
+  borderColor: string;
+  textColor: string;
+  accentColor: string;
+  showCropMarks: boolean;
+  shapes?: CardShapeObjectConfig[];
+}
+
 export interface BasePageElement {
   id: string;
   name: string;
@@ -117,6 +164,7 @@ export interface BasePageElement {
   shadow?: ShadowStyle;
   templateGroupId?: string;
   groupId?: string;
+  cardMeta?: CardTemplateMeta;
 }
 
 export type ImageWrapMode =
@@ -145,7 +193,13 @@ export interface PageImageElement extends BasePageElement {
   anchorParagraphIndex?: number;
 }
 
-export type ShapeCategory = 'basicas' | 'lineas' | 'diagramas' | 'decorativas';
+export type ShapeCategory =
+  | 'basicas'
+  | 'lineas'
+  | 'diagramas'
+  | 'decorativas'
+  | 'marcos'
+  | 'cuadros';
 
 export type ShapeKind =
   | 'rect'
@@ -159,7 +213,14 @@ export type ShapeKind =
   | 'polygon'
   | 'octagon'
   | 'star'
+  | 'burst-12'
   | 'arrow'
+  | 'arrow-double'
+  | 'parallelogram'
+  | 'trapezoid'
+  | 'crescent'
+  | 'ring-donut'
+  | 'divider-ornament'
   | 'line'
   | 'dashed-line'
   | 'arrow-line'
@@ -183,7 +244,41 @@ export type ShapeKind =
   | 'cylinder'
   | 'cross-plus'
   | 'heart-shape'
+  | 'marco-clasico'
+  | 'marco-doble'
+  | 'marco-esquinas'
+  | 'marco-polaroid'
+  | 'marco-sello'
+  | 'marco-arco'
+  | 'marco-punteado'
+  | 'marco-moderno'
+  | 'marco-circular'
+  | 'cuadro-rect'
+  | 'cuadro-redondeado'
+  | 'cuadro-circulo'
+  | 'cuadro-arco'
+  | 'cuadro-rombo'
+  | 'cuadro-hexagono'
+  | 'cuadro-octagono'
+  | 'cuadro-estrella'
+  | 'cuadro-burst'
+  | 'cuadro-corazon'
+  | 'cuadro-escudo'
+  | 'cuadro-banderin'
+  | 'cuadro-nube'
+  | 'cuadro-polaroid'
   | 'custom-path';
+
+export interface ShapeImageFill {
+  assetId: string;
+  fit: 'cover' | 'contain';
+  offsetX: number; // -1 to 1 normalized pan
+  offsetY: number; // -1 to 1 normalized pan
+  zoom: number; // 0.5 to 3
+  rotationDeg?: number;
+  flipX?: boolean;
+  flipY?: boolean;
+}
 
 export type ConnectorMode = 'selection' | 'fill' | 'empty';
 
@@ -197,6 +292,7 @@ export interface PageShapeElement extends BasePageElement {
   lockAspectRatio?: boolean;
   customNodes?: VectorPathNode[];
   closed?: boolean;
+  imageFill?: ShapeImageFill;
 }
 
 export interface PageIconElement extends BasePageElement {
@@ -231,6 +327,7 @@ export interface PageTextElement extends BasePageElement {
   paddingMm?: number;
   verticalAlign?: 'top' | 'middle' | 'bottom';
   lockAspectRatio?: boolean;
+  textTemplateMeta?: TextTemplateMeta;
 }
 
 export type PageElement =
@@ -284,10 +381,15 @@ export interface SavedTemplate {
   name: string;
   description: string;
   category: 'fotos' | 'etiquetas' | 'documentos' | 'personalizada';
+  kind?: 'grid' | 'project';
   config: SmartTemplateConfig;
   paperPreset?: PaperPresetId;
   orientation?: PaperOrientation;
   marginsMm?: MarginsMm;
+  unit?: UnitType;
+  headerFooter?: HeaderFooterSettings;
+  projectPages?: PageDocument[];
+  thumbnailDataUrl?: string;
   createdAt: number;
   isBuiltIn?: boolean;
 }
@@ -323,6 +425,103 @@ export interface TextStyleDefinition {
   isBuiltIn?: boolean;
 }
 
+export type PageNumberFormat =
+  | 'simple'
+  | 'zero-padded-2'
+  | 'zero-padded-3'
+  | 'page-of-total'
+  | 'zero-of-total'
+  | 'n-de-total'
+  | 'pagina-n'
+  | 'pagina-n-de-total'
+  | 'pag-n'
+  | 'pag-n-de-total'
+  | 'p-n'
+  | 'p-n-slash'
+  | 'folio-n'
+  | 'folio-total'
+  | 'hoja-n'
+  | 'hoja-n-de-total'
+  | 'dashed'
+  | 'double-dash'
+  | 'brackets'
+  | 'parens'
+  | 'parens-total'
+  | 'braces'
+  | 'chevrons'
+  | 'arrows'
+  | 'bullets'
+  | 'stars'
+  | 'pipe-total'
+  | 'dot-suffix'
+  | 'hash-n'
+  | 'ordinal-es'
+  | 'roman'
+  | 'roman-lower'
+  | 'roman-of-total'
+  | 'roman-paren'
+  | 'alpha-upper'
+  | 'alpha-lower';
+
+export type PageNumberPosition =
+  | 'header-left'
+  | 'header-center'
+  | 'header-right'
+  | 'footer-left'
+  | 'footer-center'
+  | 'footer-right';
+
+export interface HeaderFooterBandConfig {
+  enabled: boolean;
+  text: string;
+  align?: 'left' | 'center' | 'right';
+  fontFamily?: string;
+  fontSizePt?: number;
+  bold?: boolean;
+  italic?: boolean;
+  color?: string;
+  fillColor?: string;
+  borderEnabled?: boolean;
+  bottomBorderOnly?: boolean;
+  borderColor?: string;
+  cornerRadiusMm?: number;
+  shadowEnabled?: boolean;
+}
+
+export interface HeaderFooterSettings {
+  enabled: boolean;
+  headerPresetId?: string;
+  header: HeaderFooterBandConfig;
+  footer: HeaderFooterBandConfig;
+  showPageNumbers: boolean;
+  pageNumberPosition: PageNumberPosition;
+  allowDualPageNumber?: boolean;
+  secondaryPageNumberPosition?: PageNumberPosition;
+  pageNumberFormat: PageNumberFormat;
+  differentFirstPage?: boolean;
+  firstPageHeaderText?: string;
+  firstPageFooterText?: string;
+  differentOddEven?: boolean;
+  evenHeaderText?: string;
+  evenFooterText?: string;
+}
+
+export interface LabelTemplateDesign {
+  title: string;
+  subtitle?: string;
+  details?: string;
+  assetId?: string;
+  backgroundColor: string;
+  textColor: string;
+  accentColor: string;
+  borderColor: string;
+  fontFamily: string;
+  align: TextAlignType;
+  cornerRadiusMm: number;
+  logoPosition: 'left' | 'top' | 'none';
+  templateGroupId?: string;
+}
+
 export interface PageDocumentBody {
   enabled: boolean;
   html: string;
@@ -345,8 +544,14 @@ export interface PageDocument {
   importNotes?: string[];
   uniqueHeader?: boolean;
   customHeader?: string;
+  customHeaderStyle?: Partial<HeaderFooterBandConfig>;
   uniqueFooter?: boolean;
   customFooter?: string;
+  customFooterStyle?: Partial<HeaderFooterBandConfig>;
+  skipPageNumbering?: boolean;
+  customPageNumberOverride?: string;
+  labelDesign?: LabelTemplateDesign;
+  backgroundFill?: FillStyle;
 }
 
 export interface ProjectVersionSnapshot {
@@ -364,6 +569,7 @@ export interface PrintProject {
   unit: UnitType;
   pages: PageDocument[];
   activePageId: string;
+  headerFooter?: HeaderFooterSettings;
   createdAt: number;
   updatedAt: number;
   lastAutoSavedAt?: number;
@@ -443,6 +649,8 @@ export interface AppSettings {
   customTextStyles?: TextStyleDefinition[];
   cursorConfig?: CursorConfig;
   eraserSizeMm?: number;
+  dragDropWobbleEnabled?: boolean;
+  dragDropWobbleStrength?: number;
 }
 
 export type GridPresetId = '2' | '4' | '6' | '9' | '12' | 'custom';
@@ -480,6 +688,8 @@ export type LeftPanelTab =
 export type PrintScopeMode = 'all' | 'current' | 'range' | 'selection';
 export type PrintMarginPreset = 'original' | 'normal' | 'narrow' | 'wide';
 
+export type PrintPaperFormat = 'Original' | 'Carta' | 'A4' | 'Oficio' | 'Legal' | 'A3';
+
 export interface PrintCenterConfig {
   printerName: string;
   copies: number;
@@ -488,7 +698,7 @@ export interface PrintCenterConfig {
   pageRange: string;
   duplex: 'single' | 'double';
   orientation: PaperOrientation;
-  paperFormat: 'Carta' | 'A4' | 'Oficio' | 'Legal';
+  paperFormat: PrintPaperFormat;
   marginPreset: PrintMarginPreset;
   pagesPerSheet: 1 | 2 | 4;
   quality: 'draft' | 'normal' | 'high';

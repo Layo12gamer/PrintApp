@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
+  BookmarkPlus,
   Check,
   Download,
   FileEdit,
@@ -11,11 +12,13 @@ import {
   Link2,
   ListChecks,
   Loader2,
+  Plus,
   Printer,
   Redo2,
   Settings,
   Undo2,
   X,
+  Zap,
 } from 'lucide-react';
 import { applyCursorConfigToDocument } from './lib/cursors';
 import {
@@ -32,12 +35,21 @@ import {
   type ContextMenuAction,
   type ContextMenuState,
 } from './components/ContextMenu';
-import { CropModal } from './components/CropModal';
+import { buildCompositeTextPreset } from './lib/textTemplates';
+import { NewProjectTemplateModal } from './components/NewProjectTemplateModal';
+import type { CardTemplateMeta } from './types/print';
 import { EditorCanvas } from './components/EditorCanvas';
 import type { AlignAction } from './components/EditorToolbar';
 import { FindReplaceModal } from './components/FindReplaceModal';
 import { ChangelogModal } from './components/ChangelogModal';
 import { HelpModal } from './components/HelpModal';
+import { LabelEditorModal } from './components/LabelEditorModal';
+import { GridUploadWizardModal } from './components/GridUploadWizardModal';
+import {
+  IdCardCreatorModal,
+  type IdCardModalFinishResult,
+} from './components/IdCardCreatorModal';
+import { HelperReviewModal } from './components/HelperReviewModal';
 import {
   HelperPanel,
   type HelperPanelSection,
@@ -54,9 +66,16 @@ import {
   sliceHtmlByVisibleChars,
 } from './lib/htmlTypewriter';
 import { CHANGELOG_KNOWLEDGE_SUMMARY } from './lib/changelogWikiData';
+import {
+  HEADER_STYLE_PRESETS,
+  PAGE_NUMBER_FORMAT_OPTIONS,
+  normalizeHeaderFooterSettings,
+} from './lib/headerFooterUtils';
 import type {
   HelperChatMessage,
   HelperChatMode,
+  HelperHeaderFooterPatch,
+  HelperPagePatch,
   HelperPendingEdit,
   HelperSelectionContext,
   HelperStylePatch,
@@ -112,7 +131,11 @@ import {
   exportPageElementToPngBlob,
   generateProjectPdf,
 } from './lib/pdfEngine';
-import { buildProjectPagesFromStarterTemplate } from './lib/projectTemplates';
+import { triggerFastDirectDomPrint } from './lib/platformAdapter';
+import {
+  buildProjectPagesFromStarterTemplate,
+  type TemplateCustomizationOptions,
+} from './lib/projectTemplates';
 import {
   applySmartTemplateToPage,
   BUILT_IN_TEMPLATES,
@@ -128,7 +151,9 @@ import {
 import {
   buildDrawingPointsSvgPath,
   buildVectorNodesSvgPath,
+  isCuadroShape,
   isLineLikeShape,
+  isMarcoShape,
   SHAPE_CATALOG,
 } from './lib/vectorLibrary';
 import {
@@ -148,11 +173,14 @@ import {
   type ImageCropRect,
   type ImageWrapMode,
   type LeftPanelTab,
+  type MarginsMm,
   type PageDocument,
   type PageDrawingElement,
   type PageElement,
   type PageIconElement,
   type PageImageElement,
+  type PageNumberFormat,
+  type PageNumberPosition,
   type PageShapeElement,
   type PageTextElement,
   type PaperOrientation,
@@ -179,9 +207,18 @@ export default function App() {
   const [assets, setAssets] = useState<ImageAsset[]>([]);
   const [customAssets, setCustomAssets] = useState<SavedCustomAsset[]>([]);
   const [savedTemplates, setSavedTemplates] = useState<SavedTemplate[]>([]);
-  const [currentProject, setCurrentProject] = useState<PrintProject | null>(
-    null
-  );
+  const [docHistory, setDocHistory] = useState<{
+    past: PrintProject[];
+    present: PrintProject | null;
+    future: PrintProject[];
+  }>({ past: [], present: null, future: [] });
+  const currentProject = docHistory.present;
+  const historyPast = docHistory.past;
+  const historyFuture = docHistory.future;
+  const textUndoBurstRef = useRef<{ key: string; lastAt: number }>({
+    key: '',
+    lastAt: 0,
+  });
   const [isLoaded, setIsLoaded] = useState(false);
 
   // Studio UI layout state
@@ -226,8 +263,6 @@ export default function App() {
   const [editingVectorElementId, setEditingVectorElementId] = useState<
     string | null
   >(null);
-  const [historyPast, setHistoryPast] = useState<PrintProject[]>([]);
-  const [historyFuture, setHistoryFuture] = useState<PrintProject[]>([]);
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved'>('idle');
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [statusToast, setStatusToast] = useState<string | null>(null);
@@ -262,6 +297,23 @@ export default function App() {
   const [findReplaceOpen, setFindReplaceOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [changelogOpen, setChangelogOpen] = useState(false);
+  const [labelEditorOpen, setLabelEditorOpen] = useState(false);
+  const [gridWizardState, setGridWizardState] = useState<{
+    open: boolean;
+    gridType: '3x3' | '6x1';
+  }>({ open: false, gridType: '3x3' });
+  const [newProjectModalOpen, setNewProjectModalOpen] = useState(false);
+  const [idCardModalState, setIdCardModalState] = useState<{
+    open: boolean;
+    mode: 'create' | 'edit-single' | 'edit-all';
+    targetElementId?: string;
+    initialMeta?: CardTemplateMeta;
+    initialCardName?: string;
+  }>({ open: false, mode: 'create' });
+  const idCardModalOpen = idCardModalState.open;
+  const setIdCardModalOpen = useCallback((open: boolean) => {
+    setIdCardModalState((prev) => ({ ...prev, open, mode: 'create' }));
+  }, []);
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
 
   // Word Processor & Document Editing State
@@ -284,6 +336,7 @@ export default function App() {
   const [helperBusy, setHelperBusy] = useState(false);
   const [helperPendingEdit, setHelperPendingEdit] =
     useState<HelperPendingEdit | null>(null);
+  const [helperReviewOpen, setHelperReviewOpen] = useState(false);
   const [liveSelectionSnapshot, setLiveSelectionSnapshot] = useState<{
     text: string;
     html: string;
@@ -341,22 +394,45 @@ export default function App() {
   // Apply Dark Mode & Custom Accent Theme CSS Variables
   useEffect(() => {
     const root = document.documentElement;
-    root.classList.toggle('dark', settings.themeMode === 'dark');
-    root.style.setProperty('--layco-accent', settings.accentColor || '#6D28D9');
-    root.style.setProperty(
-      '--layco-accent-2',
-      settings.accentGradientTo || '#7C3AED'
-    );
+    const accent = settings.accentColor || '#6D28D9';
+    const accent2 = settings.accentGradientTo || '#7C3AED';
+    const hexToRgba = (hex: string, alpha: number) => {
+      const clean = hex.replace('#', '');
+      const full = clean.length === 3
+        ? clean.split('').map((c) => c + c).join('')
+        : clean.slice(0, 6);
+      const num = parseInt(full, 16);
+      if (Number.isNaN(num)) return `rgba(109, 40, 217, ${alpha})`;
+      const r = (num >> 16) & 255;
+      const g = (num >> 8) & 255;
+      const b = num & 255;
+      return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+    };
+    const isDark = settings.themeMode === 'dark';
+    root.classList.toggle('dark', isDark);
+    root.style.setProperty('--layco-accent', accent);
+    root.style.setProperty('--layco-accent-2', accent2);
     const bg =
       settings.accentType === 'gradient'
-        ? `linear-gradient(135deg, ${settings.accentColor || '#6D28D9'}, ${settings.accentGradientTo || '#7C3AED'})`
-        : settings.accentColor || '#6D28D9';
+        ? `linear-gradient(135deg, ${accent}, ${accent2})`
+        : accent;
     root.style.setProperty('--layco-accent-bg', bg);
+    root.style.setProperty('--layco-accent-soft', hexToRgba(accent, isDark ? 0.16 : 0.1));
+    root.style.setProperty('--layco-accent-border', hexToRgba(accent, isDark ? 0.42 : 0.28));
+    root.style.setProperty('--layco-accent-ring', hexToRgba(accent, 0.35));
+    root.style.setProperty('--layco-accent-glow', hexToRgba(accent, 0.45));
+    const strength =
+      settings.dragDropWobbleEnabled === false
+        ? 0
+        : settings.dragDropWobbleStrength ?? 1;
+    root.style.setProperty('--layco-wobble-deg', `${(3 * strength).toFixed(2)}deg`);
   }, [
     settings.themeMode,
     settings.accentType,
     settings.accentColor,
     settings.accentGradientTo,
+    settings.dragDropWobbleEnabled,
+    settings.dragDropWobbleStrength,
   ]);
 
   // Synchronize customized SVG cursors across document & tools
@@ -472,19 +548,75 @@ export default function App() {
     };
   }, [currentProject?.id]);
 
-  // Project mutation helper with Undo stack
+  const resetProjectHistory = useCallback((project: PrintProject | null) => {
+    textUndoBurstRef.current = { key: '', lastAt: 0 };
+    setDocHistory({ past: [], present: project, future: [] });
+  }, []);
+
+  const patchProjectSilent = useCallback(
+    (updater: (prev: PrintProject) => PrintProject) => {
+      setDocHistory((h) => {
+        if (!h.present) return h;
+        const next = updater(h.present);
+        if (next === h.present) return h;
+        return { ...h, present: next };
+      });
+    },
+    []
+  );
+
+  // Project mutation helper with atomic Undo stack
   const commitProjectChange = useCallback(
     (updater: (prev: PrintProject) => PrintProject, recordUndo = true) => {
-      setCurrentProject((prev) => {
-        if (!prev) return prev;
-        if (recordUndo) {
-          setHistoryPast((past) => [...past.slice(-34), prev]);
-          setHistoryFuture([]);
-        }
-        const next = updater(prev);
-        return {
-          ...next,
+      if (recordUndo) {
+        textUndoBurstRef.current = { key: '', lastAt: 0 };
+      }
+      setDocHistory((h) => {
+        if (!h.present) return h;
+        const nextRaw = updater(h.present);
+        const next: PrintProject = {
+          ...nextRaw,
           updatedAt: Date.now(),
+        };
+        if (!recordUndo) {
+          return { ...h, present: next };
+        }
+        return {
+          past: [...h.past.slice(-49), h.present],
+          present: next,
+          future: [],
+        };
+      });
+    },
+    []
+  );
+
+  // Burst-grouped Undo recording for typing in document body or text boxes
+  const commitTextChangeBurst = useCallback(
+    (burstKey: string, updater: (prev: PrintProject) => PrintProject) => {
+      const now = Date.now();
+      const burst = textUndoBurstRef.current;
+      const startNewStep = burst.key !== burstKey || now - burst.lastAt > 600;
+      textUndoBurstRef.current = { key: burstKey, lastAt: now };
+
+      setDocHistory((h) => {
+        if (!h.present) return h;
+        const nextRaw = updater(h.present);
+        if (nextRaw === h.present) return h;
+        const next: PrintProject = {
+          ...nextRaw,
+          updatedAt: Date.now(),
+        };
+        if (startNewStep) {
+          return {
+            past: [...h.past.slice(-49), h.present],
+            present: next,
+            future: [],
+          };
+        }
+        return {
+          ...h,
+          present: next,
         };
       });
     },
@@ -500,7 +632,7 @@ export default function App() {
         lastAutoSavedAt: Date.now(),
       };
       await saveProject(stamped);
-      setCurrentProject(stamped);
+      patchProjectSilent(() => stamped);
       setProjects((prev) =>
         prev.map((p) => (p.id === stamped.id ? stamped : p))
       );
@@ -509,15 +641,29 @@ export default function App() {
     } catch {
       setErrorBanner('No se pudo guardar el proyecto en IndexedDB.');
     }
-  }, [currentProject, showToast]);
+  }, [currentProject, patchProjectSilent, showToast]);
 
   const handleUndo = useCallback(() => {
     if (historyPast.length === 0 || !currentProject) return;
+    textUndoBurstRef.current = { key: '', lastAt: 0 };
     const previous = historyPast[historyPast.length - 1];
-    setHistoryPast((p) => p.slice(0, -1));
-    setHistoryFuture((f) => [currentProject, ...f.slice(0, 34)]);
-    setCurrentProject(previous);
-    setSelectedElementIds([]);
+    setDocHistory((h) => {
+      if (h.past.length === 0 || !h.present) return h;
+      const prevProj = h.past[h.past.length - 1];
+      return {
+        past: h.past.slice(0, -1),
+        present: prevProj,
+        future: [h.present, ...h.future.slice(0, 49)],
+      };
+    });
+    const prevPage =
+      previous.pages.find((pg) => pg.id === previous.activePageId) ??
+      previous.pages[0];
+    setSelectedElementIds((prevIds) =>
+      prevPage
+        ? prevIds.filter((id) => prevPage.elements.some((el) => el.id === id))
+        : []
+    );
     if (textEditingTarget !== 'none' && textEditingTarget !== 'document') {
       const stillExists = previous.pages.some((pg) =>
         pg.elements.some((el) => el.id === textEditingTarget)
@@ -528,11 +674,24 @@ export default function App() {
 
   const handleRedo = useCallback(() => {
     if (historyFuture.length === 0 || !currentProject) return;
+    textUndoBurstRef.current = { key: '', lastAt: 0 };
     const next = historyFuture[0];
-    setHistoryFuture((f) => f.slice(1));
-    setHistoryPast((p) => [...p.slice(-34), currentProject]);
-    setCurrentProject(next);
-    setSelectedElementIds([]);
+    setDocHistory((h) => {
+      if (h.future.length === 0 || !h.present) return h;
+      const nextProj = h.future[0];
+      return {
+        past: [...h.past.slice(-49), h.present],
+        present: nextProj,
+        future: h.future.slice(1),
+      };
+    });
+    const nextPage =
+      next.pages.find((pg) => pg.id === next.activePageId) ?? next.pages[0];
+    setSelectedElementIds((prevIds) =>
+      nextPage
+        ? prevIds.filter((id) => nextPage.elements.some((el) => el.id === id))
+        : []
+    );
     if (textEditingTarget !== 'none' && textEditingTarget !== 'document') {
       const stillExists = next.pages.some((pg) =>
         pg.elements.some((el) => el.id === textEditingTarget)
@@ -548,34 +707,64 @@ export default function App() {
     preset: PaperPresetId;
     orientation: PaperOrientation;
     templateId?: string;
+    savedTemplate?: SavedTemplate;
+    marginMm?: number;
     customWidthMm?: number;
     customHeightMm?: number;
+    customization?: TemplateCustomizationOptions;
   }) => {
-    const pages = options.templateId
-      ? buildProjectPagesFromStarterTemplate(options.templateId, {
+    const resolvedMargin = options.marginMm ?? settings.defaultMarginMm;
+    let pages: PageDocument[];
+    if (
+      options.savedTemplate?.kind === 'project' &&
+      options.savedTemplate.projectPages &&
+      options.savedTemplate.projectPages.length > 0
+    ) {
+      pages = options.savedTemplate.projectPages.map((pg, idx) => ({
+        ...pg,
+        id: crypto.randomUUID(),
+        title: pg.title || `Página ${idx + 1}`,
+        elements: pg.elements.map((el) => ({ ...el, id: crypto.randomUUID() })),
+        documentContent: pg.documentContent
+          ? { ...pg.documentContent }
+          : undefined,
+        marginsMm: { ...pg.marginsMm },
+        backgroundFill: pg.backgroundFill ? { ...pg.backgroundFill } : undefined,
+      }));
+    } else if (options.templateId) {
+      pages = buildProjectPagesFromStarterTemplate(
+        options.templateId,
+        {
           preset: options.preset,
           orientation: options.orientation,
-          marginMm: settings.defaultMarginMm,
+          marginMm: resolvedMargin,
           spacingMm: settings.defaultSpacingMm,
           customWidthMm: options.customWidthMm,
           customHeightMm: options.customHeightMm,
-        })
-      : [
-          createDefaultPage(1, {
-            preset: options.preset,
-            orientation: options.orientation,
-            marginMm: settings.defaultMarginMm,
-            spacingMm: settings.defaultSpacingMm,
-            customWidthMm: options.customWidthMm,
-            customHeightMm: options.customHeightMm,
-          }),
-        ];
+        },
+        options.customization
+      );
+    } else {
+      pages = [
+        createDefaultPage(1, {
+          preset: options.preset,
+          orientation: options.orientation,
+          marginMm: resolvedMargin,
+          spacingMm: settings.defaultSpacingMm,
+          customWidthMm: options.customWidthMm,
+          customHeightMm: options.customHeightMm,
+        }),
+      ];
+    }
     const now = Date.now();
     const project: PrintProject = {
       id: crypto.randomUUID(),
       name: options.name,
       clientName: options.clientName,
-      unit: settings.defaultUnit,
+      unit: options.savedTemplate?.unit ?? settings.defaultUnit,
+      headerFooter: options.savedTemplate?.headerFooter
+        ? { ...options.savedTemplate.headerFooter }
+        : undefined,
       pages,
       activePageId: pages[0].id,
       createdAt: now,
@@ -585,12 +774,20 @@ export default function App() {
 
     await saveProject(project);
     setProjects((prev) => [project, ...prev]);
-    setCurrentProject(project);
-    setHistoryPast([]);
-    setHistoryFuture([]);
+    resetProjectHistory(project);
     setSelectedElementIds([]);
     setEditingVectorElementId(null);
     setView('editor');
+
+    if (options.templateId === 'label-tag') {
+      setLabelEditorOpen(true);
+    } else if (options.templateId === 'grid-3x3') {
+      setGridWizardState({ open: true, gridType: '3x3' });
+    } else if (options.templateId === 'grid-6x1') {
+      setGridWizardState({ open: true, gridType: '6x1' });
+    } else if (options.templateId === 'id-card-cr80') {
+      setIdCardModalOpen(true);
+    }
   };
 
   const handleOpenProject = (projectId: string) => {
@@ -599,9 +796,7 @@ export default function App() {
       setErrorBanner('No se encontró el proyecto seleccionado.');
       return;
     }
-    setCurrentProject(found);
-    setHistoryPast([]);
-    setHistoryFuture([]);
+    resetProjectHistory(found);
     setSelectedElementIds([]);
     setDrawingTool('select');
     setView('editor');
@@ -629,11 +824,56 @@ export default function App() {
     setProjects((prev) => [copy, ...prev]);
   };
 
+  const handleConvertProjectToTemplate = async (targetProj?: PrintProject) => {
+    const src = targetProj ?? currentProject;
+    if (!src) return;
+    const clonedPages: PageDocument[] = src.pages.map((pg) => ({
+      ...pg,
+      id: crypto.randomUUID(),
+      elements: pg.elements.map((el) => ({ ...el, id: crypto.randomUUID() })),
+      documentContent: pg.documentContent ? { ...pg.documentContent } : undefined,
+      marginsMm: { ...pg.marginsMm },
+      backgroundFill: pg.backgroundFill ? { ...pg.backgroundFill } : undefined,
+    }));
+    const first = clonedPages[0];
+    const tpl: SavedTemplate = {
+      id: crypto.randomUUID(),
+      name: src.name,
+      description: `${clonedPages.length} ${
+        clonedPages.length === 1 ? 'página' : 'páginas'
+      } · ${first?.paperPreset ?? 'A4'} ${
+        first?.orientation === 'horizontal' ? 'Horizontal' : 'Vertical'
+      }`,
+      category: 'personalizada',
+      kind: 'project',
+      unit: src.unit,
+      headerFooter: src.headerFooter ? { ...src.headerFooter } : undefined,
+      projectPages: clonedPages,
+      thumbnailDataUrl: first?.thumbnailDataUrl,
+      config: {
+        presetId: 'custom',
+        name: src.name,
+        columns: 1,
+        rows: 1,
+        spacingMm: first?.spacingMm ?? 4,
+        fillCrop: true,
+        autoRotateToMatchCell: false,
+        distribution: 'horizontal',
+        alignment: 'center',
+        groupSyncEnabled: false,
+      },
+      createdAt: Date.now(),
+    };
+    await saveCustomTemplate(tpl);
+    setSavedTemplates((prev) => [tpl, ...prev]);
+    showToast(`«${src.name}» guardado en Mis plantillas.`);
+  };
+
   const handleDeleteProject = async (projectId: string) => {
     await deleteProject(projectId);
     setProjects((prev) => prev.filter((p) => p.id !== projectId));
     if (currentProject?.id === projectId) {
-      setCurrentProject(null);
+      resetProjectHistory(null);
       setView('projects');
     }
   };
@@ -665,7 +905,7 @@ export default function App() {
       const latestAssets = await listImageAssets();
       setAssets(latestAssets);
       setProjects((prev) => [restored, ...prev]);
-      setCurrentProject(restored);
+      resetProjectHistory(restored);
       setView('editor');
     } catch (err) {
       setErrorBanner(
@@ -726,10 +966,81 @@ export default function App() {
     [activePage, commitProjectChange, showToast]
   );
 
+  const findCuadroElementAtPoint = useCallback(
+    (page: PageDocument, xMm: number, yMm: number): PageShapeElement | null => {
+      for (let i = page.elements.length - 1; i >= 0; i--) {
+        const el = page.elements[i];
+        if (!isShapeElement(el) || el.visible === false) continue;
+        if (!isCuadroShape(el.shapeType) && !el.imageFill) continue;
+        const rad = (-el.angle * Math.PI) / 180;
+        const dx = xMm - el.centerXMm;
+        const dy = yMm - el.centerYMm;
+        const lx = dx * Math.cos(rad) - dy * Math.sin(rad);
+        const ly = dx * Math.sin(rad) + dy * Math.cos(rad);
+        if (Math.abs(lx) <= el.widthMm / 2 && Math.abs(ly) <= el.heightMm / 2) {
+          return el;
+        }
+      }
+      return null;
+    },
+    []
+  );
+
+  const assignAssetToCuadro = useCallback(
+    (pageId: string, shapeId: string, assetId: string) => {
+      commitProjectChange((prev) => ({
+        ...prev,
+        pages: prev.pages.map((p) =>
+          p.id === pageId
+            ? {
+                ...p,
+                elements: p.elements.map((el) =>
+                  el.id === shapeId && isShapeElement(el)
+                    ? {
+                        ...el,
+                        imageFill: {
+                          assetId,
+                          fit: el.imageFill?.fit ?? 'cover',
+                          offsetX: 0,
+                          offsetY: 0,
+                          zoom: 1,
+                          rotationDeg: 0,
+                          flipX: false,
+                          flipY: false,
+                        },
+                      }
+                    : el
+                ),
+              }
+            : p
+        ),
+      }));
+      setSelectedElementIds([shapeId]);
+      showToast('Imagen colocada dentro del cuadro.');
+    },
+    [commitProjectChange, showToast]
+  );
+
+  const handleImportCuadroImageFile = useCallback(
+    async (shapeId: string, file: File) => {
+      if (!activePage) return;
+      const { imported, errors } = await importImageFiles([file]);
+      if (errors.length > 0) setErrorBanner(errors.join(' '));
+      if (imported.length === 0) return;
+      const refreshed = await listImageAssets();
+      setAssets(refreshed);
+      assignAssetToCuadro(activePage.id, shapeId, imported[0].id);
+    },
+    [activePage, assignAssetToCuadro]
+  );
+
   // Unified Import: Word (.docx), PDF (with OCR fallback), TXT or Image files
   const handleImportDocumentFiles = async (
     files: File[],
-    options?: { forceNewProject?: boolean }
+    options?: {
+      forceNewProject?: boolean;
+      dropTarget?: { xMm: number; yMm: number; pageId: string };
+    }
   ) => {
     if (files.length === 0) return;
 
@@ -752,8 +1063,34 @@ export default function App() {
       }
     }
 
-    if (imageFiles.length > 0 && currentProject && activePage && view === 'editor') {
-      await handleImportImageFiles(imageFiles);
+    if (imageFiles.length > 0 && currentProject && view === 'editor') {
+      const targetPage =
+        (options?.dropTarget?.pageId
+          ? currentProject.pages.find((p) => p.id === options.dropTarget?.pageId)
+          : undefined) ?? activePage;
+      const hitCuadro =
+        targetPage && options?.dropTarget
+          ? findCuadroElementAtPoint(
+              targetPage,
+              options.dropTarget.xMm,
+              options.dropTarget.yMm
+            )
+          : null;
+
+      if (targetPage && hitCuadro) {
+        const { imported, errors } = await importImageFiles([imageFiles[0]]);
+        if (errors.length > 0) setErrorBanner(errors.join(' '));
+        if (imported.length > 0) {
+          const refreshed = await listImageAssets();
+          setAssets(refreshed);
+          assignAssetToCuadro(targetPage.id, hitCuadro.id, imported[0].id);
+        }
+        if (imageFiles.length > 1) {
+          await handleImportImageFiles(imageFiles.slice(1));
+        }
+      } else if (activePage) {
+        await handleImportImageFiles(imageFiles);
+      }
     }
 
     if (docFiles.length === 0) return;
@@ -789,9 +1126,7 @@ export default function App() {
           const latestAssets = await listImageAssets();
           setAssets(latestAssets);
           setProjects((prev) => [newProj, ...prev]);
-          setCurrentProject(newProj);
-          setHistoryPast([]);
-          setHistoryFuture([]);
+          resetProjectHistory(newProj);
           setSelectedElementIds([]);
           setTextEditingTarget('none');
           setEditingVectorElementId(null);
@@ -985,35 +1320,18 @@ export default function App() {
     }
   };
 
-  // Clean Clipboard Reader (no nagging errors when empty)
+  // Clean Clipboard Reader (always pastes images as free-floating movable overlays)
   const handlePasteSystemClipboard = useCallback(async () => {
     try {
       const imported = await readImagesFromSystemClipboard();
       if (imported.length > 0) {
         const refreshed = await listImageAssets();
         setAssets(refreshed);
-        if (textEditingTarget === 'document' && richTextApiRef.current) {
-          const first = imported[0];
-          const url = await getAssetObjectUrl(first.id);
-          if (url) {
-            const wMm = Math.min(115, Math.max(25, (first.widthPx * 25.4) / 96));
-            const hMm = wMm * (first.heightPx / Math.max(1, first.widthPx));
-            richTextApiRef.current.insertInlineImage(
-              url,
-              Number(wMm.toFixed(1)),
-              Number(hMm.toFixed(1)),
-              first.id,
-              first.name
-            );
-            if (imported.length > 1) {
-              insertAssetsIntoProject(imported.slice(1));
-            }
-          } else {
-            insertAssetsIntoProject(imported);
-          }
-        } else {
-          insertAssetsIntoProject(imported);
+        if (textEditingTarget !== 'none') {
+          setTextEditingTarget('none');
+          setDrawingTool('select');
         }
+        insertAssetsIntoProject(imported);
         return;
       }
     } catch {
@@ -1081,29 +1399,12 @@ export default function App() {
         );
         const refreshed = await listImageAssets();
         setAssets(refreshed);
-        if (textEditingTarget === 'document' && richTextApiRef.current) {
-          const url = await getAssetObjectUrl(asset.id);
-          if (url) {
-            const wMm = Math.min(115, Math.max(25, (asset.widthPx * 25.4) / 96));
-            const hMm = wMm * (asset.heightPx / Math.max(1, asset.widthPx));
-            richTextApiRef.current.insertInlineImage(
-              url,
-              Number(wMm.toFixed(1)),
-              Number(hMm.toFixed(1)),
-              asset.id,
-              asset.name
-            );
-          } else {
-            insertAssetsIntoProject([asset]);
-          }
-        } else {
-          insertAssetsIntoProject([asset]);
-        }
+        insertAssetsIntoProject([asset]);
       } catch {
         // Ignore unreadable paste blob
       }
     },
-    [insertAssetsIntoProject, textEditingTarget]
+    [insertAssetsIntoProject]
   );
 
   const persistCustomShapeOrDrawing = useCallback(
@@ -1174,6 +1475,33 @@ export default function App() {
       }));
     },
     [activePage, commitProjectChange, persistCustomShapeOrDrawing]
+  );
+
+  const handleSyncTemplateGroupSize = useCallback(
+    (groupId: string, widthScaleRatio: number, heightScaleRatio: number) => {
+      commitProjectChange((prev) => ({
+        ...prev,
+        pages: prev.pages.map((p) => {
+          if (p.id === activePage?.id) return p;
+          const hasGroup = p.elements.some((e) => e.templateGroupId === groupId);
+          if (!hasGroup) return p;
+          return {
+            ...p,
+            elements: p.elements.map((el) => {
+              if (el.templateGroupId === groupId && !el.anchoring?.lockSize) {
+                return {
+                  ...el,
+                  widthMm: Number(Math.max(2, el.widthMm * widthScaleRatio).toFixed(2)),
+                  heightMm: Number(Math.max(2, el.heightMm * heightScaleRatio).toFixed(2)),
+                };
+              }
+              return el;
+            }),
+          };
+        }),
+      }));
+    },
+    [activePage?.id, commitProjectChange]
   );
 
   const handleCopySelected = useCallback(() => {
@@ -1784,6 +2112,8 @@ export default function App() {
       if (!activePage) return;
       const def = SHAPE_CATALOG.find((s) => s.shapeType === shapeType);
       const isLine = isLineLikeShape(shapeType);
+      const isMarco = isMarcoShape(shapeType);
+      const isCuadro = isCuadroShape(shapeType);
       const isSquareOrCircle =
         shapeType === 'square' || shapeType === 'circle' || shapeType === 'star';
 
@@ -1803,21 +2133,38 @@ export default function App() {
         visible: true,
         fill: {
           ...activeFill,
-          type: isLine ? 'none' : activeFill.type,
+          type:
+            isLine || isMarco || (isCuadro && shapeType !== 'cuadro-polaroid')
+              ? 'none'
+              : isCuadro
+                ? 'solid'
+                : activeFill.type,
           color: isLine
             ? drawingColor
-            : activeFill.color || settings.accentColor || '#2563EB',
+            : isCuadro
+              ? '#FFFFFF'
+              : activeFill.color || settings.accentColor || '#2563EB',
           secondaryColor:
             activeFill.secondaryColor || settings.accentGradientTo || '#0EA5E9',
           opacity: drawingOpacity,
         },
         stroke: {
           enabled: true,
-          color: drawingColor,
-          widthMm: Math.max(0.4, drawingWidthMm),
-          style: shapeType === 'dashed-line' ? 'dashed' : drawingStrokeStyle,
+          color: isCuadro
+            ? shapeType === 'cuadro-polaroid'
+              ? '#CBD5E1'
+              : '#64748B'
+            : isMarco
+              ? settings.accentColor || '#1E293B'
+              : drawingColor,
+          widthMm: isCuadro ? 0.6 : isMarco ? 1.2 : Math.max(0.4, drawingWidthMm),
+          style:
+            shapeType === 'dashed-line' || shapeType === 'marco-punteado'
+              ? 'dashed'
+              : drawingStrokeStyle,
         },
-        cornerRadiusMm: shapeType === 'rect' ? 3 : 0,
+        cornerRadiusMm:
+          shapeType === 'rect' ? 3 : shapeType === 'cuadro-redondeado' ? 5 : 0,
         lockAspectRatio: isSquareOrCircle,
       };
 
@@ -1839,48 +2186,112 @@ export default function App() {
     ]
   );
 
-  // Insert Vector Shape or Decorative Line directly centered
-  const handleInsertShape = (shapeType: ShapeKind) => {
-    if (!activePage) return;
-    const def = SHAPE_CATALOG.find((s) => s.shapeType === shapeType);
-    const isLine = isLineLikeShape(shapeType);
-    const isSquareOrCircle =
-      shapeType === 'square' || shapeType === 'circle' || shapeType === 'star';
+  // Insert Vector Shape, Decorative Frame (Marco), Image Clip Frame (Cuadro), or Line
+  const handleInsertShape = useCallback(
+    (shapeType: ShapeKind, dropCenter?: { xMm: number; yMm: number }) => {
+      if (!activePage) return;
+      const def = SHAPE_CATALOG.find((s) => s.shapeType === shapeType);
+      const isLine = isLineLikeShape(shapeType);
+      const isMarco = isMarcoShape(shapeType);
+      const isCuadro = isCuadroShape(shapeType);
+      const isSquareOrCircle =
+        shapeType === 'square' || shapeType === 'circle' || shapeType === 'star';
 
-    const el: PageShapeElement = {
-      kind: 'shape',
-      id: crypto.randomUUID(),
-      name: def?.label ?? 'Forma',
-      shapeType,
-      centerXMm: Number((activePage.widthMm / 2).toFixed(2)),
-      centerYMm: Number((activePage.heightMm / 2).toFixed(2)),
-      widthMm: isLine ? 90 : isSquareOrCircle ? 44 : 56,
-      heightMm: isLine ? 8 : isSquareOrCircle ? 44 : 38,
-      angle: 0,
-      opacity: drawingOpacity,
-      visible: true,
-      fill: {
-        type: isLine ? 'none' : 'solid',
-        color: isLine ? drawingColor : settings.accentColor || '#2563EB',
-        secondaryColor: settings.accentGradientTo || '#0EA5E9',
-        angle: 45,
+      const widthMm = isLine
+        ? 90
+        : isMarco
+          ? shapeType === 'marco-polaroid'
+            ? 54
+            : 68
+          : isCuadro
+            ? shapeType === 'cuadro-polaroid'
+              ? 54
+              : 52
+            : isSquareOrCircle
+              ? 44
+              : 56;
+      const heightMm = isLine
+        ? 8
+        : isMarco
+          ? shapeType === 'marco-polaroid'
+            ? 66
+            : 52
+          : isCuadro
+            ? shapeType === 'cuadro-polaroid'
+              ? 66
+              : 52
+            : isSquareOrCircle
+              ? 44
+              : 38;
+
+      const cx = Number(
+        (dropCenter?.xMm ?? activePage.widthMm / 2).toFixed(2)
+      );
+      const cy = Number(
+        (dropCenter?.yMm ?? activePage.heightMm / 2).toFixed(2)
+      );
+
+      const el: PageShapeElement = {
+        kind: 'shape',
+        id: crypto.randomUUID(),
+        name: def?.label ?? 'Forma',
+        shapeType,
+        centerXMm: cx,
+        centerYMm: cy,
+        widthMm,
+        heightMm,
+        angle: 0,
         opacity: drawingOpacity,
-      },
-      stroke: {
-        enabled: true,
-        color: '#1E293B',
-        widthMm: isLine ? 1 : 0.8,
-        style: shapeType === 'dashed-line' ? 'dashed' : drawingStrokeStyle,
-      },
-      cornerRadiusMm: shapeType === 'rect' ? 3 : 0,
-      lockAspectRatio: isSquareOrCircle,
-    };
+        visible: true,
+        fill: {
+          type:
+            isLine || isMarco || (isCuadro && shapeType !== 'cuadro-polaroid')
+              ? 'none'
+              : 'solid',
+          color: isLine
+            ? drawingColor
+            : isCuadro
+              ? '#FFFFFF'
+              : settings.accentColor || '#2563EB',
+          secondaryColor: settings.accentGradientTo || '#0EA5E9',
+          angle: 45,
+          opacity: drawingOpacity,
+        },
+        stroke: {
+          enabled: true,
+          color: isCuadro
+            ? shapeType === 'cuadro-polaroid'
+              ? '#CBD5E1'
+              : '#64748B'
+            : isMarco
+              ? settings.accentColor || '#1E293B'
+              : '#1E293B',
+          widthMm: isCuadro ? 0.6 : isMarco ? 1.2 : isLine ? 1 : 0.8,
+          style:
+            shapeType === 'dashed-line' || shapeType === 'marco-punteado'
+              ? 'dashed'
+              : drawingStrokeStyle,
+        },
+        cornerRadiusMm:
+          shapeType === 'rect' ? 3 : shapeType === 'cuadro-redondeado' ? 5 : 0,
+        lockAspectRatio: isSquareOrCircle,
+      };
 
-    updateActivePageElements([...activePage.elements, el]);
-    setSelectedElementIds([el.id]);
-    setPendingShapeToDraw(null);
-    setDrawingTool('select');
-  };
+      updateActivePageElements([...activePage.elements, el]);
+      setSelectedElementIds([el.id]);
+      setPendingShapeToDraw(null);
+      setDrawingTool('select');
+    },
+    [
+      activePage,
+      drawingColor,
+      drawingOpacity,
+      drawingStrokeStyle,
+      settings.accentColor,
+      settings.accentGradientTo,
+      updateActivePageElements,
+    ]
+  );
 
   // Insert SVG Icon, Symbol or Emoji
   const handleInsertIcon = (
@@ -1996,174 +2407,189 @@ export default function App() {
   );
 
   const handleInsertTextPreset = useCallback(
-    (presetId: string) => {
+    (presetId: string, dropCenter?: { xMm: number; yMm: number }) => {
       if (!activePage) return;
-      const cx = Number((activePage.widthMm / 2).toFixed(2));
-      const cy = Number((activePage.heightMm / 2).toFixed(2));
-      const baseBorder = {
-        enabled: false,
-        color: '#DDD6FE',
-        widthMm: 0.4,
-        style: 'solid' as const,
-      };
-      let boxW = 110;
-      let boxH = 30;
-      let name = 'Texto prearmado';
-      let html = createDefaultTextBoxHtml();
-      let backgroundColor = 'transparent';
-      let border = baseBorder;
-      let cornerRadiusMm = 0;
-      let paddingMm = 3;
-      let verticalAlign: 'top' | 'middle' | 'bottom' = 'top';
+      const cx = Number((dropCenter?.xMm ?? activePage.widthMm / 2).toFixed(2));
+      const cy = Number((dropCenter?.yMm ?? activePage.heightMm / 2).toFixed(2));
+      const accent = settings.accentColor || '#6D28D9';
 
-      switch (presetId) {
-        case 'banner-title':
-          boxW = Math.min(165, Math.max(90, activePage.widthMm - 30));
-          boxH = 34;
-          name = 'Banner título';
-          backgroundColor = settings.accentColor || '#6D28D9';
-          cornerRadiusMm = 4;
-          paddingMm = 5;
-          verticalAlign = 'middle';
-          html =
-            '<p style="text-align: center;"><span style="font-family: Arial, sans-serif; font-size: 24pt; color: #FFFFFF;"><strong>TÍTULO PRINCIPAL</strong></span></p><p style="text-align: center;"><span style="font-family: Arial, sans-serif; font-size: 12pt; color: #EDE9FE;">Subtítulo o eslogan descriptivo de presentación</span></p>';
-          break;
-        case 'info-card':
-          boxW = 120;
-          boxH = 44;
-          name = 'Tarjeta informativa';
-          backgroundColor = '#FAF9FE';
-          border = { enabled: true, color: '#C4B5FD', widthMm: 0.6, style: 'solid' };
-          cornerRadiusMm = 4;
-          paddingMm = 5;
-          html =
-            '<p><span style="font-family: Arial, sans-serif; font-size: 16pt; color: #5B21B6;"><strong>Título de tarjeta</strong></span></p><p><span style="font-family: Arial, sans-serif; font-size: 12pt; color: #1E293B;">Escribe aquí los detalles clave, horarios o instrucciones destacadas para imprimir.</span></p>';
-          break;
-        case 'pill-badge':
-          boxW = 72;
-          boxH = 18;
-          name = 'Insignia / Píldora';
-          backgroundColor = '#EDE9FE';
-          border = { enabled: true, color: '#6D28D9', widthMm: 0.6, style: 'solid' };
-          cornerRadiusMm = 9;
-          paddingMm = 2.5;
-          verticalAlign = 'middle';
-          html =
-            '<p style="text-align: center;"><span style="font-family: Arial, sans-serif; font-size: 13pt; color: #5B21B6;"><strong>ETIQUETA DESTACADA</strong></span></p>';
-          break;
-        case 'callout-quote':
-          boxW = 130;
-          boxH = 36;
-          name = 'Cita destacada';
-          backgroundColor = '#F5F3FF';
-          border = { enabled: true, color: '#6D28D9', widthMm: 0.8, style: 'solid' };
-          cornerRadiusMm = 3;
-          paddingMm = 5;
-          verticalAlign = 'middle';
-          html =
-            '<p><span style="font-family: Arial, sans-serif; font-size: 14pt; color: #1E1B4B;"><em>“Una idea bien impresa comunica con claridad desde el primer vistazo.”</em></span></p><p style="text-align: right;"><span style="font-family: Arial, sans-serif; font-size: 11pt; color: #6D28D9;"><strong>— Autor / Referencia</strong></span></p>';
-          break;
-        case 'address':
-          boxW = 120;
-          boxH = 32;
-          name = 'Dirección y contacto';
-          html =
-            '<p><span style="font-family: Arial, sans-serif; font-size: 13pt; color: #000000;"><strong>Dirección y Contacto</strong></span></p><p><span style="font-family: Arial, sans-serif; font-size: 11pt; color: #334155;">Av. Reforma 250, Col. Centro · C.P. 06600</span></p><p><span style="font-family: Arial, sans-serif; font-size: 11pt; color: #334155;">Tel. (55) 1234-5678 · contacto@empresa.com</span></p>';
-          break;
-        case 'name-role':
-          boxW = 110;
-          boxH = 26;
-          name = 'Nombre y cargo';
-          html =
-            '<p><span style="font-family: Arial, sans-serif; font-size: 20pt; color: #000000;"><strong>María Fernanda López</strong></span></p><p><span style="font-family: Arial, sans-serif; font-size: 13pt; color: #475569;">Directora Creativa · Departamento de Diseño</span></p>';
-          break;
-        case 'signature':
-          boxW = 95;
-          boxH = 28;
-          name = 'Bloque de firma';
-          verticalAlign = 'bottom';
-          html =
-            '<p style="text-align: center;"><span style="font-family: Arial, sans-serif; font-size: 12pt; color: #000000;">_______________________________</span></p><p style="text-align: center;"><span style="font-family: Arial, sans-serif; font-size: 12pt; color: #000000;"><strong>Nombre y Firma de Autorización</strong></span></p><p style="text-align: center;"><span style="font-family: Arial, sans-serif; font-size: 10pt; color: #64748B;">Cargo / Fecha</span></p>';
-          break;
-        case 'letter-header':
-          boxW = Math.min(165, Math.max(100, activePage.widthMm - 30));
-          boxH = 36;
-          name = 'Encabezado de carta';
-          html =
-            '<p style="text-align: right;"><span style="font-family: Arial, sans-serif; font-size: 11pt; color: #475569;">Ciudad de México, a 15 de diciembre de 2026</span></p><p><span style="font-family: Arial, sans-serif; font-size: 13pt; color: #000000;"><strong>Asunto:</strong> Carta / Comunicado Oficial</span></p><p><span style="font-family: Arial, sans-serif; font-size: 12pt; color: #1E293B;"><strong>A quien corresponda:</strong></span></p>';
-          break;
-        case 'checklist':
-          boxW = 115;
-          boxH = 40;
-          name = 'Lista de verificación';
-          backgroundColor = '#FFFFFF';
-          border = { enabled: true, color: '#CBD5E1', widthMm: 0.4, style: 'solid' };
-          cornerRadiusMm = 3;
-          paddingMm = 4;
-          html =
-            '<p><span style="font-family: Arial, sans-serif; font-size: 14pt; color: #000000;"><strong>Lista de verificación</strong></span></p><p><span style="font-family: Arial, sans-serif; font-size: 12pt; color: #1E293B;">☐ Revisar ortografía y jerarquía visual</span></p><p><span style="font-family: Arial, sans-serif; font-size: 12pt; color: #1E293B;">☐ Confirmar márgenes de impresión</span></p><p><span style="font-family: Arial, sans-serif; font-size: 12pt; color: #1E293B;">☐ Exportar o imprimir documento</span></p>';
-          break;
-        case 'footer-folio':
-          boxW = Math.min(165, Math.max(100, activePage.widthMm - 30));
-          boxH = 16;
-          name = 'Pie y folio';
-          verticalAlign = 'middle';
-          html =
-            '<p style="text-align: center;"><span style="font-family: Arial, sans-serif; font-size: 10pt; color: #64748B;">Documento oficial · Folio #001 · Uso interno</span></p>';
-          break;
+      const composite = buildCompositeTextPreset(presetId, cx, cy, accent);
+      if (composite.length > 0) {
+        updateActivePageElements([...activePage.elements, ...composite]);
+        setSelectedElementIds(composite.map((el) => el.id));
+        setDrawingTool('select');
+        setTextEditingTarget('none');
+        showToast('Plantilla de texto insertada. Edita sus campos en Propiedades.');
+        return;
       }
 
-      const el: PageTextElement = {
+      const fallbackEl: PageTextElement = {
         kind: 'text',
         id: crypto.randomUUID(),
-        name,
+        name: 'Texto prearmado',
         centerXMm: cx,
         centerYMm: cy,
-        widthMm: Number(boxW.toFixed(2)),
-        heightMm: boxH,
+        widthMm: 110,
+        heightMm: 30,
         angle: 0,
         opacity: 1,
         visible: true,
-        html,
-        backgroundColor,
-        border,
-        cornerRadiusMm,
-        paddingMm,
-        verticalAlign,
+        html: createDefaultTextBoxHtml(),
+        backgroundColor: 'transparent',
+        border: { enabled: false, color: '#DDD6FE', widthMm: 0.4, style: 'solid' },
+        cornerRadiusMm: 0,
+        paddingMm: 3,
+        verticalAlign: 'top',
       };
-      updateActivePageElements([...activePage.elements, el]);
-      setSelectedElementIds([el.id]);
+      updateActivePageElements([...activePage.elements, fallbackEl]);
+      setSelectedElementIds([fallbackEl.id]);
       setDrawingTool('select');
-      setTextEditingTarget(el.id);
+      setTextEditingTarget(fallbackEl.id);
       setTimeout(() => richTextApiRef.current?.focus(), 40);
-      showToast(`${name} insertado en la hoja.`);
+      showToast('Bloque de texto insertado en la hoja.');
     },
     [activePage, settings.accentColor, showToast, updateActivePageElements]
+  );
+
+  const handleDropStudioPayload = useCallback(
+    (
+      payload: Record<string, unknown>,
+      xMm: number,
+      yMm: number,
+      pageId: string
+    ) => {
+      if (!activePage) return;
+      const targetPage =
+        currentProject?.pages.find((p) => p.id === pageId) ?? activePage;
+      if (pageId !== activePage.id) {
+        commitProjectChange(
+          (prev) => ({ ...prev, activePageId: pageId }),
+          false
+        );
+      }
+      const kind = typeof payload.kind === 'string' ? payload.kind : '';
+      if (kind === 'asset-image' && typeof payload.assetId === 'string') {
+        const hitCuadro = findCuadroElementAtPoint(targetPage, xMm, yMm);
+        if (hitCuadro) {
+          assignAssetToCuadro(targetPage.id, hitCuadro.id, payload.assetId);
+          return;
+        }
+        const matchedAsset = assets.find((a) => a.id === payload.assetId);
+        if (matchedAsset) {
+          const base = createInitialElementForPage(
+            matchedAsset,
+            targetPage,
+            targetPage.elements.length
+          );
+          const placed: PageImageElement = {
+            ...base,
+            centerXMm: Number(
+              Math.max(
+                base.widthMm / 2,
+                Math.min(targetPage.widthMm - base.widthMm / 2, xMm)
+              ).toFixed(2)
+            ),
+            centerYMm: Number(
+              Math.max(
+                base.heightMm / 2,
+                Math.min(targetPage.heightMm - base.heightMm / 2, yMm)
+              ).toFixed(2)
+            ),
+          };
+          commitProjectChange((prev) => ({
+            ...prev,
+            pages: prev.pages.map((p) =>
+              p.id === targetPage.id
+                ? { ...p, elements: [...p.elements, placed] }
+                : p
+            ),
+          }));
+          setSelectedElementIds([placed.id]);
+          setDrawingTool('select');
+          return;
+        }
+      }
+      if (kind === 'text-box') {
+        handleInsertTextBoxAt(xMm, yMm);
+        return;
+      }
+      if (kind === 'doc-mode') {
+        handleToggleDocumentBodyMode();
+        return;
+      }
+      if (kind === 'text-preset' && typeof payload.presetId === 'string') {
+        handleInsertTextPreset(payload.presetId, { xMm, yMm });
+        return;
+      }
+      if (kind === 'shape' && typeof payload.shapeType === 'string') {
+        handleInsertShape(payload.shapeType as ShapeKind, { xMm, yMm });
+        return;
+      }
+      if (
+        kind === 'icon' &&
+        typeof payload.iconKey === 'string' &&
+        typeof payload.label === 'string'
+      ) {
+        const iconKind =
+          payload.iconKind === 'emoji' || payload.iconKind === 'symbol'
+            ? payload.iconKind
+            : 'svg';
+        handleInsertIcon(iconKind, payload.iconKey, payload.label);
+        return;
+      }
+      if (kind === 'tool' && typeof payload.tool === 'string') {
+        if (payload.tool === 'text') {
+          handleInsertTextBoxAt(xMm, yMm);
+        } else {
+          setDrawingTool(payload.tool as DrawingTool);
+        }
+      }
+    },
+    [
+      activePage,
+      assets,
+      assignAssetToCuadro,
+      commitProjectChange,
+      currentProject?.pages,
+      findCuadroElementAtPoint,
+      handleInsertIcon,
+      handleInsertShape,
+      handleInsertTextBoxAt,
+      handleInsertTextPreset,
+      handleToggleDocumentBodyMode,
+    ]
   );
 
   const handleChangeDocumentHtml = useCallback(
     (html: string) => {
       if (!activePage) return;
-      commitProjectChange(
-        (prev) => ({
+      if ((activePage.documentContent?.html ?? '') === html) return;
+      commitTextChangeBurst(`doc:${activePage.id}`, (prev) => {
+        const pg = prev.pages.find((p) => p.id === activePage.id);
+        if (pg && (pg.documentContent?.html ?? '') === html) return prev;
+        return {
           ...prev,
           pages: prev.pages.map((p) =>
             p.id === activePage.id
               ? { ...p, documentContent: { enabled: true, html } }
               : p
           ),
-        }),
-        false
-      );
+        };
+      });
     },
-    [activePage, commitProjectChange]
+    [activePage, commitTextChangeBurst]
   );
 
   const handleChangeTextBoxHtml = useCallback(
     (elementId: string, html: string) => {
       if (!activePage) return;
-      commitProjectChange(
-        (prev) => ({
+      const existing = activePage.elements.find((el) => el.id === elementId);
+      if (existing && isTextElement(existing) && existing.html === html) return;
+      commitTextChangeBurst(`tb:${activePage.id}:${elementId}`, (prev) => {
+        const pg = prev.pages.find((p) => p.id === activePage.id);
+        const cur = pg?.elements.find((el) => el.id === elementId);
+        if (!cur || !isTextElement(cur) || cur.html === html) return prev;
+        return {
           ...prev,
           pages: prev.pages.map((p) =>
             p.id === activePage.id
@@ -2177,11 +2603,10 @@ export default function App() {
                 }
               : p
           ),
-        }),
-        false
-      );
+        };
+      });
     },
-    [activePage, commitProjectChange]
+    [activePage, commitTextChangeBurst]
   );
 
   // Direct Writing: Auto-Pagination, Page Breaks, Page Merge, Tables, Image Wrap
@@ -2677,8 +3102,7 @@ export default function App() {
 
   const handleThumbnailGenerated = useCallback(
     (pageId: string, dataUrl: string) => {
-      setCurrentProject((prev) => {
-        if (!prev) return prev;
+      patchProjectSilent((prev) => {
         const target = prev.pages.find((p) => p.id === pageId);
         if (!target || target.thumbnailDataUrl === dataUrl) return prev;
         return {
@@ -2689,7 +3113,7 @@ export default function App() {
         };
       });
     },
-    []
+    [patchProjectSilent]
   );
 
   // Quick Direct PDF Export
@@ -2711,6 +3135,28 @@ export default function App() {
         err instanceof Error
           ? err.message
           : 'Ocurrió un error al exportar el archivo PDF.'
+      );
+    }
+  };
+
+  const handleDirectQuickPrint = async () => {
+    if (!currentProject || currentProject.pages.length === 0) return;
+    try {
+      showToast('Preparando impresión directa...');
+      const res = await triggerFastDirectDomPrint({
+        project: currentProject,
+        pages: currentProject.pages,
+        orientation: activePage?.orientation,
+        quality: 'high',
+      });
+      if (res.usedNativeBridge) {
+        showToast('Documento enviado directamente a impresora.');
+      }
+    } catch (err) {
+      setErrorBanner(
+        err instanceof Error
+          ? err.message
+          : 'No se pudo enviar la impresión directa.'
       );
     }
   };
@@ -2744,7 +3190,7 @@ export default function App() {
       .filter((p) => !p.confirmedPrinted)
       .map((p) => p.pageId);
 
-    setCurrentProject(project);
+    resetProjectHistory(project);
     setResumeJobContext(job);
     setPrintCenterPageIds(
       pendingPageIds.length > 0 ? pendingPageIds : undefined
@@ -2794,6 +3240,14 @@ export default function App() {
 
   const handleSelectDrawingTool = useCallback(
     (nextTool: DrawingTool) => {
+      // Clicking the active non-select tool (e.g. Cubeta) again returns cleanly to Seleccionar
+      // without closing the Dibujar panel.
+      if (nextTool !== 'select' && nextTool === drawingTool) {
+        previousToolRef.current = null;
+        setPendingShapeToDraw(null);
+        setDrawingTool('select');
+        return;
+      }
       if (nextTool === 'eyedropper') {
         if (drawingTool !== 'eyedropper') {
           previousToolRef.current = {
@@ -2850,7 +3304,19 @@ export default function App() {
         if (el.id !== elementId) return el;
         if (isShapeElement(el)) {
           applied = true;
-          const updated = { ...el, fill: fillCopy };
+          const isLine = isLineLikeShape(el.shapeType);
+          const updated: PageShapeElement = isLine
+            ? {
+                ...el,
+                fill: fillCopy,
+                stroke: {
+                  widthMm: el.stroke?.widthMm ?? 0.8,
+                  style: el.stroke?.style ?? 'solid',
+                  enabled: true,
+                  color: fillCopy.type === 'none' ? '#000000' : fillCopy.color,
+                },
+              }
+            : { ...el, fill: fillCopy };
           modifiedTarget = updated;
           return updated;
         }
@@ -2888,7 +3354,7 @@ export default function App() {
       if (fillCopy.type !== 'none') {
         void handleRecordRecentColor(fillCopy.color);
       }
-      showToast('Relleno aplicado.');
+      showToast('Pintado aplicado.');
     },
     [
       activeFill,
@@ -2899,6 +3365,30 @@ export default function App() {
       updateActivePageElements,
     ]
   );
+
+  const handleBucketFillPageBackground = useCallback(() => {
+    if (!activePage) return;
+    const fillCopy: FillStyle = {
+      ...activeFill,
+      stops: activeFill.stops?.map((s) => ({ ...s })),
+    };
+    commitProjectChange((prev) => ({
+      ...prev,
+      pages: prev.pages.map((p) =>
+        p.id === activePage.id ? { ...p, backgroundFill: fillCopy } : p
+      ),
+    }));
+    if (fillCopy.type !== 'none') {
+      void handleRecordRecentColor(fillCopy.color);
+    }
+    showToast('Fondo de hoja pintado.');
+  }, [
+    activeFill,
+    activePage,
+    commitProjectChange,
+    handleRecordRecentColor,
+    showToast,
+  ]);
 
   const handleBucketFloodFillImage = useCallback(
     async (elementId: string, normX: number, normY: number) => {
@@ -3535,6 +4025,7 @@ export default function App() {
       case 'textColor':
       case 'highlightColor':
       case 'paragraphOptions':
+        setHelperOpen(false);
         setRightCollapsed(false);
         break;
       case 'insertLink':
@@ -3607,6 +4098,7 @@ export default function App() {
       case 'openProperties':
       case 'openFormat':
       case 'openBorders':
+        setHelperOpen(false);
         setRightCollapsed(false);
         break;
       case 'flipH':
@@ -3695,6 +4187,28 @@ export default function App() {
         setLeftDrawerOpen(true);
         setLeftTab('elements');
         break;
+      case 'editCardSingle':
+        if (target && isImageElement(target)) {
+          setIdCardModalState({
+            open: true,
+            mode: 'edit-single',
+            targetElementId: target.id,
+            initialMeta: target.cardMeta,
+            initialCardName: target.name.replace(/ - (Frente|Reverso)$/i, ''),
+          });
+        }
+        break;
+      case 'editCardAll':
+        if (target && isImageElement(target)) {
+          setIdCardModalState({
+            open: true,
+            mode: 'edit-all',
+            targetElementId: target.id,
+            initialMeta: target.cardMeta,
+            initialCardName: target.name.replace(/ - (Frente|Reverso)$/i, ''),
+          });
+        }
+        break;
       case 'delete':
         handleDeleteSelected();
         break;
@@ -3725,6 +4239,7 @@ export default function App() {
         }
         setSelectedElementIds([]);
         setTextEditingTarget('none');
+        setHelperOpen(false);
         setRightCollapsed(false);
         break;
       case 'toggleOrientation':
@@ -4202,8 +4717,12 @@ export default function App() {
         };
       }),
     };
-    setHistoryPast((past) => [...past.slice(-34), preAiSnapshot]);
-    setHistoryFuture([]);
+    textUndoBurstRef.current = { key: '', lastAt: 0 };
+    setDocHistory((h) => ({
+      past: [...h.past.slice(-49), preAiSnapshot],
+      present: h.present,
+      future: [],
+    }));
 
     // Ensure final completed state is applied
     if (pending.isAnimating) {
@@ -4411,6 +4930,7 @@ export default function App() {
             }
           : helperSelectionContext;
 
+        const currentHf = normalizeHeaderFooterSettings(currentProject?.headerFooter);
         const resp = await fetch('/api/helper/chat', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -4426,7 +4946,34 @@ export default function App() {
                 activePage.documentContent?.html ?? ''
               ).slice(0, 2500),
               elementCount: activePage.elements.length,
+              skipPageNumbering: Boolean(activePage.skipPageNumbering),
+              customPageNumberOverride: activePage.customPageNumberOverride ?? '',
+              uniqueHeader: Boolean(activePage.uniqueHeader),
+              uniqueFooter: Boolean(activePage.uniqueFooter),
+              marginsMm: activePage.marginsMm,
             },
+            headerFooterContext: {
+              enabled: currentHf.enabled,
+              headerPresetId: currentHf.headerPresetId,
+              headerText: currentHf.header.text,
+              footerText: currentHf.footer.text,
+              showPageNumbers: currentHf.showPageNumbers,
+              pageNumberFormat: currentHf.pageNumberFormat,
+              pageNumberPosition: currentHf.pageNumberPosition,
+              allowDualPageNumber: Boolean(currentHf.allowDualPageNumber),
+              secondaryPageNumberPosition: currentHf.secondaryPageNumberPosition,
+              differentFirstPage: currentHf.differentFirstPage,
+              differentOddEven: currentHf.differentOddEven,
+            },
+            availableHeaderPresets: HEADER_STYLE_PRESETS.map((p) => ({
+              id: p.id,
+              name: p.name,
+            })),
+            availableNumberFormats: PAGE_NUMBER_FORMAT_OPTIONS.map((f) => ({
+              id: f.id,
+              label: f.label,
+              preview: f.preview,
+            })),
             history: helperMessages.slice(-6).map((m) => ({
               role: m.role,
               text: m.text,
@@ -4444,6 +4991,8 @@ export default function App() {
           editTarget?: string;
           updatedHtml?: string;
           elementStylePatch?: HelperStylePatch;
+          headerFooterPatch?: HelperHeaderFooterPatch;
+          pagePatch?: HelperPagePatch;
         };
 
         if (!resp.ok) {
@@ -4463,6 +5012,221 @@ export default function App() {
           chatMode: effectiveChatMode,
         };
         setHelperMessages((prev) => [...prev, assistantMsg]);
+
+        // Apply optional header/footer/numbering & page-level configuration patches immediately
+        if (data.headerFooterPatch || data.pagePatch) {
+          const hfPatch = data.headerFooterPatch;
+          const pgPatch = data.pagePatch;
+          const validFormats = new Set(PAGE_NUMBER_FORMAT_OPTIONS.map((o) => o.id));
+          const validPositions = new Set<PageNumberPosition>([
+            'header-left',
+            'header-center',
+            'header-right',
+            'footer-left',
+            'footer-center',
+            'footer-right',
+          ]);
+
+          const parseCssFill = (
+            rawCss?: string,
+            fallbackColor?: string
+          ): FillStyle | undefined => {
+            const src = (rawCss || fallbackColor || '').trim();
+            if (!src) return undefined;
+            if (/^transparent|none$/i.test(src)) {
+              return { type: 'none', color: '#ffffff', opacity: 0 };
+            }
+            const linearMatch = src.match(/linear-gradient\(([^)]+)\)/i);
+            if (linearMatch) {
+              const parts = linearMatch[1].split(',').map((s) => s.trim());
+              let angle = 135;
+              let colorTokens = parts;
+              const angleMatch = parts[0]?.match(/^(-?\d+(?:\.\d+)?)deg$/i);
+              if (angleMatch) {
+                angle = Number(angleMatch[1]);
+                colorTokens = parts.slice(1);
+              }
+              const hexColors = colorTokens
+                .map((t) => t.match(/#[0-9a-fA-F]{3,8}|rgba?\([^)]+\)/)?.[0])
+                .filter((c): c is string => Boolean(c));
+              if (hexColors.length >= 2) {
+                return {
+                  type: 'linear',
+                  color: hexColors[0],
+                  secondaryColor: hexColors[hexColors.length - 1],
+                  angle,
+                  stops: hexColors.map((color, idx) => ({
+                    color,
+                    offset: idx / (hexColors.length - 1),
+                  })),
+                  opacity: 1,
+                };
+              }
+            }
+            const radialMatch = src.match(/radial-gradient\(([^)]+)\)/i);
+            if (radialMatch) {
+              const hexColors = radialMatch[1]
+                .match(/#[0-9a-fA-F]{3,8}|rgba?\([^)]+\)/g)
+                ?.filter(Boolean);
+              if (hexColors && hexColors.length >= 2) {
+                return {
+                  type: 'radial',
+                  color: hexColors[0],
+                  secondaryColor: hexColors[hexColors.length - 1],
+                  stops: hexColors.map((color, idx) => ({
+                    color,
+                    offset: idx / (hexColors.length - 1),
+                  })),
+                  opacity: 1,
+                };
+              }
+            }
+            const singleHex = src.match(/^#[0-9a-fA-F]{3,8}$/)?.[0];
+            if (singleHex) {
+              return { type: 'solid', color: singleHex, opacity: 1 };
+            }
+            return undefined;
+          };
+
+          commitProjectChange((proj) => {
+            let nextHf = normalizeHeaderFooterSettings(proj.headerFooter);
+            if (hfPatch) {
+              if (hfPatch.headerPresetId) {
+                const preset = HEADER_STYLE_PRESETS.find(
+                  (p) => p.id === hfPatch.headerPresetId
+                );
+                if (preset) {
+                  nextHf = {
+                    ...nextHf,
+                    enabled: true,
+                    headerPresetId: preset.id,
+                    header: { ...nextHf.header, ...preset.header },
+                    footer: { ...nextHf.footer, ...preset.footer },
+                    pageNumberPosition:
+                      preset.pageNumberPosition ?? nextHf.pageNumberPosition,
+                    pageNumberFormat:
+                      preset.pageNumberFormat ?? nextHf.pageNumberFormat,
+                  };
+                }
+              }
+              if (typeof hfPatch.enabled === 'boolean') nextHf.enabled = hfPatch.enabled;
+              if (typeof hfPatch.headerText === 'string') {
+                nextHf.header = { ...nextHf.header, text: hfPatch.headerText };
+              }
+              if (typeof hfPatch.footerText === 'string') {
+                nextHf.footer = { ...nextHf.footer, text: hfPatch.footerText };
+              }
+              if (typeof hfPatch.headerColor === 'string' && hfPatch.headerColor.trim()) {
+                nextHf.header = { ...nextHf.header, color: hfPatch.headerColor.trim() };
+              }
+              if (typeof hfPatch.footerColor === 'string' && hfPatch.footerColor.trim()) {
+                nextHf.footer = { ...nextHf.footer, color: hfPatch.footerColor.trim() };
+              }
+              if (typeof hfPatch.headerFontFamily === 'string' && hfPatch.headerFontFamily.trim()) {
+                nextHf.header = {
+                  ...nextHf.header,
+                  fontFamily: hfPatch.headerFontFamily.trim(),
+                };
+              }
+              if (typeof hfPatch.showPageNumbers === 'boolean') {
+                nextHf.showPageNumbers = hfPatch.showPageNumbers;
+              }
+              if (
+                hfPatch.pageNumberFormat &&
+                validFormats.has(hfPatch.pageNumberFormat as PageNumberFormat)
+              ) {
+                nextHf.pageNumberFormat = hfPatch.pageNumberFormat as PageNumberFormat;
+              }
+              if (
+                hfPatch.pageNumberPosition &&
+                validPositions.has(hfPatch.pageNumberPosition as PageNumberPosition)
+              ) {
+                nextHf.pageNumberPosition =
+                  hfPatch.pageNumberPosition as PageNumberPosition;
+              }
+              if (typeof hfPatch.allowDualPageNumber === 'boolean') {
+                nextHf.allowDualPageNumber = hfPatch.allowDualPageNumber;
+              }
+              if (
+                hfPatch.secondaryPageNumberPosition &&
+                validPositions.has(
+                  hfPatch.secondaryPageNumberPosition as PageNumberPosition
+                )
+              ) {
+                nextHf.secondaryPageNumberPosition =
+                  hfPatch.secondaryPageNumberPosition as PageNumberPosition;
+              }
+              if (typeof hfPatch.differentFirstPage === 'boolean') {
+                nextHf.differentFirstPage = hfPatch.differentFirstPage;
+              }
+              if (typeof hfPatch.differentOddEven === 'boolean') {
+                nextHf.differentOddEven = hfPatch.differentOddEven;
+              }
+            }
+
+            const nextPages = pgPatch
+              ? proj.pages.map((pg) => {
+                  if (pg.id !== activePage.id) return pg;
+                  const parsedBg = parseCssFill(
+                    pgPatch.backgroundFillCss,
+                    pgPatch.backgroundColor
+                  );
+                  const nextMargins: MarginsMm = pgPatch.marginsMm
+                    ? {
+                        top:
+                          typeof pgPatch.marginsMm.top === 'number'
+                            ? Math.max(0, Math.min(60, pgPatch.marginsMm.top))
+                            : pg.marginsMm.top,
+                        right:
+                          typeof pgPatch.marginsMm.right === 'number'
+                            ? Math.max(0, Math.min(60, pgPatch.marginsMm.right))
+                            : pg.marginsMm.right,
+                        bottom:
+                          typeof pgPatch.marginsMm.bottom === 'number'
+                            ? Math.max(0, Math.min(60, pgPatch.marginsMm.bottom))
+                            : pg.marginsMm.bottom,
+                        left:
+                          typeof pgPatch.marginsMm.left === 'number'
+                            ? Math.max(0, Math.min(60, pgPatch.marginsMm.left))
+                            : pg.marginsMm.left,
+                      }
+                    : pg.marginsMm;
+                  return {
+                    ...pg,
+                    ...(parsedBg ? { backgroundFill: parsedBg } : {}),
+                    ...(typeof pgPatch.skipPageNumbering === 'boolean'
+                      ? { skipPageNumbering: pgPatch.skipPageNumbering }
+                      : {}),
+                    ...(typeof pgPatch.customPageNumberOverride === 'string'
+                      ? {
+                          customPageNumberOverride:
+                            pgPatch.customPageNumberOverride.trim() || undefined,
+                        }
+                      : {}),
+                    ...(typeof pgPatch.uniqueHeader === 'boolean'
+                      ? { uniqueHeader: pgPatch.uniqueHeader }
+                      : {}),
+                    ...(typeof pgPatch.customHeader === 'string'
+                      ? { customHeader: pgPatch.customHeader }
+                      : {}),
+                    ...(typeof pgPatch.uniqueFooter === 'boolean'
+                      ? { uniqueFooter: pgPatch.uniqueFooter }
+                      : {}),
+                    ...(typeof pgPatch.customFooter === 'string'
+                      ? { customFooter: pgPatch.customFooter }
+                      : {}),
+                    marginsMm: nextMargins,
+                  };
+                })
+              : proj.pages;
+
+            return {
+              ...proj,
+              ...(hfPatch ? { headerFooter: nextHf } : {}),
+              pages: nextPages,
+            };
+          });
+        }
 
         if (data.hasEdit && data.updatedHtml && data.updatedHtml.trim()) {
           const updatedHtml = data.updatedHtml.trim();
@@ -4563,7 +5327,9 @@ export default function App() {
     },
     [
       activePage,
+      commitProjectChange,
       computeHighlightBoundsMm,
+      currentProject?.headerFooter,
       handleHelperFinalize,
       helperBusy,
       helperChatMode,
@@ -4640,10 +5406,19 @@ export default function App() {
 
   const handleHelperApplyVisionLayers = useCallback(
     (layers: HelperVisionLayerDto[], summary: string) => {
-      if (!activePage || layers.length === 0) return;
+      if (!activePage || !currentProject || layers.length === 0) return;
       if (helperPendingEdit) {
         handleHelperFinalize();
       }
+
+      const targetPage = createDefaultPage(currentProject.pages.length + 1, {
+        preset: activePage.paperPreset,
+        orientation: activePage.orientation,
+        marginMm: activePage.marginsMm.top ?? settings.defaultMarginMm,
+        spacingMm: activePage.spacingMm,
+      });
+      targetPage.title = `Reconstrucción IA · Pág. ${currentProject.pages.length + 1}`;
+      targetPage.documentContent = { enabled: false, html: '<p><br></p>' };
 
       const validShapeSet = new Set<ShapeKind>([
         'rect',
@@ -4657,24 +5432,24 @@ export default function App() {
       const builtLayers: PageElement[] = layers.map((layer, idx) => {
         const wMm = Math.max(
           4,
-          Math.min(activePage.widthMm, (layer.wPct / 100) * activePage.widthMm)
+          Math.min(targetPage.widthMm, (layer.wPct / 100) * targetPage.widthMm)
         );
         const hMm = Math.max(
           3,
-          Math.min(activePage.heightMm, (layer.hPct / 100) * activePage.heightMm)
+          Math.min(targetPage.heightMm, (layer.hPct / 100) * targetPage.heightMm)
         );
         const leftMm = Math.max(
           0,
           Math.min(
-            activePage.widthMm - wMm,
-            (layer.xPct / 100) * activePage.widthMm
+            targetPage.widthMm - wMm,
+            (layer.xPct / 100) * targetPage.widthMm
           )
         );
         const topMm = Math.max(
           0,
           Math.min(
-            activePage.heightMm - hMm,
-            (layer.yPct / 100) * activePage.heightMm
+            targetPage.heightMm - hMm,
+            (layer.yPct / 100) * targetPage.heightMm
           )
         );
         const centerXMm = Number((leftMm + wMm / 2).toFixed(2));
@@ -4699,9 +5474,10 @@ export default function App() {
             visible: true,
             fill: {
               type: layer.fillColor === 'transparent' ? 'none' : 'solid',
-              color: layer.fillColor && layer.fillColor !== 'transparent'
-                ? layer.fillColor
-                : '#EDE9FE',
+              color:
+                layer.fillColor && layer.fillColor !== 'transparent'
+                  ? layer.fillColor
+                  : '#EDE9FE',
               opacity: 1,
             },
             stroke: {
@@ -4761,11 +5537,24 @@ export default function App() {
         return textEl;
       });
 
+      commitProjectChange((prev) => {
+        const activeIdx = prev.pages.findIndex((p) => p.id === activePage.id);
+        const insertAt = activeIdx >= 0 ? activeIdx + 1 : prev.pages.length;
+        const nextPages = [...prev.pages];
+        nextPages.splice(insertAt, 0, targetPage);
+        return {
+          ...prev,
+          pages: nextPages,
+          activePageId: targetPage.id,
+        };
+      });
+      setSelectedElementIds([]);
+
       setHelperPendingEdit({
         id: crypto.randomUUID(),
-        pageId: activePage.id,
+        pageId: targetPage.id,
         targetKind: 'layers',
-        originalElementsSnapshot: [...activePage.elements],
+        originalElementsSnapshot: [],
         addedLayers: builtLayers,
         revealedLayersCount: 0,
         totalChars: builtLayers.length,
@@ -4774,7 +5563,7 @@ export default function App() {
         previousPlan: summary,
         userPrompt: 'Imagen a documento editable por capas',
         highlightBoundsMm: computeHighlightBoundsMm(
-          activePage,
+          targetPage,
           'layers',
           undefined,
           builtLayers
@@ -4785,18 +5574,23 @@ export default function App() {
         {
           id: crypto.randomUUID(),
           role: 'assistant',
-          text: `Reconstrucción iniciada (${builtLayers.length} capas editables): ${summary}`,
+          text: `Se creó «${targetPage.title}» con ${builtLayers.length} capas editables: ${summary}`,
           createdAt: Date.now(),
           planSummary: summary,
         },
       ]);
-      showToast(`Construyendo ${builtLayers.length} capas editables...`);
+      showToast(
+        `Nueva hoja creada con ${builtLayers.length} capas editables.`
+      );
     },
     [
       activePage,
+      commitProjectChange,
       computeHighlightBoundsMm,
+      currentProject,
       handleHelperFinalize,
       helperPendingEdit,
+      settings.defaultMarginMm,
       showToast,
     ]
   );
@@ -4920,7 +5714,15 @@ export default function App() {
     const onKeyDown = (e: KeyboardEvent) => {
       const targetEl = e.target as HTMLElement | null;
       const tag = targetEl?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      const isRangeInput =
+        tag === 'INPUT' && (targetEl as HTMLInputElement).type === 'range';
+      if (
+        (tag === 'INPUT' && !isRangeInput) ||
+        tag === 'TEXTAREA' ||
+        tag === 'SELECT'
+      ) {
+        return;
+      }
 
       const mod = e.ctrlKey || e.metaKey;
       const key = e.key.toLowerCase();
@@ -4945,7 +5747,22 @@ export default function App() {
         return;
       }
 
-      // While actively typing inside RichTextSurface, let native text editing keys work
+      // Unified Ctrl+Z / Ctrl+Y Undo & Redo works everywhere (canvas objects, document body, and text boxes)
+      if (mod && key === 'z') {
+        e.preventDefault();
+        e.stopPropagation();
+        if (e.shiftKey) handleRedo();
+        else handleUndo();
+        return;
+      }
+      if (mod && key === 'y') {
+        e.preventDefault();
+        e.stopPropagation();
+        handleRedo();
+        return;
+      }
+
+      // While actively typing inside RichTextSurface, let other native text editing keys work
       if (targetEl?.isContentEditable || textEditingTarget !== 'none') {
         if (e.key === 'Escape') {
           setTextEditingTarget('none');
@@ -4953,14 +5770,7 @@ export default function App() {
         return;
       }
 
-      if (mod && key === 'z') {
-        e.preventDefault();
-        if (e.shiftKey) handleRedo();
-        else handleUndo();
-      } else if (mod && key === 'y') {
-        e.preventDefault();
-        handleRedo();
-      } else if (mod && key === 'c') {
+      if (mod && key === 'c') {
         e.preventDefault();
         handleCopySelected();
       } else if (mod && key === 'x') {
@@ -5106,13 +5916,16 @@ export default function App() {
 
       {/* STUDIO TOP BAR (Hidden in independent Print Center view) */}
       {view !== 'print' && (
-        <header className="h-12 bg-white dark:bg-slate-900 border-b border-[#EDE9FE] dark:border-slate-800 px-3.5 flex items-center justify-between gap-3 shrink-0 select-none">
+        <header
+          data-no-context-menu="true"
+          className="h-12 bg-gradient-to-r from-white via-[#FCFBFD] to-[#FAF7FF] dark:from-[#0B0B0F] dark:via-[#0B0B0F] dark:to-[#0E0E14] border-b border-[#EDE9FE]/80 dark:border-[#252531] px-3.5 flex items-center justify-between gap-3 shrink-0 select-none"
+        >
           {/* Left: Official Print App Logo + View Navigation + Document Title */}
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setView('projects')}
-              className="flex items-center gap-2 pr-2.5 border-r border-[#EDE9FE] dark:border-slate-800 shrink-0 cursor-pointer"
+              className="flex items-center gap-2 pr-2.5 border-r border-[#EDE9FE] dark:border-[#252531] shrink-0 cursor-pointer"
               title="Ir a Inicio / Proyectos"
             >
               <PrintAppBrandLogo size={30} />
@@ -5124,6 +5937,16 @@ export default function App() {
             </button>
 
             <nav className="flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                onClick={() => setNewProjectModalOpen(true)}
+                className="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer layco-accent-btn shadow-xs"
+                title="Crear nuevo proyecto o abrir hoja en blanco"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Nuevo</span>
+              </button>
+
               <button
                 type="button"
                 onClick={() => setView('projects')}
@@ -5266,6 +6089,26 @@ export default function App() {
 
                 <button
                   type="button"
+                  onClick={() => void handleConvertProjectToTemplate()}
+                  title="Convertir este proyecto en plantilla reutilizable"
+                  className="hidden lg:inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border border-[#DDD6FE] dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-medium hover:bg-[#F5F3FF] dark:hover:bg-slate-700 whitespace-nowrap cursor-pointer"
+                >
+                  <BookmarkPlus className="w-3.5 h-3.5 text-[#6D28D9] dark:text-[#A78BFA]" />
+                  <span>A plantilla</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => void handleDirectQuickPrint()}
+                  title="Impresión rápida directa sin pasos intermedios"
+                  className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border border-[#DDD6FE] dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-medium hover:bg-[#F5F3FF] dark:hover:bg-slate-700 whitespace-nowrap cursor-pointer"
+                >
+                  <Zap className="w-3.5 h-3.5 text-amber-500" />
+                  <span className="hidden xl:inline">Impresión rápida</span>
+                </button>
+
+                <button
+                  type="button"
                   onClick={() => {
                     setResumeJobContext(null);
                     setPrintCenterPageIds(undefined);
@@ -5335,6 +6178,7 @@ export default function App() {
       {view === 'projects' && (
         <ProjectsDashboard
           projects={projects}
+          savedTemplates={savedTemplates}
           pendingJobs={pendingJobs}
           themeMode={settings.themeMode}
           onToggleTheme={() =>
@@ -5347,6 +6191,11 @@ export default function App() {
           onOpenProject={handleOpenProject}
           onDuplicateProject={handleDuplicateProject}
           onDeleteProject={handleDeleteProject}
+          onDeleteSavedTemplate={async (id) => {
+            await deleteCustomTemplate(id);
+            setSavedTemplates((prev) => prev.filter((t) => t.id !== id));
+          }}
+          onConvertProjectToTemplate={(proj) => void handleConvertProjectToTemplate(proj)}
           onExportBackup={handleExportProjectBackup}
           onImportBackupFile={handleImportBackupFile}
           onImportDocumentFiles={(files) =>
@@ -5395,6 +6244,7 @@ export default function App() {
             onInsertTextBoxMode={() => handleInsertTextBoxAt()}
             onRichTextCommand={(fn) => {
               if (richTextApiRef.current) {
+                textUndoBurstRef.current = { key: '', lastAt: 0 };
                 fn(richTextApiRef.current);
               }
             }}
@@ -5509,6 +6359,24 @@ export default function App() {
               setHelperChatMode('edit');
               setHelperOpen(true);
               void handleSendHelperPrompt(prompt, undefined, 'edit');
+            }}
+            onConvertToTemplate={() => void handleConvertProjectToTemplate()}
+            onQuickDirectPrint={() => void handleDirectQuickPrint()}
+            projectHeaderFooter={currentProject.headerFooter}
+            onUpdateProjectHeaderFooter={(hf) =>
+              commitProjectChange((prev) => ({
+                ...prev,
+                headerFooter: hf,
+              }))
+            }
+            onUpdatePageDocument={(patch) => {
+              if (!activePage) return;
+              commitProjectChange((prev) => ({
+                ...prev,
+                pages: prev.pages.map((p) =>
+                  p.id === activePage.id ? { ...p, ...patch } : p
+                ),
+              }));
             }}
           />
 
@@ -5727,10 +6595,18 @@ export default function App() {
               onSelectElements={setSelectedElementIds}
               onUpdateElements={updateActivePageElements}
               onDeleteElementById={handleDeleteElementById}
-              onDropFiles={handleImportDocumentFiles}
+              onDropFiles={(files, dropTarget) =>
+                void handleImportDocumentFiles(files, { dropTarget })
+              }
               onThumbnailGenerated={handleThumbnailGenerated}
-              onOpenContextMenu={(x, y, kind, targetElement) =>
-                setContextMenu({ x, y, kind, targetElement })
+              onOpenContextMenu={(x, y, kind, targetElement, targetPage) =>
+                setContextMenu({
+                  x,
+                  y,
+                  kind,
+                  targetElement,
+                  targetPage: targetPage ?? null,
+                })
               }
               onSetTextEditingTarget={setTextEditingTarget}
               onChangeDocumentHtml={handleChangeDocumentHtml}
@@ -5761,13 +6637,39 @@ export default function App() {
               onConvertDrawingToShape={handleConvertDrawingToShape}
               onExitVectorEditing={() => setEditingVectorElementId(null)}
               zoomCommandRef={zoomCommandRef}
+              project={currentProject}
+              onSyncTemplateGroupSize={handleSyncTemplateGroupSize}
               accentColor={settings.accentColor}
+              croppingElementId={cropTargetId}
+              onFinishOnSheetCrop={(elementId, crop) => {
+                handleUpdateSingleElement(elementId, (el) => {
+                  if (!isImageElement(el)) return el;
+                  if (!crop) {
+                    return restoreOriginalAspectAndRemoveCrop(el);
+                  }
+                  const newRatio = crop.widthPx / Math.max(1, crop.heightPx);
+                  return {
+                    ...el,
+                    crop,
+                    heightMm: Number((el.widthMm / newRatio).toFixed(2)),
+                  };
+                });
+                setCropTargetId(null);
+              }}
+              onCancelOnSheetCrop={() => setCropTargetId(null)}
+              dragDropWobbleEnabled={settings.dragDropWobbleEnabled !== false}
+              dragDropWobbleStrength={settings.dragDropWobbleStrength ?? 1}
+              onDropStudioPayload={handleDropStudioPayload}
+              leftTab={leftTab}
+              onSelectDrawingTool={handleSelectDrawingTool}
+              onBucketFillPageBackground={handleBucketFillPageBackground}
               helperPendingEdit={helperPendingEdit}
               helperBusy={helperBusy}
               onHelperAccelerate={handleHelperAccelerate}
               onHelperFinalize={handleHelperFinalize}
               onHelperDiscard={handleHelperDiscard}
               onHelperRequestChanges={handleHelperRequestChanges}
+              onOpenReviewModal={() => setHelperReviewOpen(true)}
             />
 
             {helperOpen ? (
@@ -5805,6 +6707,7 @@ export default function App() {
                 onApplyFontRecommendation={handleHelperApplyFontRecommendation}
                 onInsertTranscription={handleHelperInsertTranscription}
                 onApplyVisionLayers={handleHelperApplyVisionLayers}
+                onOpenReviewModal={() => setHelperReviewOpen(true)}
               />
             ) : (
               <PropertiesPanel
@@ -5816,8 +6719,13 @@ export default function App() {
                 selectedElements={selectedElements}
                 textEditingTarget={textEditingTarget}
                 activeTextFormat={activeTextFormat}
+                assets={assets}
+                onImportCuadroImageFile={(shapeId, file) =>
+                  void handleImportCuadroImageFile(shapeId, file)
+                }
                 onRichTextCommand={(fn) => {
                   if (richTextApiRef.current) {
+                    textUndoBurstRef.current = { key: '', lastAt: 0 };
                     fn(richTextApiRef.current);
                   }
                 }}
@@ -5834,9 +6742,15 @@ export default function App() {
                 onSmartFitSelected={handleSmartFitSelected}
                 onApplyImageStyleToTemplate={handleApplyImageStyleToTemplate}
                 onUpdatePageSettings={handleUpdatePageSettings}
-                onEditTextBox={(id) => {
+                onEditTextBox={(id, selectAll) => {
                   setTextEditingTarget(id);
-                  setTimeout(() => richTextApiRef.current?.focus(), 40);
+                  setTimeout(() => {
+                    if (selectAll) {
+                      richTextApiRef.current?.selectAll();
+                    } else {
+                      richTextApiRef.current?.focus();
+                    }
+                  }, 45);
                 }}
                 onEditVectorNodes={(id) => {
                   setSelectedElementIds([id]);
@@ -5863,6 +6777,23 @@ export default function App() {
                 onChangeImageWrapMode={(elementId, mode) =>
                   void handleChangeImageWrapMode(elementId, mode)
                 }
+                projectHeaderFooter={currentProject.headerFooter}
+                onUpdateProjectHeaderFooter={(hf) =>
+                  commitProjectChange((prev) => ({
+                    ...prev,
+                    headerFooter: hf,
+                  }))
+                }
+                onUpdatePageDocument={(patch) => {
+                  if (!activePage) return;
+                  commitProjectChange((prev) => ({
+                    ...prev,
+                    pages: prev.pages.map((p) =>
+                      p.id === activePage.id ? { ...p, ...patch } : p
+                    ),
+                  }));
+                }}
+                onOpenLabelEditor={() => setLabelEditorOpen(true)}
               />
             )}
           </div>
@@ -5880,13 +6811,7 @@ export default function App() {
             setResumeJobContext(null);
             setPrintCenterPageIds(undefined);
           }}
-          onCreateNewProject={() =>
-            void handleCreateProject({
-              name: `Documento ${projects.length + 1}`,
-              preset: settings.defaultPaperPreset,
-              orientation: settings.defaultOrientation,
-            })
-          }
+          onCreateNewProject={() => setNewProjectModalOpen(true)}
           onOpenProjects={() => setView('projects')}
           onOpenComplements={() => {
             setView('editor');
@@ -5948,6 +6873,20 @@ export default function App() {
           showGrid={settings.showGrid}
           showRulers={settings.showRulers}
           showMarginGuides={settings.showMarginGuides}
+          currentFontFamily={activeTextFormat.fontFamily}
+          onSelectFontFamily={(fam) => {
+            const ctxTarget = contextMenu?.targetElement;
+            if (ctxTarget && isTextElement(ctxTarget) && textEditingTarget !== ctxTarget.id) {
+              setSelectedElementIds([ctxTarget.id]);
+              setTextEditingTarget(ctxTarget.id);
+              setTimeout(() => {
+                richTextApiRef.current?.selectAll();
+                richTextApiRef.current?.setFontFamily(fam);
+              }, 45);
+            } else if (richTextApiRef.current) {
+              richTextApiRef.current.setFontFamily(fam);
+            }
+          }}
           onAction={handleContextMenuAction}
           onClose={() => setContextMenu(null)}
         />
@@ -5970,28 +6909,7 @@ export default function App() {
         }
       />
 
-      {/* Visual Crop Modal */}
-      {cropTargetElement && (
-        <CropModal
-          element={cropTargetElement}
-          onConfirm={(crop: ImageCropRect | undefined) => {
-            handleUpdateSingleElement(cropTargetElement.id, (el) => {
-              if (!isImageElement(el)) return el;
-              if (!crop) {
-                return restoreOriginalAspectAndRemoveCrop(el);
-              }
-              const newRatio = crop.widthPx / Math.max(1, crop.heightPx);
-              return {
-                ...el,
-                crop,
-                heightMm: Number((el.widthMm / newRatio).toFixed(2)),
-              };
-            });
-            setCropTargetId(null);
-          }}
-          onClose={() => setCropTargetId(null)}
-        />
-      )}
+      {/* Direct On-Sheet Crop replaces legacy CropModal */}
 
       {/* Import Image from URL Modal */}
       {urlModalOpen && (
@@ -6179,6 +7097,355 @@ export default function App() {
       {changelogOpen && (
         <ChangelogModal onClose={() => setChangelogOpen(false)} />
       )}
+
+      {/* Label Content Mini-Editor Modal */}
+      {labelEditorOpen && activePage && (
+        <LabelEditorModal
+          isOpen={labelEditorOpen}
+          initialDesign={activePage.labelDesign}
+          onClose={() => setLabelEditorOpen(false)}
+          onFinish={(design) => {
+            const cols = activePage.templateConfig?.columns || 2;
+            const rows = activePage.templateConfig?.rows || 5;
+            const gapX = 8;
+            const gapY = 6;
+            const mLeft = activePage.marginsMm.left || 10;
+            const mRight = activePage.marginsMm.right || 10;
+            const mTop = activePage.marginsMm.top || 10;
+            const mBottom = activePage.marginsMm.bottom || 10;
+            const labelW = (activePage.widthMm - mLeft - mRight - gapX * (cols - 1)) / cols;
+            const labelH = (activePage.heightMm - mTop - mBottom - gapY * (rows - 1)) / rows;
+            const newElements: PageElement[] = [];
+
+            for (let r = 0; r < rows; r++) {
+              for (let c = 0; c < cols; c++) {
+                const cx = mLeft + c * (labelW + gapX) + labelW / 2;
+                const cy = mTop + r * (labelH + gapY) + labelH / 2;
+                newElements.push({
+                  id: crypto.randomUUID(),
+                  kind: 'shape',
+                  name: `Etiqueta ${r * cols + c + 1}`,
+                  shapeType: 'rounded-rect',
+                  centerXMm: cx,
+                  centerYMm: cy,
+                  widthMm: Number(labelW.toFixed(1)),
+                  heightMm: Number(labelH.toFixed(1)),
+                  cornerRadiusMm: design.cornerRadiusMm,
+                  angle: 0,
+                  opacity: 1,
+                  visible: true,
+                  fill: { type: 'solid', color: design.backgroundColor },
+                  stroke: {
+                    enabled: true,
+                    color: design.borderColor,
+                    widthMm: 0.45,
+                    style: 'solid',
+                    lineCap: 'round',
+                  },
+                });
+
+                if (design.assetId) {
+                  newElements.push({
+                    id: crypto.randomUUID(),
+                    kind: 'image',
+                    name: `Logo Etiqueta ${r * cols + c + 1}`,
+                    assetId: design.assetId,
+                    naturalWidthPx: 400,
+                    naturalHeightPx: 400,
+                    lockAspectRatio: true,
+                    centerXMm: cx - labelW * 0.3,
+                    centerYMm: cy,
+                    widthMm: Math.min(18, labelH * 0.65),
+                    heightMm: Math.min(18, labelH * 0.65),
+                    angle: 0,
+                    opacity: 1,
+                    visible: true,
+                    wrapMode: 'in-front',
+                    anchorMode: 'fixed-page',
+                  });
+                }
+
+                const textX = design.assetId ? cx + labelW * 0.1 : cx;
+                const textW = design.assetId ? labelW * 0.68 : labelW - 8;
+                const safeAlign = design.align || 'center';
+                newElements.push({
+                  id: crypto.randomUUID(),
+                  kind: 'text',
+                  name: `Contenido Etiqueta ${r * cols + c + 1}`,
+                  centerXMm: textX,
+                  centerYMm: cy,
+                  widthMm: Number(textW.toFixed(1)),
+                  heightMm: Number((labelH - 6).toFixed(1)),
+                  angle: 0,
+                  opacity: 1,
+                  visible: true,
+                  paddingMm: 2,
+                  verticalAlign: 'middle',
+                  html:
+                    `<p style="text-align:${safeAlign};font-family:${design.fontFamily};margin:0"><span style="color:${design.textColor};font-size:10.5pt;font-weight:700">${design.title}</span></p>` +
+                    (design.subtitle
+                      ? `<p style="text-align:${safeAlign};font-family:${design.fontFamily};margin:1pt 0 0"><span style="color:${design.accentColor};font-size:8.5pt;font-weight:600">${design.subtitle}</span></p>`
+                      : '') +
+                    (design.details
+                      ? `<p style="text-align:${safeAlign};font-family:${design.fontFamily};margin:2pt 0 0"><span style="color:${design.textColor};opacity:0.8;font-size:7.5pt">${design.details}</span></p>`
+                      : ''),
+                });
+              }
+            }
+
+            commitProjectChange((prev) => ({
+              ...prev,
+              pages: prev.pages.map((p) =>
+                p.id === activePage.id
+                  ? { ...p, labelDesign: design, elements: newElements }
+                  : p
+              ),
+            }));
+            showToast('Todas las etiquetas de la hoja fueron actualizadas.');
+          }}
+        />
+      )}
+
+      {/* Grid Upload Wizard Modal */}
+      {gridWizardState.open && activePage && (
+        <GridUploadWizardModal
+          isOpen={gridWizardState.open}
+          gridType={gridWizardState.gridType}
+          onClose={() => setGridWizardState((s) => ({ ...s, open: false }))}
+          onFinish={(items, fitMode) => {
+            const cols = gridWizardState.gridType === '3x3' ? 3 : 2;
+            const rows = 3;
+            const gap = 5;
+            const mLeft = activePage.marginsMm.left || 10;
+            const mRight = activePage.marginsMm.right || 10;
+            const mTop = activePage.marginsMm.top || 10;
+            const mBottom = activePage.marginsMm.bottom || 10;
+            const cellW = (activePage.widthMm - mLeft - mRight - gap * (cols - 1)) / cols;
+            const cellH = (activePage.heightMm - mTop - mBottom - gap * (rows - 1)) / rows;
+            const groupId = crypto.randomUUID();
+            const newElements: PageElement[] = [];
+
+            items.forEach((item, idx) => {
+              const r = Math.floor(idx / cols);
+              const c = idx % cols;
+              if (r >= rows) return;
+              const cx = mLeft + c * (cellW + gap) + cellW / 2;
+              const cy = mTop + r * (cellH + gap) + cellH / 2;
+              newElements.push({
+                id: crypto.randomUUID(),
+                kind: 'image',
+                name: item.file.name || `Foto ${idx + 1}`,
+                assetId: item.assetId,
+                naturalWidthPx: 1000,
+                naturalHeightPx: 1000,
+                lockAspectRatio: fitMode === 'contain',
+                centerXMm: cx,
+                centerYMm: cy,
+                widthMm: Number(cellW.toFixed(1)),
+                heightMm: Number(cellH.toFixed(1)),
+                angle: 0,
+                opacity: 1,
+                visible: true,
+                cornerRadiusMm: 2,
+                templateGroupId: groupId,
+                wrapMode: 'in-front',
+                anchorMode: 'fixed-page',
+              });
+            });
+
+            commitProjectChange((prev) => ({
+              ...prev,
+              pages: prev.pages.map((p) =>
+                p.id === activePage.id ? { ...p, elements: newElements } : p
+              ),
+            }));
+            showToast(
+              `Cuadrícula sincronizada creada con ${newElements.length} imágenes.`
+            );
+          }}
+        />
+      )}
+
+      {/* New Project Template Selector Modal */}
+      {newProjectModalOpen && (
+        <NewProjectTemplateModal
+          projects={projects}
+          savedTemplates={savedTemplates}
+          onDeleteSavedTemplate={async (id) => {
+            await deleteCustomTemplate(id);
+            setSavedTemplates((prev) => prev.filter((t) => t.id !== id));
+          }}
+          onCreate={(options) => {
+            setNewProjectModalOpen(false);
+            void handleCreateProject(options);
+          }}
+          onOpenProject={(projectId) => {
+            setNewProjectModalOpen(false);
+            handleOpenProject(projectId);
+          }}
+          onImportDocumentFiles={(files) => {
+            setNewProjectModalOpen(false);
+            void handleImportDocumentFiles(files, { forceNewProject: true });
+          }}
+          onImportBackupFile={(file) => {
+            setNewProjectModalOpen(false);
+            void handleImportBackupFile(file);
+          }}
+          onClose={() => setNewProjectModalOpen(false)}
+        />
+      )}
+
+      {/* ID Card CR80 Creator & Editor Modal */}
+      {idCardModalOpen && activePage && (
+        <IdCardCreatorModal
+          isOpen={idCardModalOpen}
+          mode={idCardModalState.mode}
+          initialMeta={idCardModalState.initialMeta}
+          initialCardName={idCardModalState.initialCardName}
+          accentColor={settings.accentColor}
+          onClose={() => setIdCardModalOpen(false)}
+          onFinish={(result: IdCardModalFinishResult) => {
+            const {
+              frontAssetId,
+              backAssetId,
+              cardName,
+              includeCropMarks,
+              cardMeta,
+              editScope,
+            } = result;
+            const borderCfg = includeCropMarks
+              ? { enabled: true, color: '#94A3B8', widthMm: 0.25, style: 'dashed' as const }
+              : undefined;
+
+            if (editScope === 'single' && idCardModalState.targetElementId) {
+              commitProjectChange((prev) => ({
+                ...prev,
+                pages: prev.pages.map((p) => ({
+                  ...p,
+                  elements: p.elements.map((el) => {
+                    if (el.id !== idCardModalState.targetElementId || !isImageElement(el)) {
+                      return el;
+                    }
+                    const isBack = /Reverso/i.test(el.name);
+                    return {
+                      ...el,
+                      assetId: isBack && backAssetId ? backAssetId : frontAssetId,
+                      name: `${cardName} - ${isBack ? 'Reverso' : 'Frente'}`,
+                      border: borderCfg,
+                      cardMeta: { ...cardMeta },
+                    };
+                  }),
+                })),
+              }));
+              setIdCardModalOpen(false);
+              showToast('Tarjeta actualizada (única).');
+              return;
+            }
+
+            if (editScope === 'all') {
+              const targetCardId = idCardModalState.initialMeta?.cardId;
+              commitProjectChange((prev) => ({
+                ...prev,
+                pages: prev.pages.map((p) => ({
+                  ...p,
+                  elements: p.elements.map((el) => {
+                    if (!isImageElement(el)) return el;
+                    const matchesGroup = targetCardId
+                      ? el.cardMeta?.cardId === targetCardId
+                      : Boolean(el.cardMeta);
+                    if (!matchesGroup) return el;
+                    const isBack = /Reverso/i.test(el.name);
+                    return {
+                      ...el,
+                      assetId: isBack && backAssetId ? backAssetId : frontAssetId,
+                      name: `${cardName} - ${isBack ? 'Reverso' : 'Frente'}`,
+                      border: borderCfg,
+                      cardMeta: { ...cardMeta },
+                    };
+                  }),
+                })),
+              }));
+              setIdCardModalOpen(false);
+              showToast('Todas las tarjetas vinculadas fueron actualizadas.');
+              return;
+            }
+
+            const cardW = 85.6;
+            const cardH = 53.98;
+            const cx = activePage.widthMm / 2;
+            const newElements: PageElement[] = [
+              {
+                id: crypto.randomUUID(),
+                kind: 'image',
+                name: `${cardName} - Frente`,
+                assetId: frontAssetId,
+                naturalWidthPx: 1027,
+                naturalHeightPx: 648,
+                lockAspectRatio: true,
+                centerXMm: cx,
+                centerYMm: backAssetId ? 85 : activePage.heightMm / 2,
+                widthMm: cardW,
+                heightMm: cardH,
+                cornerRadiusMm: 3.18,
+                angle: 0,
+                opacity: 1,
+                visible: true,
+                wrapMode: 'in-front',
+                anchorMode: 'fixed-page',
+                border: borderCfg,
+                cardMeta: { ...cardMeta },
+              },
+            ];
+
+            if (backAssetId) {
+              newElements.push({
+                id: crypto.randomUUID(),
+                kind: 'image',
+                name: `${cardName} - Reverso`,
+                assetId: backAssetId,
+                naturalWidthPx: 1027,
+                naturalHeightPx: 648,
+                lockAspectRatio: true,
+                centerXMm: cx,
+                centerYMm: 160,
+                widthMm: cardW,
+                heightMm: cardH,
+                cornerRadiusMm: 3.18,
+                angle: 0,
+                opacity: 1,
+                visible: true,
+                wrapMode: 'in-front',
+                anchorMode: 'fixed-page',
+                border: borderCfg,
+                cardMeta: { ...cardMeta },
+              });
+            }
+
+            commitProjectChange((prev) => ({
+              ...prev,
+              pages: prev.pages.map((p) =>
+                p.id === activePage.id
+                  ? { ...p, title: cardName, elements: [...p.elements, ...newElements] }
+                  : p
+              ),
+            }));
+            setIdCardModalOpen(false);
+            showToast('Credencial CR80 lista para impresión.');
+          }}
+        />
+      )}
+      {/* Helper Review & Context Modal */}
+      <HelperReviewModal
+        isOpen={helperReviewOpen}
+        onClose={() => setHelperReviewOpen(false)}
+        pendingEdit={helperPendingEdit}
+        onAccept={handleHelperFinalize}
+        onAccelerate={handleHelperAccelerate}
+        onDiscard={handleHelperDiscard}
+        onRefine={(note) => {
+          void handleHelperRequestChanges(note);
+        }}
+      />
     </div>
   );
 }

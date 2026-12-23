@@ -1,0 +1,57 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Minimal authenticated Google profile for changelog voting session.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "Firebase Auth UID" },
+        "displayName": { "type": "string", "description": "Google display name" },
+        "photoURL": { "type": "string", "description": "Google avatar URL" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "updatedAt"]
+    },
+    "ChangelogItem": {
+      "title": "ChangelogItem",
+      "description": "Aggregated public vote counts for a changelog post or Layo feed entry.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Changelog/feed item ID" },
+        "upVotes": { "type": "integer", "description": "Total positive votes" },
+        "downVotes": { "type": "integer", "description": "Total negative votes" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "upVotes", "downVotes", "updatedAt"]
+    },
+    "UserVote": {
+      "title": "UserVote",
+      "description": "Per-user vote state (-1, 0, 1) synchronized atomically with ChangelogItem.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "Voter UID" },
+        "itemId": { "type": "string", "description": "Target item ID" },
+        "vote": { "type": "integer", "description": "-1 = downvote, 0 = none, 1 = upvote" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "itemId", "vote", "updatedAt"]
+    }
+  },
+  "auth": {
+    "providers": ["google.com"]
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-only authenticated Google user profile (no PII exposed publicly)."
+    },
+    "/users/{userId}/votes/{itemId}": {
+      "schema": { "$ref": "#/entities/UserVote" },
+      "description": "Owner-only per-item vote state synced atomically with /changelogItems/{itemId}."
+    },
+    "/changelogItems/{itemId}": {
+      "schema": { "$ref": "#/entities/ChangelogItem" },
+      "description": "Publicly readable aggregate vote counters; updated only via atomic vote batch."
+    }
+  }
+}

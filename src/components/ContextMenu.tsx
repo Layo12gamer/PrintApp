@@ -11,9 +11,12 @@ import {
   ArrowUp,
   Bold,
   CheckSquare,
+  ChevronDown,
+  ChevronRight,
   ClipboardPaste,
   Copy,
   CopyPlus,
+  CreditCard,
   Crop,
   Download,
   FilePlus2,
@@ -58,6 +61,8 @@ import {
   isShapeElement,
   isTextElement,
 } from '../types/print';
+import { findFontMeta } from '../lib/textStyles';
+import { FontFamilyPicker } from './FontFamilyPicker';
 
 export type ContextMenuKind =
   | 'image'
@@ -148,7 +153,9 @@ export type ContextMenuAction =
   | 'insertTextBox'
   | 'insertTable'
   | 'customizeUniqueHeader'
-  | 'customizeUniqueFooter';
+  | 'customizeUniqueFooter'
+  | 'editCardSingle'
+  | 'editCardAll';
 
 export interface ContextMenuState {
   x: number;
@@ -175,6 +182,8 @@ interface ContextMenuProps {
   showGrid: boolean;
   showRulers: boolean;
   showMarginGuides: boolean;
+  currentFontFamily?: string;
+  onSelectFontFamily?: (fontFamily: string) => void;
   onAction: (action: ContextMenuAction) => void;
   onClose: () => void;
 }
@@ -193,14 +202,21 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
   canRedo = false,
   canPaste,
   canCutOrCopy = false,
+  currentFontFamily,
+  onSelectFontFamily,
   onAction,
   onClose,
 }) => {
   const menuRef = useRef<HTMLDivElement | null>(null);
+  const [fontSubmenuOpen, setFontSubmenuOpen] = useState(false);
   const [coords, setCoords] = useState<{ left: number; top: number }>({
     left: x,
     top: y,
   });
+
+  useEffect(() => {
+    setFontSubmenuOpen(false);
+  }, [x, y, kind, targetElement?.id]);
 
   useLayoutEffect(() => {
     const el = menuRef.current;
@@ -219,7 +235,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
       left: Math.max(pad, Math.min(nextLeft, window.innerWidth - rect.width - pad)),
       top: Math.max(pad, Math.min(nextTop, window.innerHeight - rect.height - pad)),
     });
-  }, [x, y, kind, targetElement?.id, selectedElements.length]);
+  }, [x, y, kind, targetElement?.id, selectedElements.length, fontSubmenuOpen]);
 
   useEffect(() => {
     const handleOutside = (e: MouseEvent) => {
@@ -248,11 +264,11 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
   }, [onClose]);
 
   const itemCls =
-    'w-full px-3 py-1.5 text-left text-xs text-slate-700 dark:text-slate-200 hover:bg-[#F5F3FF] dark:hover:bg-slate-800 hover:text-[#6D28D9] dark:hover:text-violet-300 flex items-center justify-between gap-3 cursor-pointer disabled:opacity-40 disabled:pointer-events-none transition-colors';
+    'w-full px-3 py-1.5 text-left text-xs text-slate-700 dark:text-zinc-200 hover:bg-[#F5F3FF] dark:hover:bg-[#191922] hover:text-[var(--layco-accent)] dark:hover:text-[var(--layco-accent)] flex items-center justify-between gap-3 cursor-pointer disabled:opacity-40 disabled:pointer-events-none transition-colors';
 
   const labelLeftCls = 'inline-flex items-center gap-2 min-w-0 truncate';
-  const kbdCls = 'text-[10px] font-mono text-slate-400 shrink-0';
-  const divider = <div className="my-1 border-t border-slate-100 dark:border-slate-800" />;
+  const kbdCls = 'text-[10px] font-mono text-slate-400 dark:text-zinc-500 shrink-0';
+  const divider = <div className="my-1 border-t border-slate-100 dark:border-[#252531]" />;
 
   const activeSubject = targetElement ?? selectedElements[0] ?? null;
   const hasGroupMember =
@@ -273,9 +289,9 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
     Boolean(activePage.templateConfig && targetElement && isImageElement(targetElement));
 
   const renderLayerStrip = () => (
-    <div className="px-3 py-1.5 flex items-center justify-between gap-2 text-[11px] text-slate-600 dark:text-slate-300">
+    <div className="px-3 py-1.5 flex items-center justify-between gap-2 text-[11px] text-slate-600 dark:text-zinc-300">
       <span className="inline-flex items-center gap-1.5">
-        <Layers className="w-3.5 h-3.5 text-slate-400" />
+        <Layers className="w-3.5 h-3.5 text-slate-400 dark:text-zinc-500" />
         <span>Organizar</span>
       </span>
       <div className="flex items-center gap-1">
@@ -283,7 +299,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
           type="button"
           title="Traer al frente"
           onClick={() => onAction('bringToFront')}
-          className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 hover:bg-[#EDE9FE] dark:hover:bg-violet-950/60 text-[10px] cursor-pointer"
+          className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-[#191922] hover:bg-[#EDE9FE] dark:hover:bg-[#252531] text-[10px] cursor-pointer"
         >
           Frente
         </button>
@@ -291,7 +307,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
           type="button"
           title="Subir un nivel"
           onClick={() => onAction('bringForward')}
-          className="p-1 rounded bg-slate-100 dark:bg-slate-800 hover:bg-[#EDE9FE] dark:hover:bg-violet-950/60 cursor-pointer"
+          className="p-1 rounded bg-slate-100 dark:bg-[#191922] hover:bg-[#EDE9FE] dark:hover:bg-[#252531] cursor-pointer"
         >
           <ArrowUp className="w-3 h-3" />
         </button>
@@ -299,7 +315,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
           type="button"
           title="Bajar un nivel"
           onClick={() => onAction('sendBackward')}
-          className="p-1 rounded bg-slate-100 dark:bg-slate-800 hover:bg-[#EDE9FE] dark:hover:bg-violet-950/60 cursor-pointer"
+          className="p-1 rounded bg-slate-100 dark:bg-[#191922] hover:bg-[#EDE9FE] dark:hover:bg-[#252531] cursor-pointer"
         >
           <ArrowDown className="w-3 h-3" />
         </button>
@@ -307,7 +323,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
           type="button"
           title="Enviar al fondo"
           onClick={() => onAction('sendToBack')}
-          className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 hover:bg-[#EDE9FE] dark:hover:bg-violet-950/60 text-[10px] cursor-pointer"
+          className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-[#191922] hover:bg-[#EDE9FE] dark:hover:bg-[#252531] text-[10px] cursor-pointer"
         >
           Fondo
         </button>
@@ -352,9 +368,9 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
       ref={menuRef}
       onContextMenu={(e) => e.preventDefault()}
       style={{ left: coords.left, top: coords.top }}
-      className="fixed z-50 w-68 max-h-[86vh] overflow-y-auto rounded-2xl border border-[#DDD6FE] dark:border-slate-700 bg-white/98 dark:bg-slate-900/98 backdrop-blur-sm shadow-2xl py-1.5 select-none"
+      className="fixed z-50 w-68 max-h-[86vh] overflow-y-auto rounded-2xl border border-[#DDD6FE]/90 dark:border-[#252531] bg-gradient-to-b from-white via-white to-[#FAF9FE] dark:from-[#0B0B0F] dark:via-[#0B0B0F] dark:to-[#07070A] backdrop-blur-md shadow-[0_18px_42px_-10px_rgba(0,0,0,0.55)] py-1.5 select-none"
     >
-      <div className="px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wide text-[#6D28D9] dark:text-violet-300 truncate border-b border-[#EDE9FE] dark:border-slate-800 mb-1">
+      <div className="px-3 py-1.5 text-[10px] font-semibold tracking-wide layco-accent-text truncate bg-gradient-to-r from-[#F5F3FF]/80 via-transparent to-amber-50/40 dark:from-[#161621] dark:to-transparent mb-1">
         {headerTitle}
       </div>
 
@@ -445,6 +461,40 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
               <span>Subray.</span>
             </button>
           </div>
+          {onSelectFontFamily && (
+            <>
+              <button
+                type="button"
+                className={itemCls}
+                onClick={() => setFontSubmenuOpen((v) => !v)}
+              >
+                <span className={labelLeftCls}>
+                  <Type className="w-3.5 h-3.5 layco-accent-text" />
+                  <span className="font-medium truncate">
+                    Fuente · {findFontMeta(currentFontFamily || '')?.label ?? 'Arial'}
+                  </span>
+                </span>
+                {fontSubmenuOpen ? (
+                  <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                ) : (
+                  <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                )}
+              </button>
+              {fontSubmenuOpen && (
+                <div className="px-2.5 py-2 mx-1.5 my-1 rounded-xl border border-slate-200 dark:border-[#252531] bg-slate-50/70 dark:bg-[#101017]">
+                  <FontFamilyPicker
+                    value={currentFontFamily || 'Arial, Helvetica, sans-serif'}
+                    inlineOpen
+                    compact
+                    onChange={(fam) => {
+                      onSelectFontFamily(fam);
+                      onClose();
+                    }}
+                  />
+                </div>
+              )}
+            </>
+          )}
           <button
             type="button"
             className={itemCls}
@@ -452,7 +502,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
           >
             <span className={labelLeftCls}>
               <Palette className="w-3.5 h-3.5 text-[#6D28D9]" />
-              <span>Color de texto</span>
+              <span>Color o degradado de texto</span>
             </span>
           </button>
           <button
@@ -777,6 +827,35 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
         kind === 'grid') &&
         activeSubject && (
           <>
+            {activeSubject.cardMeta && (
+              <>
+                <div className="px-3 py-0.5 text-[10px] font-semibold layco-accent-text">
+                  Tarjeta / Credencial CR80
+                </div>
+                <button
+                  type="button"
+                  className={itemCls}
+                  onClick={() => onAction('editCardSingle')}
+                >
+                  <span className={labelLeftCls}>
+                    <CreditCard className="w-3.5 h-3.5 layco-accent-text" />
+                    <span className="font-medium">Editar tarjeta (única)</span>
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  className={itemCls}
+                  onClick={() => onAction('editCardAll')}
+                >
+                  <span className={labelLeftCls}>
+                    <Grid2x2 className="w-3.5 h-3.5 layco-accent-text" />
+                    <span className="font-medium">Editar todas las tarjetas</span>
+                  </span>
+                </button>
+                {divider}
+              </>
+            )}
+
             {isTextElement(activeSubject) && (
               <>
                 <button
@@ -785,11 +864,45 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
                   onClick={() => onAction('editText')}
                 >
                   <span className={labelLeftCls}>
-                    <Type className="w-3.5 h-3.5 text-[#6D28D9]" />
+                    <Type className="w-3.5 h-3.5 layco-accent-text" />
                     <span className="font-medium">Editar texto en sitio</span>
                   </span>
-                  <span className={kbdCls}>Doble clic</span>
+                  <span className={kbdCls}>Clic</span>
                 </button>
+                {onSelectFontFamily && (
+                  <>
+                    <button
+                      type="button"
+                      className={itemCls}
+                      onClick={() => setFontSubmenuOpen((v) => !v)}
+                    >
+                      <span className={labelLeftCls}>
+                        <Type className="w-3.5 h-3.5 layco-accent-text" />
+                        <span className="truncate">
+                          Fuente · {findFontMeta(currentFontFamily || '')?.label ?? 'Cambiar'}
+                        </span>
+                      </span>
+                      {fontSubmenuOpen ? (
+                        <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                      ) : (
+                        <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                      )}
+                    </button>
+                    {fontSubmenuOpen && (
+                      <div className="px-2.5 py-2 mx-1.5 my-1 rounded-xl border border-slate-200 dark:border-[#252531] bg-slate-50/70 dark:bg-[#101017]">
+                        <FontFamilyPicker
+                          value={currentFontFamily || 'Arial, Helvetica, sans-serif'}
+                          inlineOpen
+                          compact
+                          onChange={(fam) => {
+                            onSelectFontFamily(fam);
+                            onClose();
+                          }}
+                        />
+                      </div>
+                    )}
+                  </>
+                )}
                 {divider}
               </>
             )}
@@ -882,8 +995,8 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
                           onClick={() => onAction(act)}
                           className={`h-6 px-1 rounded border text-[9.5px] font-medium truncate cursor-pointer ${
                             active
-                              ? 'border-[#6D28D9] bg-[#EDE9FE] text-[#6D28D9]'
-                              : 'border-slate-200 dark:border-slate-700 hover:bg-[#F5F3FF]'
+                              ? 'layco-pill-active'
+                              : 'border-slate-200 dark:border-[#252531] hover:bg-[#F5F3FF] dark:hover:bg-[#191922]'
                           }`}
                         >
                           {label}
@@ -896,9 +1009,9 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
                       type="button"
                       onClick={() => onAction('positionFixed')}
                       className={`h-6 rounded border text-[9.5px] font-medium cursor-pointer ${
-                        (activeSubject.anchorMode ?? 'fixed') === 'fixed'
-                          ? 'border-[#6D28D9] bg-[#EDE9FE] text-[#6D28D9]'
-                          : 'border-slate-200 dark:border-slate-700'
+                        (activeSubject.anchorMode ?? 'fixed-page') === 'fixed-page'
+                          ? 'layco-pill-active'
+                          : 'border-slate-200 dark:border-[#252531]'
                       }`}
                     >
                       Fijo en página
@@ -908,8 +1021,8 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
                       onClick={() => onAction('positionMoveWithText')}
                       className={`h-6 rounded border text-[9.5px] font-medium cursor-pointer ${
                         activeSubject.anchorMode === 'move-with-text'
-                          ? 'border-[#6D28D9] bg-[#EDE9FE] text-[#6D28D9]'
-                          : 'border-slate-200 dark:border-slate-700'
+                          ? 'layco-pill-active'
+                          : 'border-slate-200 dark:border-[#252531]'
                       }`}
                     >
                       Mover con texto
@@ -1118,6 +1231,41 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
       {/* CONTEXT: EMPTY PAGE / DOCUMENT AREA */}
       {(kind === 'empty' || (kind === 'text' && !activeSubject)) && (
         <>
+          {kind === 'text' && !activeSubject && onSelectFontFamily && (
+            <>
+              <button
+                type="button"
+                className={itemCls}
+                onClick={() => setFontSubmenuOpen((v) => !v)}
+              >
+                <span className={labelLeftCls}>
+                  <Type className="w-3.5 h-3.5 layco-accent-text" />
+                  <span className="font-medium truncate">
+                    Fuente · {findFontMeta(currentFontFamily || '')?.label ?? 'Arial'}
+                  </span>
+                </span>
+                {fontSubmenuOpen ? (
+                  <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                ) : (
+                  <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                )}
+              </button>
+              {fontSubmenuOpen && (
+                <div className="px-2.5 py-2 mx-1.5 my-1 rounded-xl border border-slate-200 dark:border-[#252531] bg-slate-50/70 dark:bg-[#101017]">
+                  <FontFamilyPicker
+                    value={currentFontFamily || 'Arial, Helvetica, sans-serif'}
+                    inlineOpen
+                    compact
+                    onChange={(fam) => {
+                      onSelectFontFamily(fam);
+                      onClose();
+                    }}
+                  />
+                </div>
+              )}
+              {divider}
+            </>
+          )}
           <button
             type="button"
             disabled={!canUndo}

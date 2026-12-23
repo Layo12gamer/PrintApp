@@ -140,11 +140,39 @@ export function buildPrintAdaptedPage(
   source: PageDocument,
   config: PrintCenterConfig
 ): PageDocument {
+  const marginsMm = getMarginsForPrintPreset(config.marginPreset, source.marginsMm);
+
+  if (config.paperFormat === 'Original') {
+    if (source.orientation === config.orientation) {
+      return {
+        ...source,
+        marginsMm,
+      };
+    }
+    const swappedW = source.heightMm;
+    const swappedH = source.widthMm;
+    const scale = Math.min(
+      swappedW / Math.max(1, source.widthMm),
+      swappedH / Math.max(1, source.heightMm)
+    );
+    const offsetXMm = (swappedW - source.widthMm * scale) / 2;
+    const offsetYMm = (swappedH - source.heightMm * scale) / 2;
+    return {
+      ...source,
+      orientation: config.orientation,
+      widthMm: swappedW,
+      heightMm: swappedH,
+      marginsMm,
+      elements: source.elements.map((el) =>
+        scaleElementForSheet(el, scale, offsetXMm, offsetYMm)
+      ),
+    };
+  }
+
   const targetDims = getPaperDimensionsForPreset(
     config.paperFormat,
     config.orientation
   );
-  const marginsMm = getMarginsForPrintPreset(config.marginPreset, source.marginsMm);
 
   const sameDimensions =
     Math.abs(source.widthMm - targetDims.widthMm) < 0.2 &&

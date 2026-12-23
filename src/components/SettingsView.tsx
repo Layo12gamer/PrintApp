@@ -70,7 +70,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const restoreInputRef = useRef<HTMLInputElement | null>(null);
-  const [appVersion, setAppVersion] = useState('5.5.0 (Web)');
+  const [appVersion, setAppVersion] = useState('7.5.1 (Web)');
   const [release, setRelease] = useState<LatestRelease | null>(null);
   const [updateStatus, setUpdateStatus] = useState('Consultando versión disponible…');
   const [updateBusy, setUpdateBusy] = useState(false);
@@ -191,7 +191,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   return (
     <div className="flex-1 overflow-y-auto p-6 max-w-4xl mx-auto w-full space-y-6">
-      <div className="pb-4 border-b border-slate-200 dark:border-slate-800">
+      <div className="pb-4 border-b border-slate-200 dark:border-[#252531]">
         <h1 className="text-xl font-semibold text-slate-900 dark:text-white">
           Configuración de Print App — layCO
         </h1>
@@ -212,7 +212,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       )}
 
       {/* Apariencia y personalización */}
-      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-5">
+      <section className="bg-white dark:bg-[#0B0B0F] border border-slate-200 dark:border-[#252531] rounded-xl p-5 space-y-5">
         <div className="flex items-start gap-3">
           <Palette className="w-5 h-5 layco-accent-text shrink-0 mt-0.5" />
           <div>
@@ -230,7 +230,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
             Tema de la interfaz
           </span>
-          <div className="inline-flex rounded-lg border border-slate-200 dark:border-slate-700 p-1 bg-slate-100 dark:bg-slate-800 gap-1">
+          <div className="inline-flex rounded-lg border border-slate-200 dark:border-[#252531] p-1 bg-slate-100 dark:bg-[#121218] gap-1">
             <button
               type="button"
               onClick={() => handleUpdate({ themeMode: 'light' })}
@@ -307,7 +307,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   accentType: e.target.value as 'solid' | 'gradient',
                 })
               }
-              className="mt-1 w-full h-9 px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs"
+              className="mt-1 w-full h-9 px-3 rounded-lg border border-slate-200 dark:border-[#252531] dark:bg-[#121218] text-xs"
             >
               <option value="solid">Color sólido</option>
               <option value="gradient">Degradado lineal</option>
@@ -367,7 +367,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           <label className="block">
             <div className="flex justify-between text-xs font-medium text-slate-700 dark:text-slate-300">
               <span>Tolerancia de cubeta</span>
-              <span className="font-mono text-[#6D28D9]">
+              <span className="font-mono layco-accent-text">
                 {settings.bucketTolerance ?? 32}%
               </span>
             </div>
@@ -379,7 +379,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               onChange={(e) =>
                 handleUpdate({ bucketTolerance: Number(e.target.value) })
               }
-              className="mt-2 w-full accent-[#6D28D9] cursor-pointer"
+              className="mt-2 w-full accent-[var(--layco-accent)] cursor-pointer"
             />
           </label>
 
@@ -395,8 +395,41 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </div>
         </div>
 
-        {/* Configurable Quick Actions */}
-        <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-2">
+        {/* Configurable Drag & Drop Balanceo (Wobble) + Quick Actions */}
+        <div className="pt-2 border-t border-slate-100 dark:border-[#252531] space-y-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 rounded-xl border border-slate-200 dark:border-[#252531] bg-slate-50/70 dark:bg-[#121218]">
+            <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-800 dark:text-slate-100 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={settings.dragDropWobbleEnabled !== false}
+                onChange={(e) =>
+                  handleUpdate({ dragDropWobbleEnabled: e.target.checked })
+                }
+              />
+              <span>Animación de balanceo al arrastrar y soltar herramientas</span>
+            </label>
+            <div className="flex items-center gap-2.5 min-w-[190px]">
+              <span className="text-[11px] text-slate-500 dark:text-slate-400 shrink-0">
+                Fuerza:
+              </span>
+              <input
+                type="range"
+                min="0"
+                max="100"
+                step="5"
+                disabled={settings.dragDropWobbleEnabled === false}
+                value={settings.dragDropWobbleStrength ?? 55}
+                onChange={(e) =>
+                  handleUpdate({ dragDropWobbleStrength: Number(e.target.value) })
+                }
+                className="flex-1 accent-[var(--layco-accent)] cursor-pointer disabled:opacity-40"
+              />
+              <span className="font-mono text-[11px] tabular-nums layco-accent-text w-8 text-right">
+                {settings.dragDropWobbleStrength ?? 55}%
+              </span>
+            </div>
+          </div>
+
           <span className="text-xs font-medium text-slate-700 dark:text-slate-300 block">
             Accesos rápidos en la barra superior
           </span>
@@ -667,7 +700,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   <div
                     key={key}
                     style={{ cursor: buildCursorCssValue(key as any, cursorCfg) }}
-                    className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-[#F8F7FC] dark:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 hover:border-[#6D28D9] transition-colors select-none"
+                    className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-[#252531] bg-[#F8F7FC] dark:bg-[#121218] text-xs font-medium text-slate-700 dark:text-slate-200 hover:border-[var(--layco-accent)] transition-colors select-none"
                   >
                     {label}
                   </div>

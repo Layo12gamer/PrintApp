@@ -11,15 +11,39 @@
   --layco-accent: #6D28D9;
   --layco-accent-2: #7C3AED;
   --layco-accent-bg: linear-gradient(135deg, #6D28D9, #7C3AED);
+  --layco-accent-soft: rgba(109, 40, 217, 0.14);
+  --layco-accent-border: rgba(109, 40, 217, 0.38);
+  --layco-accent-ring: rgba(109, 40, 217, 0.45);
+  --layco-accent-glow: rgba(109, 40, 217, 0.35);
+  --layco-accent-text: #6D28D9;
+  --layco-wobble-deg: 3deg;
+  --layco-bg: #F6F6FB;
+  --layco-surface: #FFFFFF;
+  --layco-surface-elevated: #FAF9FE;
+  --layco-surface-hover: #F2EFFD;
+  --layco-border: #E5E3F1;
   --layco-surface-tint: #F7F7FC;
   --layco-lavender-soft: #F5F3FF;
   --layco-lavender-border: #EDE9FE;
+}
+
+.dark {
+  --layco-bg: #050507;
+  --layco-surface: #0B0B0F;
+  --layco-surface-elevated: #121218;
+  --layco-surface-hover: #191922;
+  --layco-border: #252531;
+  --layco-surface-tint: #09090D;
+  --layco-lavender-soft: #12121A;
+  --layco-lavender-border: #252532;
+  --layco-accent-text: #C4B5FD;
 }
 
 @layer base {
   html, body, #root {
     height: 100%;
     font-family: var(--font-sans);
+    background-color: var(--layco-bg);
   }
 
   h1, h2, h3, h4 {
@@ -31,37 +55,61 @@
   }
 }
 
+.layco-panel {
+  background-color: var(--layco-surface);
+  border-color: var(--layco-border);
+}
+
+.layco-surface {
+  background-color: var(--layco-surface-elevated);
+  border-color: var(--layco-border);
+}
+
 .layco-accent-btn {
   background: var(--layco-accent-bg);
   color: #ffffff;
-  box-shadow: 0 2px 8px -2px rgba(109, 40, 217, 0.32);
+  box-shadow: 0 4px 14px -3px var(--layco-accent-glow);
 }
 
 .layco-accent-btn:hover {
-  filter: brightness(1.07);
+  filter: brightness(1.08);
 }
 
 .layco-accent-text {
   color: var(--layco-accent);
 }
 
+.dark .layco-accent-text {
+  color: var(--layco-accent-2);
+}
+
 .layco-accent-border {
-  border-color: var(--layco-accent);
+  border-color: var(--layco-accent-border);
+}
+
+.layco-accent-soft-bg {
+  background-color: var(--layco-accent-soft);
 }
 
 .layco-pill-active {
-  background-color: #F3E8FF;
-  color: #6D28D9;
+  background-color: var(--layco-accent-soft);
+  color: var(--layco-accent);
+  border-color: var(--layco-accent-border);
 }
 
 .dark .layco-pill-active {
-  background-color: rgba(109, 40, 217, 0.25);
-  color: #C4B5FD;
+  background-color: var(--layco-accent-soft);
+  color: #FFFFFF;
+  border-color: var(--layco-accent-border);
 }
 
-/* Crisp custom range sliders matching studio purple */
+/* Crisp custom range sliders matching dynamic studio accent */
 input[type="range"] {
-  accent-color: #6D28D9;
+  accent-color: var(--layco-accent);
+}
+
+::selection {
+  background-color: var(--layco-accent-soft);
 }
 
 /* Custom crisp scrollbars */
@@ -75,16 +123,16 @@ input[type="range"] {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #D8D4EC;
+  background: #D4D2E0;
   border-radius: 999px;
 }
 
 .dark ::-webkit-scrollbar-thumb {
-  background: #334155;
+  background: #282836;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #A78BFA;
+  background: var(--layco-accent);
 }
 
 /* Checkerboard helper for opacity preview */
@@ -97,6 +145,33 @@ input[type="range"] {
     linear-gradient(-45deg, transparent 75%, #e2e8f0 75%);
   background-size: 10px 10px;
   background-position: 0 0, 0 5px, 5px -5px, -5px 0;
+}
+
+/* Drag & Drop Balanceo (wobble sway) animations */
+@keyframes laycoWobbleSwing {
+  0% { transform: rotate(0deg) scale(1); }
+  20% { transform: rotate(var(--layco-wobble-deg, 3deg)) scale(1.02); }
+  45% { transform: rotate(calc(var(--layco-wobble-deg, 3deg) * -0.85)) scale(1.02); }
+  70% { transform: rotate(calc(var(--layco-wobble-deg, 3deg) * 0.45)) scale(1.01); }
+  85% { transform: rotate(calc(var(--layco-wobble-deg, 3deg) * -0.2)) scale(1); }
+  100% { transform: rotate(0deg) scale(1); }
+}
+
+.layco-wobble-hover:hover {
+  animation: laycoWobbleSwing 0.52s cubic-bezier(0.22, 1, 0.36, 1);
+  transform-origin: center center;
+}
+
+.layco-wobble-drop {
+  animation: laycoWobbleSwing 0.62s cubic-bezier(0.22, 1, 0.36, 1);
+  transform-origin: center center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .layco-wobble-hover:hover,
+  .layco-wobble-drop {
+    animation: none !important;
+  }
 }
 
 /* WYSIWYG Document & Text Box Rich Text defaults */
@@ -166,7 +241,7 @@ input[type="range"] {
 }
 
 .layco-richtext-content a {
-  color: #6d28d9;
+  color: var(--layco-accent);
   text-decoration: underline;
 }
 
@@ -176,16 +251,62 @@ input[type="range"] {
 
 @keyframes helperAccentPulse {
   0%, 100% {
-    box-shadow: 0 0 0 2px var(--helper-accent, #6D28D9), 0 0 12px 2px color-mix(in srgb, var(--helper-accent, #6D28D9) 42%, transparent);
+    box-shadow:
+      0 0 0 1.5px var(--helper-accent, var(--layco-accent)),
+      0 0 0 5px color-mix(in srgb, var(--helper-accent, var(--layco-accent)) 16%, transparent),
+      0 0 18px 2px color-mix(in srgb, var(--helper-accent, var(--layco-accent)) 36%, transparent),
+      inset 0 0 18px color-mix(in srgb, var(--helper-accent, var(--layco-accent)) 9%, transparent);
+    border-color: var(--helper-accent, var(--layco-accent));
     opacity: 1;
   }
   50% {
-    box-shadow: 0 0 0 4px var(--helper-accent, #6D28D9), 0 0 22px 6px color-mix(in srgb, var(--helper-accent, #6D28D9) 62%, transparent);
-    opacity: 0.72;
+    box-shadow:
+      0 0 0 2px color-mix(in srgb, var(--helper-accent, var(--layco-accent)) 85%, #ffffff),
+      0 0 0 8px color-mix(in srgb, var(--helper-accent, var(--layco-accent)) 22%, transparent),
+      0 0 30px 6px color-mix(in srgb, var(--helper-accent, var(--layco-accent)) 48%, transparent),
+      inset 0 0 26px color-mix(in srgb, var(--helper-accent, var(--layco-accent)) 14%, transparent);
+    border-color: color-mix(in srgb, var(--helper-accent, var(--layco-accent)) 80%, #ffffff);
+    opacity: 0.94;
+  }
+}
+
+@keyframes helperScanShimmer {
+  0% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
   }
 }
 
 .helper-accent-pulse {
-  animation: helperAccentPulse 1.6s ease-in-out infinite;
+  animation: helperAccentPulse 1.9s cubic-bezier(0.4, 0, 0.2, 1) infinite;
 }
 
+.helper-accent-badge {
+  background-image: linear-gradient(
+    110deg,
+    var(--helper-accent, var(--layco-accent)) 0%,
+    color-mix(in srgb, var(--helper-accent, var(--layco-accent)) 72%, #ffffff) 48%,
+    var(--helper-accent, var(--layco-accent)) 100%
+  );
+  background-size: 220% 100%;
+  animation: helperScanShimmer 2.6s ease-in-out infinite;
+}
+
+@media print {
+  @page {
+    margin: 0;
+  }
+
+  html, body {
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+}

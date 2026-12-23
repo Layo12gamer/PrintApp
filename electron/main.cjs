@@ -90,16 +90,45 @@ async function printPdfSilently(pdfBytes, jobTitle, printOptions = {}) {
 
   try {
     await printWindow.loadURL(require('node:url').pathToFileURL(filePath).toString());
-    await new Promise(resolve => setTimeout(resolve, 900));
+    const settleMs = Math.min(1150, 320 + Math.round((pdfBytes?.length || 0) / 14000));
+    await new Promise(resolve => setTimeout(resolve, settleMs));
+
+    const formatDimensionsMicrons = {
+      Carta: { width: 215900, height: 279400 },
+      A4: { width: 210000, height: 297000 },
+      Oficio: { width: 216000, height: 330000 },
+      Legal: { width: 215900, height: 355600 },
+      A3: { width: 297000, height: 420000 }
+    };
+
+    let resolvedPageSize = formatDimensionsMicrons[printOptions.paperFormat] || { width: 210000, height: 297000 };
+    if (
+      typeof printOptions.pageWidthMm === 'number' &&
+      typeof printOptions.pageHeightMm === 'number' &&
+      printOptions.pageWidthMm > 10 &&
+      printOptions.pageHeightMm > 10
+    ) {
+      resolvedPageSize = {
+        width: Math.round(printOptions.pageWidthMm * 1000),
+        height: Math.round(printOptions.pageHeightMm * 1000)
+      };
+    } else if (printOptions.orientation === 'horizontal') {
+      resolvedPageSize = {
+        width: Math.max(resolvedPageSize.width, resolvedPageSize.height),
+        height: Math.min(resolvedPageSize.width, resolvedPageSize.height)
+      };
+    }
 
     const options = {
       silent: true,
       printBackground: true,
       copies: Math.max(1, Math.min(999, Number(printOptions.copies) || 1)),
       collate: printOptions.collate !== false,
-      landscape: printOptions.orientation === 'horizontal',
+      // Generated PDF pages already carry exact physical width x height orientation.
+      landscape: false,
       margins: { marginType: 'none' },
-      pageSize: ({ Carta: { width: 215900, height: 279400 }, A4: { width: 210000, height: 297000 }, Oficio: { width: 216000, height: 330000 }, Legal: { width: 215900, height: 355600 } })[printOptions.paperFormat] || 'A4',
+      pageSize: resolvedPageSize,
+      scaleFactor: 100,
       color: printOptions.colorMode !== 'grayscale',
       duplexMode: printOptions.duplex === 'double' ? (printOptions.orientation === 'horizontal' ? 'shortEdge' : 'longEdge') : 'simplex',
       dpi: { horizontal: printOptions.quality === 'high' ? 300 : printOptions.quality === 'normal' ? 150 : 72,

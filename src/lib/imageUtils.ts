@@ -1,4 +1,4 @@
-import { getImageAsset, saveImageAsset } from './db';
+import { getImageAsset, listImageAssets, saveImageAsset } from './db';
 import { readPlatformClipboardImages } from './platformAdapter';
 import type {
   GridConfig,
@@ -76,11 +76,69 @@ export function getImageDimensionsFromBlob(
   });
 }
 
+async function computeBlobSha256(blob: Blob): Promise<string> {
+  const buffer = await blob.arrayBuffer();
+  if (typeof crypto !== 'undefined' && crypto.subtle) {
+    const digest = await crypto.subtle.digest('SHA-256', buffer);
+    return Array.from(new Uint8Array(digest))
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('');
+  }
+  const bytes = new Uint8Array(buffer);
+  let hash = 2166136261;
+  for (let i = 0; i < bytes.length; i += 1) {
+    hash ^= bytes[i];
+    hash = Math.imul(hash, 16777619);
+  }
+  return `fnv-${blob.size}-${(hash >>> 0).toString(16)}`;
+}
+
+async function findDuplicateAsset(
+  blob: Blob,
+  contentHash: string
+): Promise<ImageAsset | undefined> {
+  try {
+    const existingAssets = await listImageAssets();
+    for (const candidate of existingAssets) {
+      if (candidate.contentHash && candidate.contentHash === contentHash) {
+        return candidate;
+      }
+      if (!candidate.contentHash && candidate.sizeBytes === blob.size && candidate.blob) {
+        try {
+          const candidateHash = await computeBlobSha256(candidate.blob);
+          const updatedCandidate: ImageAsset = {
+            ...candidate,
+            contentHash: candidateHash,
+          };
+          await saveImageAsset(updatedCandidate);
+          if (candidateHash === contentHash) {
+            return updatedCandidate;
+          }
+        } catch {
+          // ignore unreadable legacy blob
+        }
+      }
+    }
+  } catch {
+    // ignore listing errors
+  }
+  return undefined;
+}
+
 export async function importImageBlob(
   blob: Blob,
   name: string,
   mimeTypeHint?: string
 ): Promise<ImageAsset> {
+  const contentHash = await computeBlobSha256(blob);
+  const duplicate = await findDuplicateAsset(blob, contentHash);
+  if (duplicate) {
+    if (!objectUrlCache.has(duplicate.id)) {
+      objectUrlCache.set(duplicate.id, URL.createObjectURL(duplicate.blob));
+    }
+    return duplicate;
+  }
+
   const { widthPx, heightPx } = await getImageDimensionsFromBlob(blob);
   const mimeType =
     mimeTypeHint ||
@@ -100,6 +158,7 @@ export async function importImageBlob(
     heightPx,
     blob,
     createdAt: Date.now(),
+    contentHash,
   };
 
   await saveImageAsset(asset);
@@ -175,6 +234,15 @@ export async function readImagesFromSystemClipboard(): Promise<ImageAsset[]> {
 }
 
 export async function getAssetObjectUrl(assetId: string): Promise<string | null> {
+  if (!assetId) return null;
+  if (
+    assetId.startsWith('/') ||
+    assetId.startsWith('data:') ||
+    assetId.startsWith('blob:') ||
+    assetId.startsWith('http')
+  ) {
+    return assetId;
+  }
   const cached = objectUrlCache.get(assetId);
   if (cached) return cached;
 
@@ -239,6 +307,8 @@ export function createInitialElementForPage(
     lockAspectRatio: true,
     opacity: 1,
     visible: true,
+    wrapMode: 'in-front',
+    anchorMode: 'fixed-page',
     anchoring: { mode: 'free', lockPosition: false, lockSize: false },
   };
 }
