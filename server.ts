@@ -641,6 +641,105 @@ Analiza la imagen enviada y descomponla en capas editables separadas (ordenadas 
   }
 });
 
+// 5. AI Image Modifier / Inpainting
+app.post('/api/helper/image-modify', async (req: Request, res: Response) => {
+  if (!requireApiKey(res)) return;
+
+  try {
+    const { base64Image, mimeType, prompt } = req.body as {
+      base64Image?: string;
+      mimeType?: string;
+      prompt?: string;
+    };
+
+    if (!base64Image || typeof base64Image !== 'string') {
+      res.status(400).json({ error: 'No se recibió la imagen original.' });
+      return;
+    }
+
+    const cleanBase64 = base64Image.replace(/^data:[^;]+;base64,/, '').trim();
+    const safeMime = mimeType || 'image/png';
+    const userPrompt = prompt || 'Modifica la imagen según la solicitud del usuario.';
+
+    const interaction = await ai.interactions.create({
+      model: 'gemini-3.1-flash-lite-image',
+      system_instruction: 'Eres el motor de modificación y edición gráfica por IA de Print App. Modifica la imagen aportada aplicando la instrucción del usuario y devuelve la imagen resultante.',
+      input: [
+        {
+          type: 'image',
+          mime_type: safeMime,
+          data: cleanBase64,
+        },
+        {
+          type: 'text',
+          text: `Instrucción de modificación: ${userPrompt}`,
+        },
+      ],
+      store: false,
+      response_format: {
+        type: 'image',
+      },
+    });
+
+    if (interaction.output_image?.data) {
+      const outMime = interaction.output_image.mime_type || 'image/png';
+      const outDataUrl = `data:${outMime};base64,${interaction.output_image.data}`;
+      res.json({ success: true, imageUrl: outDataUrl });
+    } else {
+      res.status(500).json({ error: 'La IA no pudo generar la imagen modificada.' });
+    }
+  } catch (err) {
+    const info = extractGeminiError(err);
+    res.status(info.status).json({ error: info.message });
+  }
+});
+
+// 6. AI Document Summary & Comments Generator
+app.post('/api/helper/document-summary', async (req: Request, res: Response) => {
+  if (!requireApiKey(res)) return;
+
+  try {
+    const { documentPlainText } = req.body as { documentPlainText?: string };
+    const text = (documentPlainText || '').trim().slice(0, 15000);
+
+    const interaction = await ai.interactions.create({
+      model: 'gemini-helium',
+      system_instruction: 'Eres el asistente editorial y corrector de Print App. Genera un resumen ejecutivo del documento y 3 comentarios/sugerencias constructivas con citas de texto.',
+      input: `Contenido del documento:\n${text}`,
+      store: false,
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: {
+          type: 'object',
+          properties: {
+            summary: { type: 'string', description: 'Resumen ejecutivo de 3-4 líneas del documento.' },
+            comments: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  quote: { type: 'string', description: 'Fragmento exacto del texto citado.' },
+                  comment: { type: 'string', description: 'Comentario, sugerencia o análisis de la IA.' },
+                  type: { type: 'string', description: '"suggestion" | "praise" | "revision"' },
+                },
+                required: ['quote', 'comment', 'type'],
+              },
+            },
+          },
+          required: ['summary', 'comments'],
+        },
+      },
+    });
+
+    const parsed = extractJsonObject(interaction.output_text || '{}');
+    res.json(parsed);
+  } catch (err) {
+    const info = extractGeminiError(err);
+    res.status(info.status).json({ error: info.message });
+  }
+});
+
 async function startServer() {
   if (!isProduction) {
     const { createServer: createViteServer } = await import('vite');

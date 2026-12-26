@@ -107,6 +107,47 @@ export interface WikiModuleMatrixRow {
 
 export const WIKI_RELEASES: WikiReleaseEntry[] = [
   {
+    version: '8.5.0',
+    codename: 'Compañero IA con voz, comentarios en texto, modificador de imágenes y assets globales',
+    date: '25 dic 2026',
+    status: 'Actual',
+    creatorNote:
+      'Quería que Print App dejara de ser solo una herramienta estática y se convirtiera en un verdadero compañero de trabajo inteligente. En esta versión 8.5.0 introduzco el Asistente Compañero IA con chat de voz en español e inglés (voces masculina y femenina), resumen de documentos con comentarios y citas propias, modificador de IA para áreas de imágenes, gestión global de assets, plantillas categorizadas por secciones, formato nativo .layco y una barra deslizante para redondear esquinas al instante.',
+    summary:
+      'Llega la versión 8.5.0: Asistente IA conversacional con voz integrada, comentarios flotantes y citas en párrafos, modificador de imágenes por IA, assets 100% globales reutilizables en cualquier proyecto, plantillas profesionales divididas por categorías, exportación en formato propio .layco, barra lateral de radio de esquinas y máxima prioridad de selección en grupos.',
+    highlights: [
+      'Asistente Compañero IA con chat de voz integrado (voces masculina y femenina en español e inglés), panel de permisos personalizable y sugerencias proactivas constantes.',
+      'Resumen de documentos y comentarios inline flotantes: deja notas o deja que la IA cite fragmentos exactos del texto.',
+      'Modificador de IA para imágenes: selecciona una zona o da un prompt («Cambia el texto a Mi Casa es roja») para transformar partes específicas de una imagen.',
+      'Assets Globales: convierte cualquier asset de un documento en global con un clic o súbelo directamente para usarlo en cualquier proyecto.',
+      'Plantillas categorizadas por secciones: básicas en blanco, profesionales y currículums, diseño creativo y etiquetas.',
+      'Formato propio .layco para exportar proyectos completos con todas sus capas, comentarios e historial.',
+      'Barra de deslizamiento para redondear esquinas en los bordes de formas de manera inmediata y priorización de grupos.',
+    ],
+    changes: [
+      {
+        category: 'added',
+        module: 'Inteligencia Artificial',
+        title: 'Asistente Compañero IA con voz y sugerencias proactivas',
+        mechanism: 'Módulo de chat conversacional con voz integrada (SpeechSynthesis con opciones de voz masculina/femenina en ES/EN), panel de permisos y proactividad.',
+        impact: 'Un compañero que trabaja contigo, habla, hace sugerencias y revisa el documento por su cuenta.',
+        whyForYou: 'Quería que sintieras que hay alguien apoyándote en cada diseño, listo para darte opiniones o hacer cambios.',
+      },
+      {
+        category: 'added',
+        module: 'Editor y Comentarios',
+        title: 'Resumen de documentos y comentarios inline flotantes',
+        mechanism: 'Endpoint /api/helper/document-summary con citas y burbujas flotantes interactivas vinculadas a párrafos.',
+        impact: 'Visualiza análisis automáticos y deja comentarios precisos en cualquier parte del texto.',
+        whyForYou: 'Perfecto para revisiones editoriales y anotaciones compartidas.',
+      },
+    ],
+    architectureNotes: [
+      'Actualización de versionado a 8.5.0 en empaquetado Electron, metadatos y componentes.',
+      'Nuevos endpoints en server.ts para resumen por IA e inpainting/modificación de imágenes.',
+    ],
+  },
+  {
     version: '7.5.25',
     codename: 'CVs en Carta, tu tema en toda la app y notas más humanas',
     date: '23 dic 2026',

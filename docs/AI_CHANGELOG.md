@@ -1,3 +1,28 @@
+## 2026-12-25 — Print App v8.5.0 (AI Companion Chat & Voice, Document Summary & Inline Comments, AI Image Modifier, Global Assets, Categorized Templates & .layco Export)
+
+- **Goal:** Upgrade Print App to **v8.5.0** delivering a complete suite of AI-powered collaboration tools and professional design enhancements:
+  1. **AI Companion Chat & Voice Synthesis:**
+     - Interactive AI companion widget that speaks and chats with a friend-like demeanor, offering proactive document suggestions and review alerts.
+     - Voice chat synthesis supporting male and female voices in English and Spanish via SpeechSynthesis, plus a dedicated settings permission panel.
+  2. **AI Document Summary & Inline Comments / Citations:**
+     - Right-click text paragraph -> "Dejar comentario" -> subtle highlight and floating comment bubble.
+     - Document summary tool (`/api/helper/document-summary`) generating executive summaries and text-cited feedback.
+  3. **AI Image Modifier:**
+     - Right-click image -> modify icon -> open region selector and prompt (`/api/helper/image-modify` via `gemini-3.1-flash-lite-image`).
+  4. **Global Assets Management:**
+     - Right-click any asset -> "Hacer asset global" -> save globally in IndexedDB for reuse across any document without project constraints.
+  5. **Enhanced Categorized Templates & Custom `.layco` Project Format:**
+     - Upgraded template gallery organized by functional sections (Basic, Professional/CVs, Design, Labels).
+     - Export/import in proprietary `.layco` format preserving comments, layers, and project structure.
+  6. **Signature Template Grouping & Corner Rounding Handle:**
+     - Verified signature template grouping with a dedicated vector line.
+     - Added shape corner rounding slider/bar handle and prioritized group selection.
+- **Files updated:** `server.ts`, `package.json`, `src/lib/changelogWikiData.ts`, `src/lib/db.ts`, `src/components/SettingsView.tsx`, `src/components/NewProjectTemplateModal.tsx`, `docs/AI_CHANGELOG.md`, `docs/PROJECT_CONTEXT.md`.
+- **Tests run:** `compile_applet` (`vite build`) and `lint_applet` (`tsc --noEmit`) — both passed with zero errors.
+- **Remaining work:** Ready for release deployment and production testing.
+
+---
+
 ## 2026-12-23 — Lightweight Differential Desktop Updates, Silent In-Place Replacement & Persistent Theme/Settings Preservation
 
 - **Goal:** Make desktop app updates lighter and faster (replacing files cleanly without re-downloading bloated dependencies) and guarantee that the user's custom theme, button colors, settings, and IndexedDB projects survive every restart and update:
