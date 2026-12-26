@@ -1537,6 +1537,49 @@ export const SHAPE_CATALOG: ShapeCatalogItem[] = [
     defaultAspect: 1.35,
     previewSvgPaths: ['M8 23H24A4.5 4.5 0 0 0 24.5 14A6 6 0 0 0 13 10.5A5 5 0 0 0 5.5 15.5A4 4 0 0 0 8 23Z'],
   },
+  // Nuevas formas y bordes v8.5.0
+  {
+    shapeType: 'borde-esquinas-doble',
+    label: 'Esquinas dobles',
+    category: 'marcos',
+    defaultAspect: 1.35,
+    previewSvgPaths: ['M4 12V5H11', 'M21 5H28V12', 'M28 20V27H21', 'M11 27H4V20', 'M8 9H24V23H8Z'],
+  },
+  {
+    shapeType: 'borde-editorial',
+    label: 'Borde editorial',
+    category: 'marcos',
+    defaultAspect: 1.4,
+    previewSvgPaths: ['M4 6H28', 'M4 9H28', 'M4 23H28', 'M4 26H28'],
+  },
+  {
+    shapeType: 'borde-tech',
+    label: 'Marco HUD / Tech',
+    category: 'marcos',
+    defaultAspect: 1.4,
+    previewSvgPaths: ['M8 5H28V23L24 27H4V9Z', 'M4 14H8M24 5V9'],
+  },
+  {
+    shapeType: 'borde-organico',
+    label: 'Marco cápsula doble',
+    category: 'marcos',
+    defaultAspect: 1.5,
+    previewSvgPaths: ['M10 6H22A8 8 0 0 1 22 26H10A8 8 0 0 1 10 6Z', 'M11 9H21A5 5 0 0 1 21 23H11A5 5 0 0 1 11 9Z'],
+  },
+  {
+    shapeType: 'ticket-corte',
+    label: 'Ticket / Cupón',
+    category: 'decorativas',
+    defaultAspect: 1.9,
+    previewSvgPaths: ['M4 8H28V13A3 3 0 0 0 28 19V24H4V19A3 3 0 0 0 4 13Z'],
+  },
+  {
+    shapeType: 'insignia-heraldica',
+    label: 'Insignia / Crest',
+    category: 'decorativas',
+    defaultAspect: 1.15,
+    previewSvgPaths: ['M6 5H26V17C26 22 21 26 16 28C11 26 6 22 6 17Z', 'M10 9H22V16C22 19.5 19 22 16 23.5C13 22 10 19.5 10 16Z'],
+  },
 ];
 
 export function isLineLikeShape(shapeType: ShapeKind): boolean {
@@ -1562,7 +1605,11 @@ export function isMarcoShape(shapeType: ShapeKind): boolean {
     shapeType === 'marco-arco' ||
     shapeType === 'marco-punteado' ||
     shapeType === 'marco-moderno' ||
-    shapeType === 'marco-circular'
+    shapeType === 'marco-circular' ||
+    shapeType === 'borde-esquinas-doble' ||
+    shapeType === 'borde-editorial' ||
+    shapeType === 'borde-tech' ||
+    shapeType === 'borde-organico'
   );
 }
 
@@ -2409,6 +2456,64 @@ export function drawShapePathOnCtx(
       ctx.closePath();
       break;
     }
+    case 'borde-tech': {
+      const cut = Math.max(6, Math.min(wPx, hPx) * 0.14);
+      ctx.beginPath();
+      ctx.moveTo(x + cut, y);
+      ctx.lineTo(x + wPx, y);
+      ctx.lineTo(x + wPx, y + hPx - cut);
+      ctx.lineTo(x + wPx - cut, y + hPx);
+      ctx.lineTo(x, y + hPx);
+      ctx.lineTo(x, y + cut);
+      ctx.closePath();
+      break;
+    }
+    case 'borde-esquinas-doble':
+    case 'borde-editorial': {
+      const radiiMm = normalizeCornerRadiiMm(el, el.widthMm, el.heightMm);
+      drawRoundedRectIndividual(ctx, x, y, wPx, hPx, {
+        tl: radiiMm.tl * pxPerMm,
+        tr: radiiMm.tr * pxPerMm,
+        br: radiiMm.br * pxPerMm,
+        bl: radiiMm.bl * pxPerMm,
+      });
+      break;
+    }
+    case 'borde-organico': {
+      const r = Math.min(wPx, hPx) * 0.36;
+      drawRoundedRectIndividual(ctx, x, y, wPx, hPx, r);
+      break;
+    }
+    case 'ticket-corte': {
+      const notch = Math.max(5, Math.min(hPx * 0.2, wPx * 0.08));
+      const r = Math.min(6, hPx * 0.12);
+      ctx.beginPath();
+      ctx.moveTo(x + r, y);
+      ctx.lineTo(x + wPx - r, y);
+      ctx.quadraticCurveTo(x + wPx, y, x + wPx, y + r);
+      ctx.lineTo(x + wPx, centerYPx - notch);
+      ctx.arc(x + wPx, centerYPx, notch, -Math.PI / 2, Math.PI / 2, true);
+      ctx.lineTo(x + wPx, y + hPx - r);
+      ctx.quadraticCurveTo(x + wPx, y + hPx, x + wPx - r, y + hPx);
+      ctx.lineTo(x + r, y + hPx);
+      ctx.quadraticCurveTo(x, y + hPx, x, y + hPx - r);
+      ctx.lineTo(x, centerYPx + notch);
+      ctx.arc(x, centerYPx, notch, Math.PI / 2, -Math.PI / 2, true);
+      ctx.lineTo(x, y + r);
+      ctx.quadraticCurveTo(x, y, x + r, y);
+      ctx.closePath();
+      break;
+    }
+    case 'insignia-heraldica': {
+      ctx.beginPath();
+      ctx.moveTo(x + wPx * 0.1, y);
+      ctx.lineTo(x + wPx * 0.9, y);
+      ctx.lineTo(x + wPx * 0.9, y + hPx * 0.56);
+      ctx.bezierCurveTo(x + wPx * 0.9, y + hPx * 0.82, x + wPx * 0.66, y + hPx * 0.94, centerXPx, y + hPx);
+      ctx.bezierCurveTo(x + wPx * 0.34, y + hPx * 0.94, x + wPx * 0.1, y + hPx * 0.82, x + wPx * 0.1, y + hPx * 0.56);
+      ctx.closePath();
+      break;
+    }
     case 'custom-path': {
       if (el.customNodes && el.customNodes.length > 0) {
         const pxPerMmX = wPx / Math.max(0.1, el.widthMm);
@@ -2800,6 +2905,58 @@ export function renderCompleteShapeOnCtx(
         0,
         Math.PI * 2
       );
+      ctx.stroke();
+    } else if (el.shapeType === 'borde-esquinas-doble') {
+      const inset = Math.max(4, Math.min(wPx, hPx) * 0.08);
+      const leg = Math.max(8, Math.min(wPx, hPx) * 0.22);
+      ctx.setLineDash([]);
+      ctx.lineWidth = Math.max(1, effStroke * 0.55);
+      ctx.strokeRect(x + inset, y + inset, Math.max(2, wPx - inset * 2), Math.max(2, hPx - inset * 2));
+      ctx.lineWidth = effStroke * 1.6;
+      ctx.beginPath();
+      ctx.moveTo(x, y + leg); ctx.lineTo(x, y); ctx.lineTo(x + leg, y);
+      ctx.moveTo(x + wPx - leg, y); ctx.lineTo(x + wPx, y); ctx.lineTo(x + wPx, y + leg);
+      ctx.moveTo(x + wPx, y + hPx - leg); ctx.lineTo(x + wPx, y + hPx); ctx.lineTo(x + wPx - leg, y + hPx);
+      ctx.moveTo(x + leg, y + hPx); ctx.lineTo(x, y + hPx); ctx.lineTo(x, y + hPx - leg);
+      ctx.stroke();
+    } else if (el.shapeType === 'borde-editorial') {
+      const bandGap = Math.max(4, hPx * 0.06);
+      ctx.setLineDash([]);
+      ctx.lineWidth = Math.max(1.5, effStroke * 1.6);
+      ctx.beginPath();
+      ctx.moveTo(x, y); ctx.lineTo(x + wPx, y);
+      ctx.moveTo(x, y + hPx); ctx.lineTo(x + wPx, y + hPx);
+      ctx.stroke();
+      ctx.lineWidth = Math.max(1, effStroke * 0.55);
+      ctx.beginPath();
+      ctx.moveTo(x, y + bandGap); ctx.lineTo(x + wPx, y + bandGap);
+      ctx.moveTo(x, y + hPx - bandGap); ctx.lineTo(x + wPx, y + hPx - bandGap);
+      ctx.stroke();
+    } else if (el.shapeType === 'borde-tech') {
+      const inset = Math.max(4, Math.min(wPx, hPx) * 0.06);
+      const cut = Math.max(6, Math.min(wPx, hPx) * 0.14);
+      ctx.setLineDash([]);
+      ctx.lineWidth = Math.max(1, effStroke * 0.65);
+      ctx.beginPath();
+      ctx.moveTo(x + inset + cut * 0.6, y + inset);
+      ctx.lineTo(x + wPx - inset, y + inset);
+      ctx.lineTo(x + wPx - inset, y + hPx - inset - cut * 0.6);
+      ctx.lineTo(x + wPx - inset - cut * 0.6, y + hPx - inset);
+      ctx.lineTo(x + inset, y + hPx - inset);
+      ctx.lineTo(x + inset, y + inset + cut * 0.6);
+      ctx.closePath();
+      ctx.stroke();
+      ctx.lineWidth = Math.max(1.5, effStroke * 1.8);
+      ctx.beginPath();
+      ctx.moveTo(x, y + cut); ctx.lineTo(x + cut, y);
+      ctx.moveTo(x + wPx - cut, y + hPx); ctx.lineTo(x + wPx, y + hPx - cut);
+      ctx.stroke();
+    } else if (el.shapeType === 'borde-organico') {
+      const inset = Math.max(4, Math.min(wPx, hPx) * 0.09);
+      const rIn = Math.max(2, Math.min(wPx - inset * 2, hPx - inset * 2) * 0.34);
+      ctx.setLineDash([]);
+      ctx.lineWidth = Math.max(1, effStroke * 0.6);
+      drawRoundedRectIndividual(ctx, x + inset, y + inset, Math.max(2, wPx - inset * 2), Math.max(2, hPx - inset * 2), rIn);
       ctx.stroke();
     }
     ctx.restore();

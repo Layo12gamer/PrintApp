@@ -108,50 +108,113 @@ export interface WikiModuleMatrixRow {
 export const WIKI_RELEASES: WikiReleaseEntry[] = [
   {
     version: '8.5.0',
-    codename: 'Compañero IA con voz, comentarios en texto, modificador de imágenes y assets globales',
+    codename: 'Compañero IA con voz, comentarios flotantes, assets globales y formato .layco',
     date: '25 dic 2026',
     status: 'Actual',
     creatorNote:
-      'Quería que Print App dejara de ser solo una herramienta estática y se convirtiera en un verdadero compañero de trabajo inteligente. En esta versión 8.5.0 introduzco el Asistente Compañero IA con chat de voz en español e inglés (voces masculina y femenina), resumen de documentos con comentarios y citas propias, modificador de IA para áreas de imágenes, gestión global de assets, plantillas categorizadas por secciones, formato nativo .layco y una barra deslizante para redondear esquinas al instante.',
+      'Quería que Print App se sintiera como trabajar con un amigo que está ahí contigo: revisa tu página, opina, deja comentarios al margen, habla en español o inglés (voz femenina o masculina) y te ayuda a retocar zonas concretas de una imagen. Además ordené las plantillas por secciones (incluyendo GDD, Character Design Sheet y Moodboard), separé assets del documento y assets globales, creé el formato propio .layco, mejoré grupos/capas superiores y añadí el tirador oscuro para redondear esquinas al instante.',
     summary:
-      'Llega la versión 8.5.0: Asistente IA conversacional con voz integrada, comentarios flotantes y citas en párrafos, modificador de imágenes por IA, assets 100% globales reutilizables en cualquier proyecto, plantillas profesionales divididas por categorías, exportación en formato propio .layco, barra lateral de radio de esquinas y máxima prioridad de selección en grupos.',
+      'Actualización mayor 8.5.0: Compañero IA proactivo con voz ES/EN y búsqueda web, resumen de documento y burbujas de comentarios al margen, modificador de imagen por zona con IA, panel dedicado de permisos IA, assets por documento vs globales, plantillas organizadas por secciones (Básicas, Profesionales, Desarrollo/Juegos, Diseño), submenú flotante de fuentes con vista previa real, firma agrupada con línea vectorial, prioridad a grupos y capas frontales, tirador oscuro de redondeo de esquinas, 6 nuevas formas/marcos, encabezados/pies dentro del margen, formato propio .layco e historial ampliado de actualizaciones.',
     highlights: [
-      'Asistente Compañero IA con chat de voz integrado (voces masculina y femenina en español e inglés), panel de permisos personalizable y sugerencias proactivas constantes.',
-      'Resumen de documentos y comentarios inline flotantes: deja notas o deja que la IA cite fragmentos exactos del texto.',
-      'Modificador de IA para imágenes: selecciona una zona o da un prompt («Cambia el texto a Mi Casa es roja») para transformar partes específicas de una imagen.',
-      'Assets Globales: convierte cualquier asset de un documento en global con un clic o súbelo directamente para usarlo en cualquier proyecto.',
-      'Plantillas categorizadas por secciones: básicas en blanco, profesionales y currículums, diseño creativo y etiquetas.',
-      'Formato propio .layco para exportar proyectos completos con todas sus capas, comentarios e historial.',
-      'Barra de deslizamiento para redondear esquinas en los bordes de formas de manera inmediata y priorización de grupos.',
+      'Compañero IA proactivo con pestaña flotante rápida, memoria editable, voz ES/EN (Femenina/Masculina), búsqueda en internet y panel «Asistente IA y Permisos» en Configuración.',
+      'Resumen de documento y burbujas flotantes de comentarios en el margen derecho (tuyos o de la IA) con etiquetas de acción y botón «Pedir opinión a la IA».',
+      'Modificador de imagen por IA desde clic derecho: selecciona una zona de la imagen y describe el cambio para reemplazarla o insertar una copia.',
+      'Assets del documento vs Globales: clic derecho para hacer global cualquier asset o moverlo solo a este documento, más gestión directa de globales desde el Inicio.',
+      'Plantillas agrupadas por secciones: Básicas, Profesionales y CVs, Desarrollo y Juegos (GDD, Character Design Sheet, Tech Spec/RFC), Diseño y Marketing (Moodboard, Póster), Educativo e Impresión rápida.',
+      'Submenú flotante independiente para cambiar la fuente desde clic derecho con cada tipografía renderizada en su propio estilo.',
+      'Plantilla de firma mejorada en grupo (nombre cursivo, línea vectorial independiente y datos debajo), 6 nuevas formas/marcos y encabezados/pies dentro del margen.',
+      'Mayor comodidad al mover/escalar priorizando selección/grupo y capas superiores, más un tirador oscuro en barra para ajustar el redondeo de esquinas.',
+      'Formato propio .layco que conserva capas, comentarios, resumen, notas del compañero y assets (compatible al importar con .json, .laycoprint y .laicoprint).',
     ],
     changes: [
       {
         category: 'added',
-        module: 'Inteligencia Artificial',
-        title: 'Asistente Compañero IA con voz y sugerencias proactivas',
-        mechanism: 'Módulo de chat conversacional con voz integrada (SpeechSynthesis con opciones de voz masculina/femenina en ES/EN), panel de permisos y proactividad.',
-        impact: 'Un compañero que trabaja contigo, habla, hace sugerencias y revisa el documento por su cuenta.',
-        whyForYou: 'Quería que sintieras que hay alguien apoyándote en cada diseño, listo para darte opiniones o hacer cambios.',
+        module: 'Compañero IA y Voz',
+        title: 'Pestaña rápida proactiva, voz ES/EN (F/M), búsqueda web y panel de permisos',
+        mechanism:
+          'CompanionQuickWidget, voiceCompanion.ts (SpeechSynthesis/SpeechRecognition), rutas /api/helper/companion-proactive y /api/helper/chat con google_search y memoria opcional, más la pestaña «Asistente IA y Permisos» en SettingsView.',
+        impact:
+          'Habla o escribe con el asistente en cualquier momento, controla exactamente qué acciones tiene permitidas y recibe sugerencias sin esperar siempre tu primer mensaje.',
+        whyForYou:
+          'Quería que la IA se sintiera cercana y bajo tu control, nunca invasiva y siempre lista para ayudarte a avanzar más rápido.',
       },
       {
         category: 'added',
-        module: 'Editor y Comentarios',
-        title: 'Resumen de documentos y comentarios inline flotantes',
-        mechanism: 'Endpoint /api/helper/document-summary con citas y burbujas flotantes interactivas vinculadas a párrafos.',
-        impact: 'Visualiza análisis automáticos y deja comentarios precisos en cualquier parte del texto.',
-        whyForYou: 'Perfecto para revisiones editoriales y anotaciones compartidas.',
+        module: 'Resumen y Comentarios',
+        title: 'Resumen de documento y burbujas flotantes al margen',
+        mechanism:
+          'DocumentCommentsOverlay en el margen derecho de la hoja, acción «Dejar comentario» en clic derecho, estado comments en PageDocument y rutas /api/helper/document-summary y /api/helper/comment-reply.',
+        impact:
+          'Resalta fragmentos, deja notas o citas de la IA («La IA sacó información de aquí», «La IA piensa que esto podría quedar mejor») y responde hilos sin ensuciar la página impresa.',
+        whyForYou:
+          'Así revisas documentos largos con claridad y mantienes tus notas y las de la IA en un solo sitio.',
+      },
+      {
+        category: 'added',
+        module: 'Imagen con IA',
+        title: 'Modificador de imagen por zona desde clic derecho',
+        mechanism:
+          'ImageAiModifierModal con selector rectangular de región y ruta /api/helper/image-modify.',
+        impact:
+          'Elige una zona concreta de una imagen, describe el cambio (texto, iconos o detalles) y reemplaza o inserta la versión modificada.',
+      },
+      {
+        category: 'added',
+        module: 'Assets Globales',
+        title: 'Separación entre assets del documento y globales',
+        mechanism:
+          'Campos scope y projectId en IndexedDB, menú contextual de assets en LeftStudioPanel y modal de gestión de globales en ProjectsDashboard.',
+        impact:
+          'Lo que subes a un documento se queda en ese documento salvo que lo marques como global o lo agregues directo desde el Inicio.',
+      },
+      {
+        category: 'added',
+        module: 'Plantillas',
+        title: 'Galería por secciones con plantillas de Desarrollo y Diseño',
+        mechanism:
+          'Categorías basicas, profesionales, desarrollo, diseno, educativo, rapida y mis-plantillas en projectTemplates.ts y NewProjectTemplateModal.',
+        impact:
+          'Incluye Hoja con título, Lista estructurada, GDD completo, Character Design Sheet, Tech Spec / RFC, Moodboard Visual y Póster Editorial.',
+      },
+      {
+        category: 'improved',
+        module: 'Lienzo, Grupos y Formas',
+        title: 'Prioridad a capas superiores/grupos, tirador de redondeo y 6 nuevas formas',
+        mechanism:
+          'Hit-testing priorizado en EditorCanvas, nuevo tirador oscuro tipo barra para cornerRadiusMm, 6 formas/marcos en vectorLibrary.ts y encabezados/pies dentro de marginsMm en headerFooterUtils.ts.',
+        impact:
+          'Agarrar y estirar elementos o grupos se siente mucho más preciso, redondear esquinas es inmediato y los encabezados/pies respetan el área de margen.',
+      },
+      {
+        category: 'improved',
+        module: 'Menú contextual y Firmas',
+        title: 'Submenú flotante de fuentes y firma vectorial agrupada',
+        mechanism:
+          'Panel flotante data-layco-font-submenu en ContextMenu.tsx con tipografías reales y preset signature en textTemplates.ts compuesto por nombre cursivo, línea vectorial y datos dentro del mismo groupId.',
+        impact:
+          'Elegir fuente es visual e inmediato y las firmas se mueven y redimensionan limpiamente como un solo grupo.',
+      },
+      {
+        category: 'added',
+        module: 'Formato .layco y Actualizaciones',
+        title: 'Exportación .layco e historial ampliado de versiones',
+        mechanism:
+          'exportProjectBackup/importProjectBackup en db.ts preservan comentarios, resumen, notas y assets por scope; SettingsView consulta hasta 8 releases en GitHub.',
+        impact:
+          'Respaldos completos en formato propio con compatibilidad retroactiva y mejor visibilidad de las versiones publicadas.',
       },
     ],
     architectureNotes: [
-      'Actualización de versionado a 8.5.0 en empaquetado Electron, metadatos y componentes.',
-      'Nuevos endpoints en server.ts para resumen por IA e inpainting/modificación de imágenes.',
+      'Se mantiene DB_VERSION = 4 en IndexedDB para preservar todos los proyectos y assets locales existentes.',
+      'Los nuevos campos en AppSettings, PrintProject, PageDocument y assets son opcionales para compatibilidad total con documentos previos.',
+      'El modificador de imagen usa un modelo de pago en servidor (/api/helper/image-modify); las demás funciones operan en el flujo estándar de /api/helper/*.',
     ],
   },
   {
     version: '7.5.25',
     codename: 'CVs en Carta, tu tema en toda la app y notas más humanas',
     date: '23 dic 2026',
-    status: 'Actual',
+    status: 'Estable',
     creatorNote:
       'Quería que dejaras de sentir partes de la app como si fueran de otro programa. Por eso traje tu tema —fondo degradado, acento y color de botones— directo a Actualizaciones, a Sobre Layo y al Centro de Impresión. También pasé todos los currículums a tamaño Carta, añadí el cambio rápido entre Masculino y Femenino para ahorrarte editar palabra por palabra, y reescribí cada novedad contándote de verdad por qué pensé en añadirla para ti.',
     summary:

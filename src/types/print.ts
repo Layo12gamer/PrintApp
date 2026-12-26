@@ -34,6 +34,9 @@ export interface ImageAsset {
   blob: Blob;
   createdAt: number;
   contentHash?: string;
+  /** 'global' appears across every project; 'document' is scoped to projectId. */
+  scope?: 'document' | 'global';
+  projectId?: string;
 }
 
 export interface CornerRadiiMm {
@@ -267,6 +270,12 @@ export type ShapeKind =
   | 'cuadro-banderin'
   | 'cuadro-nube'
   | 'cuadro-polaroid'
+  | 'borde-esquinas-doble'
+  | 'borde-editorial'
+  | 'borde-tech'
+  | 'borde-organico'
+  | 'ticket-corte'
+  | 'insignia-heraldica'
   | 'custom-path';
 
 export interface ShapeImageFill {
@@ -346,6 +355,8 @@ export interface SavedCustomAsset {
   previewViewBox?: string;
   createdAt: number;
   updatedAt: number;
+  scope?: 'document' | 'global';
+  projectId?: string;
 }
 
 export type SmartTemplatePresetId =
@@ -552,6 +563,63 @@ export interface PageDocument {
   customPageNumberOverride?: string;
   labelDesign?: LabelTemplateDesign;
   backgroundFill?: FillStyle;
+  comments?: DocumentComment[];
+}
+
+export type DocumentCommentKind =
+  | 'note'
+  | 'source'
+  | 'suggestion'
+  | 'opinion'
+  | 'praise'
+  | 'revision'
+  | 'applied-edit';
+
+export interface DocumentCommentMessage {
+  id: string;
+  author: 'user' | 'ai';
+  authorName: string;
+  text: string;
+  createdAt: number;
+  actionTag?: string;
+}
+
+export interface DocumentComment {
+  id: string;
+  pageId: string;
+  elementId?: string;
+  quote: string;
+  kind: DocumentCommentKind;
+  author: 'user' | 'ai';
+  actionLabel?: string;
+  text: string;
+  messages: DocumentCommentMessage[];
+  color?: string;
+  resolved?: boolean;
+  /** Normalized vertical position (0..1) on the page for quick floating bubble placement. */
+  anchorYR?: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface AiPermissionsConfig {
+  readDocumentText: boolean;
+  capturePageSnapshots: boolean;
+  leaveProactiveComments: boolean;
+  autoApplyEdits: boolean;
+  proactiveChat: boolean;
+  autoSpeakVoice: boolean;
+  allowWebSearch: boolean;
+  allowImageModify: boolean;
+}
+
+export interface AiVoiceConfig {
+  enabled: boolean;
+  language: 'es' | 'en';
+  gender: 'female' | 'male';
+  rate: number;
+  autoSpeak: boolean;
+  listenContinuous: boolean;
 }
 
 export interface ProjectVersionSnapshot {
@@ -597,6 +665,12 @@ export interface PrintProject {
   createdAt: number;
   updatedAt: number;
   lastAutoSavedAt?: number;
+  aiCompanionNotes?: string[];
+  aiSummaryCache?: {
+    summary: string;
+    keyPoints: string[];
+    updatedAt: number;
+  };
 }
 
 export type PrintJobStatus =
@@ -707,6 +781,9 @@ export interface AppSettings {
   cvRepoNamePattern?: 'nombre' | 'cv-nombre' | 'cv-nombre-fecha';
   pricingCalculatorEnabled?: boolean;
   pricingConfig?: PricingCalculatorConfig;
+  aiPermissions?: AiPermissionsConfig;
+  aiVoice?: AiVoiceConfig;
+  aiCompanionMemory?: string[];
 }
 
 export interface PricingCalculatorConfig {

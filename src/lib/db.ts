@@ -1,5 +1,7 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
 import type {
+  AiPermissionsConfig,
+  AiVoiceConfig,
   AppSettings,
   ImageAsset,
   PrintJob,
@@ -166,6 +168,26 @@ export async function withDb<T>(
   }
 }
 
+export const DEFAULT_AI_PERMISSIONS: AiPermissionsConfig = {
+  readDocumentText: true,
+  capturePageSnapshots: true,
+  leaveProactiveComments: true,
+  autoApplyEdits: false,
+  proactiveChat: true,
+  autoSpeakVoice: false,
+  allowWebSearch: true,
+  allowImageModify: true,
+};
+
+export const DEFAULT_AI_VOICE: AiVoiceConfig = {
+  enabled: true,
+  language: 'es',
+  gender: 'female',
+  rate: 1.02,
+  autoSpeak: false,
+  listenContinuous: false,
+};
+
 export const DEFAULT_SETTINGS: AppSettings = {
   id: 'default',
   defaultUnit: 'mm',
@@ -206,6 +228,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
   cvRepoNamePattern: 'cv-nombre',
   pricingCalculatorEnabled: false,
   pricingConfig: DEFAULT_PRICING_CONFIG,
+  aiPermissions: DEFAULT_AI_PERMISSIONS,
+  aiVoice: DEFAULT_AI_VOICE,
+  aiCompanionMemory: [],
   recentColors: ['#6D28D9', '#8B5CF6', '#EC4899', '#F59E0B', '#10B981', '#0F172A', '#FFFFFF'],
   favoriteColors: ['#6D28D9', '#7C3AED', '#A78BFA', '#0F172A', '#DC2626', '#16A34A'],
   customPalettes: [
@@ -248,6 +273,17 @@ function normalizeLoadedSettings(raw?: Partial<AppSettings> | null): AppSettings
       ...DEFAULT_CURSOR_CONFIG,
       ...(raw.cursorConfig || {}),
     },
+    aiPermissions: {
+      ...DEFAULT_AI_PERMISSIONS,
+      ...(raw.aiPermissions || {}),
+    },
+    aiVoice: {
+      ...DEFAULT_AI_VOICE,
+      ...(raw.aiVoice || {}),
+    },
+    aiCompanionMemory: Array.isArray(raw.aiCompanionMemory)
+      ? raw.aiCompanionMemory
+      : [],
   };
 }
 
@@ -409,6 +445,24 @@ export async function deleteImageAsset(id: string): Promise<void> {
   return withDb((db) => db.delete('images', id));
 }
 
+export async function updateImageAssetScope(
+  id: string,
+  scope: 'document' | 'global',
+  projectId?: string
+): Promise<ImageAsset | undefined> {
+  return withDb(async (db) => {
+    const existing = await db.get('images', id);
+    if (!existing) return undefined;
+    const updated: ImageAsset = {
+      ...existing,
+      scope,
+      projectId: scope === 'global' ? undefined : projectId ?? existing.projectId,
+    };
+    await db.put('images', updated);
+    return updated;
+  });
+}
+
 // Persistent Custom Assets (Edited Shapes & Drawings)
 export async function listCustomAssets(): Promise<SavedCustomAsset[]> {
   return withDb(async (db) => {
@@ -420,6 +474,25 @@ export async function listCustomAssets(): Promise<SavedCustomAsset[]> {
 export async function saveCustomAsset(asset: SavedCustomAsset): Promise<void> {
   return withDb(async (db) => {
     await db.put('customAssets', asset);
+  });
+}
+
+export async function updateCustomAssetScope(
+  id: string,
+  scope: 'document' | 'global',
+  projectId?: string
+): Promise<SavedCustomAsset | undefined> {
+  return withDb(async (db) => {
+    const existing = await db.get('customAssets', id);
+    if (!existing) return undefined;
+    const updated: SavedCustomAsset = {
+      ...existing,
+      scope,
+      projectId: scope === 'global' ? undefined : projectId ?? existing.projectId,
+      updatedAt: Date.now(),
+    };
+    await db.put('customAssets', updated);
+    return updated;
   });
 }
 
@@ -481,8 +554,9 @@ async function dataUrlToBlob(dataUrl: string): Promise<Blob> {
 }
 
 export interface ProjectBackupBundle {
-  format: 'LAYCO_PRINT_APP_BACKUP' | 'LAICO_PRINT_APP_BACKUP';
+  format: 'LAYCO_DOCUMENT' | 'LAYCO_PRINT_APP_BACKUP' | 'LAICO_PRINT_APP_BACKUP';
   version: number;
+  appVersion?: string;
   exportedAt: number;
   project: PrintProject;
   assets: Array<{
@@ -493,21 +567,42 @@ export interface ProjectBackupBundle {
     widthPx: number;
     heightPx: number;
     createdAt: number;
+    scope?: 'document' | 'global';
     dataUrl: string;
   }>;
+  meta?: {
+    totalComments: number;
+    totalPages: number;
+    hasAiSummary: boolean;
+  };
 }
 
-export async function exportProjectBackup(projectId: string): Promise<string> {
+export async function exportProjectBackup(
+  projectId: string,
+  options?: { laycoFormat?: boolean }
+): Promise<string> {
   const project = await getProject(projectId);
   if (!project) {
     throw new Error('No se encontró el proyecto solicitado para respaldar.');
   }
   const referencedIds = new Set<string>();
+  let totalComments = 0;
   for (const page of project.pages) {
+    totalComments += (page.comments ?? []).length;
     for (const el of page.elements) {
       if ('assetId' in el && el.assetId) {
         referencedIds.add(el.assetId);
       }
+      if ('imageFill' in el && el.imageFill?.assetId) {
+        referencedIds.add(el.imageFill.assetId);
+      }
+    }
+  }
+  // Include project-scoped assets so none are lost when transferring a .layco file
+  const allAssets = await listImageAssets();
+  for (const a of allAssets) {
+    if (a.projectId === projectId) {
+      referencedIds.add(a.id);
     }
   }
   const assets: ProjectBackupBundle['assets'] = [];
@@ -522,16 +617,23 @@ export async function exportProjectBackup(projectId: string): Promise<string> {
         widthPx: asset.widthPx,
         heightPx: asset.heightPx,
         createdAt: asset.createdAt,
+        scope: asset.scope,
         dataUrl: await blobToBase64(asset.blob),
       });
     }
   }
   const bundle: ProjectBackupBundle = {
-    format: 'LAYCO_PRINT_APP_BACKUP',
-    version: 2,
+    format: options?.laycoFormat ? 'LAYCO_DOCUMENT' : 'LAYCO_PRINT_APP_BACKUP',
+    version: options?.laycoFormat ? 3 : 2,
+    appVersion: '8.5.0',
     exportedAt: Date.now(),
     project,
     assets,
+    meta: {
+      totalComments,
+      totalPages: project.pages.length,
+      hasAiSummary: Boolean(project.aiSummaryCache?.summary),
+    },
   };
   return JSON.stringify(bundle);
 }
@@ -540,15 +642,19 @@ export async function importProjectBackup(jsonText: string): Promise<PrintProjec
   const parsed = JSON.parse(jsonText) as ProjectBackupBundle;
   if (
     !parsed ||
-    (parsed.format !== 'LAYCO_PRINT_APP_BACKUP' &&
+    (parsed.format !== 'LAYCO_DOCUMENT' &&
+      parsed.format !== 'LAYCO_PRINT_APP_BACKUP' &&
       parsed.format !== 'LAICO_PRINT_APP_BACKUP') ||
     !parsed.project ||
     !Array.isArray(parsed.assets)
   ) {
     throw new Error(
-      'El archivo no corresponde a un respaldo válido de layCO Print App.'
+      'El archivo no corresponde a un documento .layco o respaldo válido de layCO Print App.'
     );
   }
+
+  const now = Date.now();
+  const newProjectId = crypto.randomUUID();
 
   const assetIdMap = new Map<string, string>();
   for (const rawAsset of parsed.assets) {
@@ -563,26 +669,44 @@ export async function importProjectBackup(jsonText: string): Promise<PrintProjec
       widthPx: rawAsset.widthPx,
       heightPx: rawAsset.heightPx,
       blob,
-      createdAt: rawAsset.createdAt || Date.now(),
+      createdAt: rawAsset.createdAt || now,
+      scope: rawAsset.scope === 'global' ? 'global' : 'document',
+      projectId: rawAsset.scope === 'global' ? undefined : newProjectId,
     });
   }
 
-  const now = Date.now();
-  const newProjectId = crypto.randomUUID();
-  const remappedPages = parsed.project.pages.map((p) => ({
-    ...p,
-    id: crypto.randomUUID(),
-    elements: p.elements.map((el) => {
-      if ('assetId' in el && el.assetId) {
-        return {
-          ...el,
-          id: crypto.randomUUID(),
-          assetId: assetIdMap.get(el.assetId) ?? el.assetId,
+  const remappedPages = parsed.project.pages.map((p) => {
+    const newPageId = crypto.randomUUID();
+    const elementIdMap = new Map<string, string>();
+    const remappedElements = p.elements.map((el) => {
+      const newElId = crypto.randomUUID();
+      elementIdMap.set(el.id, newElId);
+      const next = { ...el, id: newElId };
+      if ('assetId' in next && next.assetId) {
+        (next as { assetId: string }).assetId =
+          assetIdMap.get(next.assetId) ?? next.assetId;
+      }
+      if ('imageFill' in next && next.imageFill?.assetId) {
+        next.imageFill = {
+          ...next.imageFill,
+          assetId: assetIdMap.get(next.imageFill.assetId) ?? next.imageFill.assetId,
         };
       }
-      return { ...el, id: crypto.randomUUID() };
-    }),
-  }));
+      return next;
+    });
+    const remappedComments = (p.comments ?? []).map((c) => ({
+      ...c,
+      id: crypto.randomUUID(),
+      pageId: newPageId,
+      elementId: c.elementId ? elementIdMap.get(c.elementId) : undefined,
+    }));
+    return {
+      ...p,
+      id: newPageId,
+      elements: remappedElements,
+      comments: remappedComments,
+    };
+  });
 
   const restoredProject: PrintProject = {
     ...parsed.project,

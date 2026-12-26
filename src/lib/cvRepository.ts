@@ -220,7 +220,7 @@ export async function saveCvToRepository(
   if (saveBackup || filesToWrite.length === 0) {
     const jsonText = JSON.stringify(
       {
-        version: '7.5.25',
+        version: '8.5.0',
         type: 'print-app-cv-project',
         savedAt: Date.now(),
         personName: sanitizeCvFileName(personName),

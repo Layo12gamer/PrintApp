@@ -3,17 +3,26 @@ import {
   AudioLines,
   Bot,
   Check,
+  CheckCircle2,
   Copy,
+  ExternalLink,
   FastForward,
   FileAudio,
+  FileText,
   Image as ImageIcon,
   Layers,
   Loader2,
   MessageSquare,
+  MessageSquareQuote,
+  Mic,
+  MicOff,
   Send,
+  Settings2,
   Sparkles,
+  Trash2,
   Type,
   Upload,
+  Volume2,
   Wand2,
   X,
 } from 'lucide-react';
@@ -21,14 +30,32 @@ import { extractDocumentFontsExcludingImages } from '../lib/fontAnalyzer';
 import type {
   HelperChatMessage,
   HelperChatMode,
+  HelperDocumentSummaryResponse,
   HelperFontAuditResponse,
   HelperPendingEdit,
   HelperSelectionContext,
+  HelperSummaryCommentDto,
   HelperVisionLayerDto,
 } from '../lib/helperTypes';
-import type { PageDocument, PrintProject } from '../types/print';
+import {
+  speakCompanionText,
+  startVoiceRecognition,
+} from '../lib/voiceCompanion';
+import type {
+  AiPermissionsConfig,
+  AiVoiceConfig,
+  DocumentComment,
+  PageDocument,
+  PrintProject,
+} from '../types/print';
 
-export type HelperPanelSection = 'chat' | 'fonts' | 'audio' | 'vision';
+export type HelperPanelSection =
+  | 'chat'
+  | 'summary'
+  | 'comments'
+  | 'fonts'
+  | 'audio'
+  | 'vision';
 
 interface HelperPanelProps {
   open: boolean;
@@ -59,11 +86,25 @@ interface HelperPanelProps {
     summary: string
   ) => void;
   onOpenReviewModal?: () => void;
+  pageComments?: DocumentComment[];
+  onAddCommentFromSummary?: (item: HelperSummaryCommentDto) => void;
+  onAddManualComment?: (quote: string, text: string) => void;
+  onSelectCommentOnPage?: (commentId: string) => void;
+  onReplyComment?: (commentId: string, text: string) => void;
+  onAskAiCommentOpinion?: (commentId: string) => Promise<void> | void;
+  onToggleCommentResolved?: (commentId: string) => void;
+  onDeleteComment?: (commentId: string) => void;
+  onSaveSummaryCache?: (summary: string, keyPoints: string[]) => void;
+  onOpenAiPermissions?: () => void;
+  voiceConfig?: AiVoiceConfig;
+  aiPermissions?: AiPermissionsConfig;
 }
 
 const CHAT_MODE_OPTIONS: Array<{ id: HelperChatMode; label: string }> = [
-  { id: 'general', label: 'Doc & App' },
+  { id: 'companion', label: 'Compañero' },
   { id: 'edit', label: 'Edición IA' },
+  { id: 'summary', label: 'Resumen' },
+  { id: 'general', label: 'Doc & App' },
   { id: 'fonts', label: 'Tipografía' },
   { id: 'audio', label: 'Audio' },
   { id: 'vision', label: 'Capas' },
@@ -78,15 +119,37 @@ const CHAT_MODE_META: Record<
     quickPrompts: Array<{ label: string; prompt: string }>;
   }
 > = {
+  companion: {
+    introTitle: 'Tu compañero creativo en Print App v8.5.0',
+    introBody:
+      'Habla conmigo como con un amigo. Recuerdo tus preferencias, reviso el contexto de tu hoja, busco en internet si me das permiso y te aviso si veo algo que puede quedar mejor.',
+    placeholder: 'Cuéntame qué estás armando o háblame por micrófono...',
+    quickPrompts: [
+      { label: '¿Qué opinas?', prompt: '¿Qué opinas de cómo va esta página ahora mismo? Sé sincero y dame 2 ideas.' },
+      { label: 'Mejora y avisa', prompt: 'Haz una mejora sutil de redacción directa en la hoja y dime qué cambiaste.' },
+      { label: 'Dame ideas', prompt: 'Dame 3 ideas creativas para que este documento se vea más memorable.' },
+    ],
+  },
+  summary: {
+    introTitle: 'Resumen ejecutivo y citas',
+    introBody:
+      'Pide resúmenes, extracción de datos o citas concretas. También puedes abrir la pestaña Resumen para generar burbujas flotantes automáticas en tus párrafos.',
+    placeholder: 'Ej. Resume los puntos clave y marca las ideas principales...',
+    quickPrompts: [
+      { label: 'Resumir todo', prompt: 'Haz un resumen ejecutivo claro de todo el documento con citas textuales.' },
+      { label: 'Ideas clave', prompt: 'Extrae los 5 puntos más importantes de esta página.' },
+      { label: 'Buscar errores', prompt: 'Revisa incoherencias, repeticiones o frases que puedan mejorar.' },
+    ],
+  },
   general: {
     introTitle: 'Consulta del documento y Print App',
     introBody:
-      'Pregunta sobre tu documento actual, herramientas como Conectores o Lazo, encabezados y numeradores, o novedades registradas en Actualizaciones v7.5.1.',
-    placeholder: 'Pregunta sobre tu documento, herramientas o novedades v7.5.1...',
+      'Pregunta sobre tu documento actual, herramientas como Comentarios, Modificar imagen IA, Assets globales, Conectores, Lazo o novedades v8.5.0.',
+    placeholder: 'Pregunta sobre tu documento, herramientas o novedades v8.5.0...',
     quickPrompts: [
       {
-        label: 'Novedades v7.5.1',
-        prompt: '¿Qué herramientas nuevas incluye la versión 7.5.1 de Print App?',
+        label: 'Novedades v8.5.0',
+        prompt: '¿Qué herramientas nuevas incluye la versión 8.5.0 de Print App?',
       },
       {
         label: 'Usar Lazo',
@@ -286,8 +349,30 @@ export const HelperPanel: React.FC<HelperPanelProps> = ({
   onInsertTranscription,
   onApplyVisionLayers,
   onOpenReviewModal,
+  pageComments = [],
+  onAddCommentFromSummary,
+  onAddManualComment,
+  onSelectCommentOnPage,
+  onReplyComment,
+  onAskAiCommentOpinion,
+  onToggleCommentResolved,
+  onDeleteComment,
+  onSaveSummaryCache,
+  onOpenAiPermissions,
+  voiceConfig,
+  aiPermissions,
 }) => {
   const [input, setInput] = useState('');
+  const [micListening, setMicListening] = useState(false);
+  const stopMicRef = useRef<(() => void) | null>(null);
+
+  // Document summary state
+  const [summaryBusy, setSummaryBusy] = useState(false);
+  const [summaryError, setSummaryError] = useState<string | null>(null);
+  const [summaryResult, setSummaryResult] = useState<HelperDocumentSummaryResponse | null>(null);
+  const [manualCommentText, setManualCommentText] = useState('');
+  const [commentReplyDrafts, setCommentReplyDrafts] = useState<Record<string, string>>({});
+  const [askingCommentId, setAskingCommentId] = useState<string | null>(null);
 
   // Font analysis state
   const [fontAudit, setFontAudit] = useState<HelperFontAuditResponse | null>(null);
@@ -323,6 +408,92 @@ export const HelperPanel: React.FC<HelperPanelProps> = ({
     if (!trimmed || busy) return;
     setInput('');
     await onSendChatPrompt(trimmed);
+  };
+
+  const extractFullDocPlainText = () => {
+    const parts: string[] = [];
+    for (const p of project.pages) {
+      if (p.documentContent?.html) {
+        const plain = p.documentContent.html
+          .replace(/<[^>]+>/g, ' ')
+          .replace(/&nbsp;/gi, ' ')
+          .replace(/\s+/g, ' ')
+          .trim();
+        if (plain) parts.push(`[${p.title}] ${plain}`);
+      }
+      for (const el of p.elements) {
+        if (el.kind === 'text' && el.html) {
+          const plain = el.html
+            .replace(/<[^>]+>/g, ' ')
+            .replace(/&nbsp;/gi, ' ')
+            .replace(/\s+/g, ' ')
+            .trim();
+          if (plain) parts.push(plain);
+        }
+      }
+    }
+    return parts.join('\n').trim();
+  };
+
+  const handleGenerateDocumentSummary = async () => {
+    setSummaryError(null);
+    const plain = extractFullDocPlainText();
+    if (!plain) {
+      setSummaryError('Agrega algo de texto a tu documento antes de generar el resumen.');
+      return;
+    }
+    setSummaryBusy(true);
+    try {
+      const resp = await fetch('/api/helper/document-summary', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          documentPlainText: plain,
+          pageTitle: project.name || page.title,
+          language: voiceConfig?.language ?? 'es',
+        }),
+      });
+      const data = await safeParseJsonResponse(resp);
+      if (!resp.ok) {
+        throw new Error(String(data.error || 'No se pudo generar el resumen.'));
+      }
+      const result = data as unknown as HelperDocumentSummaryResponse;
+      setSummaryResult(result);
+      onSaveSummaryCache?.(result.summary || '', result.keyPoints || []);
+    } catch (err) {
+      setSummaryError(
+        err instanceof Error ? err.message : 'Error al resumir el documento.'
+      );
+    } finally {
+      setSummaryBusy(false);
+    }
+  };
+
+  const handleToggleMic = () => {
+    if (micListening) {
+      stopMicRef.current?.();
+      stopMicRef.current = null;
+      setMicListening(false);
+      return;
+    }
+    const stop = startVoiceRecognition({
+      language: voiceConfig?.language ?? 'es',
+      onTranscript: (text, isFinal) => {
+        setInput(text);
+        if (isFinal) {
+          stopMicRef.current = null;
+          setMicListening(false);
+        }
+      },
+      onEnd: () => {
+        setMicListening(false);
+        stopMicRef.current = null;
+      },
+    });
+    if (stop) {
+      stopMicRef.current = stop;
+      setMicListening(true);
+    }
   };
 
   const handleAnalyzeFonts = async () => {
@@ -463,21 +634,35 @@ export const HelperPanel: React.FC<HelperPanelProps> = ({
             </p>
           </div>
         </div>
-        <button
-          type="button"
-          onClick={onClose}
-          title="Cerrar panel Helper"
-          className="p-1.5 rounded-lg text-slate-500 hover:bg-violet-100/70 dark:hover:bg-slate-800 cursor-pointer"
-        >
-          <X className="w-4 h-4" />
-        </button>
+        <div className="flex items-center gap-1 shrink-0">
+          {onOpenAiPermissions && (
+            <button
+              type="button"
+              onClick={onOpenAiPermissions}
+              title="Permisos y voz de IA"
+              className="p-1.5 rounded-lg text-slate-500 hover:bg-violet-100/70 dark:hover:bg-slate-800 cursor-pointer"
+            >
+              <Settings2 className="w-4 h-4" />
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onClose}
+            title="Cerrar panel Helper"
+            className="p-1.5 rounded-lg text-slate-500 hover:bg-violet-100/70 dark:hover:bg-slate-800 cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
       </div>
 
       {/* Sub-navigation Tabs */}
-      <div className="grid grid-cols-4 border-b border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900 px-1.5 py-1 gap-1 shrink-0">
+      <div className="grid grid-cols-6 border-b border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900 px-1 py-1 gap-0.5 shrink-0">
         {[
           { id: 'chat', label: 'Chat', icon: MessageSquare },
-          { id: 'fonts', label: 'Fuentes', icon: Type },
+          { id: 'summary', label: 'Resum.', icon: FileText },
+          { id: 'comments', label: `Notas`, icon: MessageSquareQuote },
+          { id: 'fonts', label: 'Fuen.', icon: Type },
           { id: 'audio', label: 'Audio', icon: AudioLines },
           { id: 'vision', label: 'Capas', icon: Layers },
         ].map((tab) => {
@@ -487,8 +672,9 @@ export const HelperPanel: React.FC<HelperPanelProps> = ({
             <button
               key={tab.id}
               type="button"
+              title={tab.label}
               onClick={() => onChangeSection(tab.id as HelperPanelSection)}
-              className={`h-8 rounded-lg flex items-center justify-center gap-1 text-[11px] font-medium whitespace-nowrap transition-colors cursor-pointer ${
+              className={`h-9 rounded-lg flex flex-col items-center justify-center gap-0.5 text-[9px] font-medium whitespace-nowrap transition-colors cursor-pointer relative ${
                 active
                   ? 'bg-[#EDE9FE] dark:bg-violet-950/70 text-[#6D28D9] dark:text-violet-200 font-semibold'
                   : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
@@ -496,6 +682,11 @@ export const HelperPanel: React.FC<HelperPanelProps> = ({
             >
               <Icon className="w-3.5 h-3.5 shrink-0" />
               <span>{tab.label}</span>
+              {tab.id === 'comments' && pageComments.length > 0 && (
+                <span className="absolute top-0.5 right-1 w-3.5 h-3.5 rounded-full bg-[var(--layco-accent)] text-white text-[8px] font-bold flex items-center justify-center">
+                  {pageComments.length}
+                </span>
+              )}
             </button>
           );
         })}
@@ -627,20 +818,63 @@ export const HelperPanel: React.FC<HelperPanelProps> = ({
                       msg.role === 'user' ? 'items-end' : 'items-start'
                     }`}
                   >
-                    <div
-                      className={`max-w-[92%] rounded-xl px-3 py-2 text-xs leading-relaxed whitespace-pre-wrap ${
-                        msg.role === 'user'
-                          ? 'text-white'
-                          : 'bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-100 border border-slate-200/70 dark:border-slate-700'
-                      }`}
-                      style={
-                        msg.role === 'user'
-                          ? { backgroundColor: accentColor }
-                          : undefined
-                      }
-                    >
-                      {msg.text}
-                    </div>
+                      {msg.actionTag && msg.role === 'assistant' && (
+                        <span className="text-[9px] font-semibold layco-accent-text mb-0.5 px-1">
+                          {msg.actionTag}
+                        </span>
+                      )}
+                      <div
+                        className={`max-w-[92%] rounded-xl px-3 py-2 text-xs leading-relaxed whitespace-pre-wrap ${
+                          msg.role === 'user'
+                            ? 'text-white'
+                            : 'bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-100 border border-slate-200/70 dark:border-slate-700'
+                        }`}
+                        style={
+                          msg.role === 'user'
+                            ? { backgroundColor: accentColor }
+                            : undefined
+                        }
+                      >
+                        {msg.text}
+                      </div>
+                      {msg.role === 'assistant' && (
+                        <div className="flex items-center gap-2 mt-1 px-1 flex-wrap">
+                          {voiceConfig?.enabled !== false && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                speakCompanionText(
+                                  msg.text,
+                                  voiceConfig ?? {
+                                    enabled: true,
+                                    language: 'es',
+                                    gender: 'female',
+                                    rate: 1.02,
+                                    autoSpeak: false,
+                                    listenContinuous: false,
+                                  }
+                                )
+                              }
+                              className="inline-flex items-center gap-1 text-[10px] text-slate-400 hover:text-[var(--layco-accent)] cursor-pointer"
+                            >
+                              <Volume2 className="w-3 h-3" />
+                              <span>Escuchar</span>
+                            </button>
+                          )}
+                          {msg.webSources?.map((src) => (
+                            <a
+                              key={src.url}
+                              href={src.url}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1 text-[10px] text-slate-400 hover:text-[var(--layco-accent)] max-w-[160px] truncate"
+                            >
+                              <ExternalLink className="w-2.5 h-2.5 shrink-0" />
+                              <span className="truncate">{src.title || src.url}</span>
+                            </a>
+                          ))}
+                        </div>
+                      )}
                   </div>
                 ))
               )}
@@ -676,6 +910,18 @@ export const HelperPanel: React.FC<HelperPanelProps> = ({
               onSubmit={(e) => void handleSubmitChat(e)}
               className="p-3 border-t border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-end gap-2 shrink-0"
             >
+              <button
+                type="button"
+                onClick={handleToggleMic}
+                title={micListening ? 'Detener dictado' : 'Hablar por voz'}
+                className={`h-9 w-9 rounded-xl flex items-center justify-center shrink-0 cursor-pointer border ${
+                  micListening
+                    ? 'bg-red-500 text-white border-red-500 animate-pulse'
+                    : 'border-slate-200 dark:border-slate-700 text-slate-500 hover:text-[var(--layco-accent)]'
+                }`}
+              >
+                {micListening ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+              </button>
               <textarea
                 rows={2}
                 value={input}
@@ -686,7 +932,7 @@ export const HelperPanel: React.FC<HelperPanelProps> = ({
                     void handleSubmitChat();
                   }
                 }}
-                placeholder={modeMeta.placeholder}
+                placeholder={micListening ? 'Escuchando tu voz...' : modeMeta.placeholder}
                 className="flex-1 resize-none rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-[#6D28D9]"
               />
               <button
@@ -699,9 +945,296 @@ export const HelperPanel: React.FC<HelperPanelProps> = ({
                 <Send className="w-4 h-4" />
               </button>
             </form>
+            {aiPermissions && (
+              <div className="px-3 py-1 border-t border-slate-100 dark:border-slate-800 text-[9px] text-slate-400 flex items-center justify-between">
+                <span>
+                  {aiPermissions.allowWebSearch ? 'Internet activo' : 'Sin internet'} ·{' '}
+                  {aiPermissions.autoApplyEdits ? 'Edición autónoma ON' : 'Pide permiso al editar'}
+                </span>
+                {onOpenAiPermissions && (
+                  <button
+                    type="button"
+                    onClick={onOpenAiPermissions}
+                    className="layco-accent-text hover:underline cursor-pointer"
+                  >
+                    Permisos
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         );
       })()}
+
+      {/* 1B. DOCUMENT SUMMARY & CITED COMMENTS SECTION */}
+      {section === 'summary' && (
+        <div className="flex-1 overflow-y-auto p-4 space-y-4 select-text">
+          <div className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-[#FAF9FE] dark:bg-slate-800/50 space-y-1.5">
+            <h3 className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+              <FileText className="w-3.5 h-3.5 text-[#6D28D9]" />
+              <span>Resumen de documento y citas</span>
+            </h3>
+            <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
+              Analiza todo el proyecto, extrae puntos clave y genera citas con comentarios flotantes directamente en tus párrafos.
+            </p>
+          </div>
+
+          <button
+            type="button"
+            disabled={summaryBusy}
+            onClick={() => void handleGenerateDocumentSummary()}
+            className="w-full h-9 rounded-xl layco-accent-btn text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-45"
+          >
+            {summaryBusy ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <Sparkles className="w-4 h-4" />
+            )}
+            <span>{summaryBusy ? 'Resumiendo documento...' : 'Resumir y generar citas'}</span>
+          </button>
+
+          {summaryError && (
+            <p className="text-xs text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 rounded-xl p-2.5">
+              {summaryError}
+            </p>
+          )}
+
+          {summaryResult ? (
+            <div className="space-y-3">
+              <div className="p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 space-y-2">
+                <div className="flex items-center justify-between text-[10px] text-slate-500">
+                  <span className="font-bold text-slate-900 dark:text-white">Resumen ejecutivo</span>
+                  <span>
+                    {summaryResult.readingMinutes ?? 1} min lectura
+                    {summaryResult.tone ? ` · ${summaryResult.tone}` : ''}
+                  </span>
+                </div>
+                <p className="text-xs text-slate-700 dark:text-slate-200 leading-relaxed">
+                  {summaryResult.summary}
+                </p>
+              </div>
+
+              {summaryResult.keyPoints?.length > 0 && (
+                <div className="p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 space-y-1.5">
+                  <p className="text-[11px] font-bold text-slate-900 dark:text-white">Puntos clave</p>
+                  <ul className="space-y-1 text-[11px] text-slate-700 dark:text-slate-200 list-disc pl-4">
+                    {summaryResult.keyPoints.map((kp, i) => (
+                      <li key={i}>{kp}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {summaryResult.comments?.length > 0 && (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <p className="text-[11px] font-bold text-slate-900 dark:text-white">
+                      Citas y comentarios sugeridos
+                    </p>
+                    {onAddCommentFromSummary && (
+                      <button
+                        type="button"
+                        onClick={() => summaryResult.comments.forEach((c) => onAddCommentFromSummary(c))}
+                        className="text-[10px] font-semibold layco-accent-text hover:underline cursor-pointer"
+                      >
+                        Anclar todos
+                      </button>
+                    )}
+                  </div>
+                  {summaryResult.comments.map((item, idx) => (
+                    <div
+                      key={idx}
+                      className="p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 space-y-1.5"
+                    >
+                      <span className="inline-block text-[9px] font-bold px-2 py-0.5 rounded-full bg-violet-100 dark:bg-violet-950/60 text-violet-700 dark:text-violet-300">
+                        {item.actionLabel || 'Comentario IA'}
+                      </span>
+                      <p className="text-[10px] italic text-amber-800 dark:text-amber-300 bg-amber-50/70 dark:bg-amber-950/20 rounded px-2 py-1">
+                        «{item.quote}»
+                      </p>
+                      <p className="text-[11px] text-slate-700 dark:text-slate-200 leading-relaxed">
+                        {item.comment}
+                      </p>
+                      {onAddCommentFromSummary && (
+                        <button
+                          type="button"
+                          onClick={() => onAddCommentFromSummary(item)}
+                          className="h-6 px-2.5 rounded-lg border border-[var(--layco-accent-border)] bg-[var(--layco-accent-soft)] text-[10px] font-semibold layco-accent-text cursor-pointer"
+                        >
+                          + Poner burbuja en hoja
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          ) : project.aiSummaryCache?.summary ? (
+            <div className="p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 space-y-1.5 text-xs">
+              <p className="text-[10px] font-semibold text-slate-400">Último resumen guardado</p>
+              <p className="text-slate-700 dark:text-slate-200 leading-relaxed">
+                {project.aiSummaryCache.summary}
+              </p>
+            </div>
+          ) : null}
+        </div>
+      )}
+
+      {/* 1C. INLINE COMMENTS & THREADS SECTION */}
+      {section === 'comments' && (
+        <div className="flex-1 overflow-y-auto p-4 space-y-3 select-text">
+          <div className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-[#FAF9FE] dark:bg-slate-800/50 space-y-2">
+            <h3 className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+              <MessageSquareQuote className="w-3.5 h-3.5 text-[#6D28D9]" />
+              <span>Comentarios y citas ({pageComments.length})</span>
+            </h3>
+            <p className="text-[10px] text-slate-500">
+              Selecciona texto en la hoja y haz clic derecho → <strong>Dejar comentario</strong>, o agrega una nota rápida aquí:
+            </p>
+            {onAddManualComment && (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (!manualCommentText.trim()) return;
+                  onAddManualComment(selectionContext.selectedText || '', manualCommentText.trim());
+                  setManualCommentText('');
+                }}
+                className="flex gap-1.5"
+              >
+                <input
+                  type="text"
+                  value={manualCommentText}
+                  onChange={(e) => setManualCommentText(e.target.value)}
+                  placeholder="Escribe un comentario o duda..."
+                  className="flex-1 h-8 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-[#6D28D9]"
+                />
+                <button
+                  type="submit"
+                  disabled={!manualCommentText.trim()}
+                  className="h-8 px-2.5 rounded-lg text-white text-xs font-semibold cursor-pointer disabled:opacity-40"
+                  style={{ backgroundColor: accentColor }}
+                >
+                  +
+                </button>
+              </form>
+            )}
+          </div>
+
+          {pageComments.length === 0 ? (
+            <p className="text-xs text-slate-500 text-center py-6 border border-dashed border-slate-200 dark:border-slate-700 rounded-xl">
+              No hay comentarios en esta página aún.
+            </p>
+          ) : (
+            <div className="space-y-2.5">
+              {pageComments.map((c) => (
+                <div
+                  key={c.id}
+                  onClick={() => onSelectCommentOnPage?.(c.id)}
+                  className={`p-3 rounded-xl border space-y-2 transition-colors cursor-pointer ${
+                    c.resolved
+                      ? 'opacity-65 border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/40'
+                      : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:border-[var(--layco-accent)]'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[9px] font-bold px-2 py-0.5 rounded-full bg-violet-100 dark:bg-violet-950/60 text-violet-700 dark:text-violet-300 truncate">
+                      {c.actionLabel || (c.author === 'ai' ? 'Comentario IA' : 'Tu nota')}
+                    </span>
+                    <div className="flex items-center gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
+                      {onToggleCommentResolved && (
+                        <button
+                          type="button"
+                          onClick={() => onToggleCommentResolved(c.id)}
+                          title="Resolver"
+                          className="p-1 rounded hover:bg-emerald-500/10 text-emerald-600 cursor-pointer"
+                        >
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                      {onDeleteComment && (
+                        <button
+                          type="button"
+                          onClick={() => onDeleteComment(c.id)}
+                          title="Eliminar"
+                          className="p-1 rounded hover:bg-red-500/10 text-red-500 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  {c.quote && (
+                    <p className="text-[10px] italic text-amber-800 dark:text-amber-300 bg-amber-50/70 dark:bg-amber-950/20 rounded px-2 py-1 line-clamp-2">
+                      «{c.quote}»
+                    </p>
+                  )}
+                  <div className="space-y-1.5">
+                    {c.messages.map((m) => (
+                      <div key={m.id} className="text-[11px] leading-relaxed">
+                        <strong className="text-slate-800 dark:text-white">{m.authorName}: </strong>
+                        <span className="text-slate-600 dark:text-slate-300">{m.text}</span>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="flex items-center gap-1.5 pt-1" onClick={(e) => e.stopPropagation()}>
+                    {onAskAiCommentOpinion && (
+                      <button
+                        type="button"
+                        disabled={askingCommentId === c.id}
+                        onClick={async () => {
+                          setAskingCommentId(c.id);
+                          try {
+                            await onAskAiCommentOpinion(c.id);
+                          } finally {
+                            setAskingCommentId(null);
+                          }
+                        }}
+                        className="h-6 px-2 rounded-lg border border-[var(--layco-accent-border)] bg-[var(--layco-accent-soft)] text-[10px] font-semibold layco-accent-text inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                      >
+                        {askingCommentId === c.id ? (
+                          <Loader2 className="w-3 h-3 animate-spin" />
+                        ) : (
+                          <Sparkles className="w-3 h-3" />
+                        )}
+                        <span>Pedir opinión</span>
+                      </button>
+                    )}
+                    {onReplyComment && (
+                      <form
+                        className="flex-1 flex gap-1"
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          const txt = (commentReplyDrafts[c.id] || '').trim();
+                          if (!txt) return;
+                          onReplyComment(c.id, txt);
+                          setCommentReplyDrafts((prev) => ({ ...prev, [c.id]: '' }));
+                        }}
+                      >
+                        <input
+                          type="text"
+                          value={commentReplyDrafts[c.id] || ''}
+                          onChange={(e) =>
+                            setCommentReplyDrafts((prev) => ({ ...prev, [c.id]: e.target.value }))
+                          }
+                          placeholder="Responder..."
+                          className="flex-1 min-w-0 h-6 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2 text-[10px]"
+                        />
+                        <button
+                          type="submit"
+                          className="h-6 px-2 rounded text-white text-[10px] cursor-pointer"
+                          style={{ backgroundColor: accentColor }}
+                        >
+                          <Send className="w-2.5 h-2.5" />
+                        </button>
+                      </form>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* 2. FONT ANALYSIS SECTION (Excludes Images) */}
       {section === 'fonts' && (

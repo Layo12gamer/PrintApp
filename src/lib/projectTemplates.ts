@@ -15,7 +15,10 @@ import type {
 
 export type StarterTemplateCategory =
   | 'todas'
+  | 'basicas'
   | 'documentos'
+  | 'desarrollo'
+  | 'diseno'
   | 'marketing'
   | 'educativo'
   | 'personal';
@@ -34,11 +37,29 @@ export const STARTER_PROJECT_TEMPLATES: StarterProjectTemplate[] = [
   {
     id: 'blank',
     name: 'Hoja en blanco',
-    category: 'documentos',
+    category: 'basicas',
     description: 'Documento en blanco listo para editar o redactar texto.',
     paperPreset: 'A4',
     orientation: 'vertical',
     badge: 'A4 · Libre',
+  },
+  {
+    id: 'hoja-titulo',
+    name: 'Documento con Título y Secciones',
+    category: 'basicas',
+    description: 'Base limpia con cabecera editorial, subtítulo, fecha y dos bloques listos para escribir.',
+    paperPreset: 'A4',
+    orientation: 'vertical',
+    badge: 'Básica · Lista',
+  },
+  {
+    id: 'lista-estructurada',
+    name: 'Lista / Checklist Estructurada',
+    category: 'basicas',
+    description: 'Hoja minimalista con encabezado, prioridades, lista con casillas y sección de notas.',
+    paperPreset: 'Carta',
+    orientation: 'vertical',
+    badge: 'Básica · Orden',
   },
   {
     id: 'cv-clasico-banda',
@@ -291,6 +312,53 @@ export const STARTER_PROJECT_TEMPLATES: StarterProjectTemplate[] = [
     paperPreset: 'A4',
     orientation: 'vertical',
     badge: 'CR80 · 2 caras',
+  },
+  // Desarrollo y Juegos (v8.5.0)
+  {
+    id: 'gdd-completo',
+    name: 'GDD — Game Design Document',
+    category: 'desarrollo',
+    description: 'Documento de diseño de videojuego de 2 páginas: portada, visión general, core loop, mecánicas, controles, pilares de arte y roadmap.',
+    paperPreset: 'A4',
+    orientation: 'vertical',
+    badge: 'GDD · 2 páginas',
+  },
+  {
+    id: 'character-design-sheet',
+    name: 'Character Design Sheet',
+    category: 'desarrollo',
+    description: 'Ficha de diseño de personaje en horizontal con marcos de retrato/pose, paleta de colores, estadísticas, equipo, habilidades e historia.',
+    paperPreset: 'A4',
+    orientation: 'horizontal',
+    badge: 'Concept Art · H',
+  },
+  {
+    id: 'tech-spec-rfc',
+    name: 'Tech Spec / Arquitectura',
+    category: 'desarrollo',
+    description: 'Especificación técnica para software con contexto, diagrama modular, contrato de endpoints, riesgos y criterios de despliegue.',
+    paperPreset: 'A4',
+    orientation: 'vertical',
+    badge: 'RFC · Técnico',
+  },
+  // Diseño y Creativos (v8.5.0)
+  {
+    id: 'moodboard-visual',
+    name: 'Moodboard Visual',
+    category: 'diseno',
+    description: 'Tablero creativo horizontal con cuadros de fotografía, paleta cromática editable y bloque de dirección tipográfica.',
+    paperPreset: 'A4',
+    orientation: 'horizontal',
+    badge: 'Diseño · H',
+  },
+  {
+    id: 'poster-editorial',
+    name: 'Póster Editorial',
+    category: 'diseno',
+    description: 'Cartel contemporáneo con marco doble, retícula tipográfica fuerte y zona central para imagen principal.',
+    paperPreset: 'A4',
+    orientation: 'vertical',
+    badge: 'Póster · A4',
   },
 ];
 
@@ -2177,6 +2245,599 @@ export function buildProjectPagesFromStarterTemplate(
   if (templateId === 'business-card') {
     const p = buildPageFromStarterTemplate('grid-6x1', options, customization);
     p.title = 'Tarjetas de Presentación (8x)';
+    return [p];
+  }
+
+  if (templateId === 'hoja-titulo') {
+    const p = buildPageFromStarterTemplate('blank', options, customization);
+    p.title = 'Documento con Título';
+    const w = p.widthMm;
+    const m = Math.max(14, p.marginsMm.left);
+    const cw = w - m * 2;
+    p.elements = [
+      makeShape({
+        name: 'Acento Superior',
+        shapeType: 'rect',
+        centerXMm: m + 16,
+        centerYMm: 20,
+        widthMm: 32,
+        heightMm: 2.2,
+        fill: { type: 'solid', color: accent },
+        stroke: { enabled: false, color: '', widthMm: 0, style: 'solid' },
+      }),
+      makeText({
+        name: 'Título Principal',
+        centerXMm: w / 2,
+        centerYMm: 34,
+        widthMm: cw,
+        heightMm: 22,
+        html: `<p><span style="color:#0F172A;font-size:24pt;font-weight:800">${customTitle || 'Título del documento'}</span></p><p style="margin-top:4pt"><span style="color:#64748B;font-size:11pt">${customRole || 'Subtítulo breve, autor o fecha · 2026'}</span></p>`,
+      }),
+      makeShape({
+        name: 'Línea divisoria',
+        shapeType: 'line',
+        centerXMm: w / 2,
+        centerYMm: 49,
+        widthMm: cw,
+        heightMm: 2,
+        fill: { type: 'none', color: 'transparent' },
+        stroke: { enabled: true, color: '#CBD5E1', widthMm: 0.4, style: 'solid' },
+      }),
+      makeText({
+        name: 'Sección 1',
+        centerXMm: w / 2,
+        centerYMm: 92,
+        widthMm: cw,
+        heightMm: 72,
+        html: `<p><span style="color:${accent};font-size:11pt;font-weight:700;letter-spacing:0.6px">01 · CONTEXTO E INTRODUCCIÓN</span></p><p style="margin-top:6pt"><span style="color:#334155;font-size:10.5pt;line-height:1.6">Redacta aquí el objetivo principal del documento. Puedes seleccionar cualquier párrafo y hacer clic derecho para dejar un comentario o pedirle opinión al asistente IA.</span></p>`,
+      }),
+      makeText({
+        name: 'Sección 2',
+        centerXMm: w / 2,
+        centerYMm: 162,
+        widthMm: cw,
+        heightMm: 56,
+        html: `<p><span style="color:${accent};font-size:11pt;font-weight:700;letter-spacing:0.6px">02 · PUNTOS CLAVE</span></p><ul style="color:#334155;font-size:10pt;line-height:1.7;padding-left:14pt;margin-top:5pt"><li>Idea o entregable principal.</li><li>Siguiente paso con fecha objetivo.</li><li>Recursos o referencias asociadas.</li></ul>`,
+      }),
+    ];
+    return [p];
+  }
+
+  if (templateId === 'lista-estructurada') {
+    const p = buildPageFromStarterTemplate('blank', options, customization);
+    p.title = 'Lista Estructurada';
+    const w = p.widthMm;
+    const m = Math.max(14, p.marginsMm.left);
+    const cw = w - m * 2;
+    p.elements = [
+      makeShape({
+        name: 'Cabecera Lista',
+        shapeType: 'rounded-rect',
+        centerXMm: w / 2,
+        centerYMm: 26,
+        widthMm: cw,
+        heightMm: 22,
+        cornerRadiusMm: 3,
+        fill: { type: 'solid', color: accent },
+        stroke: { enabled: false, color: '', widthMm: 0, style: 'solid' },
+      }),
+      makeText({
+        name: 'Título Lista',
+        centerXMm: w / 2,
+        centerYMm: 26,
+        widthMm: cw - 14,
+        heightMm: 16,
+        verticalAlign: 'middle',
+        html: `<p><span style="color:#FFFFFF;font-size:17pt;font-weight:800">${customTitle || 'LISTA DE CONTROL'}</span></p><p><span style="color:rgba(255,255,255,0.85);font-size:9pt">${customRole || 'Fecha: ____ / ____ / 2026 · Responsable: ____________'}</span></p>`,
+      }),
+      makeShape({
+        name: 'Bloque Prioridades',
+        shapeType: 'rounded-rect',
+        centerXMm: w / 2,
+        centerYMm: 66,
+        widthMm: cw,
+        heightMm: 46,
+        cornerRadiusMm: 2.5,
+        fill: { type: 'solid', color: secondary },
+        stroke: { enabled: true, color: accent, widthMm: 0.4, style: 'solid' },
+      }),
+      makeText({
+        name: 'Prioridades',
+        centerXMm: w / 2,
+        centerYMm: 66,
+        widthMm: cw - 12,
+        heightMm: 38,
+        html: `<p><span style="color:${accent};font-size:9.5pt;font-weight:800">★ PRIORIDADES PRINCIPALES</span></p><p style="margin-top:5pt;line-height:1.9"><span style="color:#1E293B;font-size:10pt">☐ 1. ____________________________________________<br/>☐ 2. ____________________________________________<br/>☐ 3. ____________________________________________</span></p>`,
+      }),
+      makeText({
+        name: 'Checklist Principal',
+        centerXMm: w / 2,
+        centerYMm: 152,
+        widthMm: cw,
+        heightMm: 112,
+        html: `<p><span style="color:#0F172A;font-size:10pt;font-weight:800">TAREAS Y PENDIENTES</span></p><p style="margin-top:6pt;line-height:2.05"><span style="color:#334155;font-size:10pt">☐ _______________________________________________________<br/>☐ _______________________________________________________<br/>☐ _______________________________________________________<br/>☐ _______________________________________________________<br/>☐ _______________________________________________________<br/>☐ _______________________________________________________<br/>☐ _______________________________________________________<br/>☐ _______________________________________________________</span></p>`,
+      }),
+    ];
+    return [p];
+  }
+
+  if (templateId === 'gdd-completo') {
+    const p1 = buildPageFromStarterTemplate('blank', options, customization);
+    p1.title = 'GDD · Portada y Visión';
+    const w = p1.widthMm;
+    const h = p1.heightMm;
+    const cw = w - 28;
+    p1.elements = [
+      makeShape({
+        name: 'Marco Tech Portada',
+        shapeType: 'borde-tech',
+        centerXMm: w / 2,
+        centerYMm: h / 2,
+        widthMm: w - 16,
+        heightMm: h - 16,
+        fill: { type: 'none', color: 'transparent' },
+        stroke: { enabled: true, color: accent, widthMm: 0.9, style: 'solid' },
+      }),
+      makeShape({
+        name: 'Banner GDD',
+        shapeType: 'rounded-rect',
+        centerXMm: w / 2,
+        centerYMm: 44,
+        widthMm: cw,
+        heightMm: 46,
+        cornerRadiusMm: 3,
+        fill: { type: 'linear', color: '#0F172A', secondaryColor: accent, angle: 125 },
+        stroke: { enabled: false, color: '', widthMm: 0, style: 'solid' },
+      }),
+      makeText({
+        name: 'Título GDD',
+        centerXMm: w / 2,
+        centerYMm: 44,
+        widthMm: cw - 16,
+        heightMm: 36,
+        verticalAlign: 'middle',
+        html: `<p><span style="color:#A78BFA;font-size:8.5pt;font-weight:700;letter-spacing:2px">GAME DESIGN DOCUMENT · v1.0</span></p><p style="margin-top:4pt"><span style="color:#FFFFFF;font-size:24pt;font-weight:800">${customTitle || 'PROYECTO: NEON ECLIPSE'}</span></p><p style="margin-top:3pt"><span style="color:#E2E8F0;font-size:10pt">${customRole || 'Género: Acción / Aventura · Plataforma: PC / Consola · Motor: Unity / Unreal'}</span></p>`,
+      }),
+      makeShape({
+        name: 'Tarjeta High Concept',
+        shapeType: 'rounded-rect',
+        centerXMm: w / 2,
+        centerYMm: 96,
+        widthMm: cw,
+        heightMm: 38,
+        cornerRadiusMm: 2,
+        fill: { type: 'solid', color: '#F8FAFC' },
+        stroke: { enabled: true, color: '#CBD5E1', widthMm: 0.4, style: 'solid' },
+      }),
+      makeText({
+        name: 'High Concept',
+        centerXMm: w / 2,
+        centerYMm: 96,
+        widthMm: cw - 12,
+        heightMm: 30,
+        html: `<p><span style="color:${accent};font-size:9.5pt;font-weight:800;letter-spacing:1px">01 · ELEVATOR PITCH / HIGH CONCEPT</span></p><p style="margin-top:4pt"><span style="color:#334155;font-size:9.5pt;line-height:1.5">Resume en 2 o 3 líneas qué hace único al juego, cuál es la fantasía del jugador y el conflicto principal del mundo.</span></p>`,
+      }),
+      makeShape({
+        name: 'Columna Pilares',
+        shapeType: 'rounded-rect',
+        centerXMm: 14 + cw * 0.24,
+        centerYMm: 158,
+        widthMm: cw * 0.48,
+        heightMm: 72,
+        cornerRadiusMm: 2,
+        fill: { type: 'solid', color: secondary },
+        stroke: { enabled: true, color: accent, widthMm: 0.4, style: 'solid' },
+      }),
+      makeText({
+        name: 'Pilares de Diseño',
+        centerXMm: 14 + cw * 0.24,
+        centerYMm: 158,
+        widthMm: cw * 0.48 - 10,
+        heightMm: 62,
+        html: `<p><span style="color:${accent};font-size:9pt;font-weight:800">02 · PILARES DE DISEÑO</span></p><ul style="color:#1E293B;font-size:8.8pt;line-height:1.6;padding-left:12pt;margin-top:4pt"><li><b>Pilar 1:</b> Exploración con recompensa vertical.</li><li><b>Pilar 2:</b> Combate táctico ágil de riesgo/recompensa.</li><li><b>Pilar 3:</b> Narrativa ambiental sin interrumpir ritmo.</li></ul>`,
+      }),
+      makeShape({
+        name: 'Columna Referencias',
+        shapeType: 'rounded-rect',
+        centerXMm: 14 + cw * 0.76,
+        centerYMm: 158,
+        widthMm: cw * 0.48,
+        heightMm: 72,
+        cornerRadiusMm: 2,
+        fill: { type: 'solid', color: '#FFFFFF' },
+        stroke: { enabled: true, color: '#CBD5E1', widthMm: 0.4, style: 'solid' },
+      }),
+      makeText({
+        name: 'Ficha Técnica',
+        centerXMm: 14 + cw * 0.76,
+        centerYMm: 158,
+        widthMm: cw * 0.48 - 10,
+        heightMm: 62,
+        html: `<p><span style="color:#0F172A;font-size:9pt;font-weight:800">03 · FICHA DEL PROYECTO</span></p><p style="margin-top:4pt;color:#334155;font-size:8.8pt;line-height:1.65"><b>Público objetivo:</b> 16–35 años<br/><b>Duración estimada:</b> 8–12 horas<br/><b>Cámara:</b> Tercera persona<br/><b>Referencias:</b> Title A, Title B<br/><b>Equipo:</b> Diseño, Arte, Audio, Dev</p>`,
+      }),
+      makeText({
+        name: 'Core Loop',
+        centerXMm: w / 2,
+        centerYMm: 230,
+        widthMm: cw,
+        heightMm: 52,
+        html: `<p><span style="color:${accent};font-size:9.5pt;font-weight:800;letter-spacing:1px">04 · CORE GAMEPLAY LOOP</span></p><p style="margin-top:6pt;color:#0F172A;font-size:10pt;font-weight:700;text-align:center">[ Explorar zona ]  →  [ Recolectar recursos / pistas ]  →  [ Superar reto / jefe ]  →  [ Mejorar equipo ]</p><p style="margin-top:6pt;color:#475569;font-size:8.8pt;line-height:1.5"><b>Micro-loop (30 seg):</b> Observar → Actuar → Feedback visual/sonoro.<br/><b>Macro-loop (15–30 min):</b> Desbloquear bioma → Descubrir historia → Guardar progreso.</p>`,
+      }),
+    ];
+
+    const p2 = buildPageFromStarterTemplate('blank', options, customization);
+    p2.title = 'GDD · Sistemas y Arte';
+    p2.elements = [
+      makeText({
+        name: 'Cabecera P2',
+        centerXMm: w / 2,
+        centerYMm: 22,
+        widthMm: cw,
+        heightMm: 14,
+        html: `<p><span style="color:${accent};font-size:11pt;font-weight:800;letter-spacing:1px">MECÁNICAS, CONTROLES, ARTE Y ROADMAP</span></p>`,
+      }),
+      makeShape({
+        name: 'Caja Mecánicas',
+        shapeType: 'rounded-rect',
+        centerXMm: w / 2,
+        centerYMm: 72,
+        widthMm: cw,
+        heightMm: 74,
+        cornerRadiusMm: 2,
+        fill: { type: 'solid', color: '#F8FAFC' },
+        stroke: { enabled: true, color: '#CBD5E1', widthMm: 0.4, style: 'solid' },
+      }),
+      makeText({
+        name: 'Mecánicas',
+        centerXMm: w / 2,
+        centerYMm: 72,
+        widthMm: cw - 12,
+        heightMm: 64,
+        html: `<p><span style="color:#0F172A;font-size:9.5pt;font-weight:800">05 · MECÁNICAS PRINCIPALES Y CONTROLES</span></p><p style="margin-top:5pt;color:#334155;font-size:8.9pt;line-height:1.65"><b>Movimiento:</b> WASD / Stick Izquierdo · Sprint (Shift) · Esquiva (Espacio)<br/><b>Acción principal:</b> Clic Izq. / X — Ataque o interacción contextual<br/><b>Habilidad especial:</b> Q / E — Energía regenerable con combos<br/><b>Progresión:</b> Árbol de 3 ramas (Sigilo, Fuerza, Tecnología) + equipo modular.</p>`,
+      }),
+      makeShape({
+        name: 'Caja Arte y Audio',
+        shapeType: 'rounded-rect',
+        centerXMm: w / 2,
+        centerYMm: 152,
+        widthMm: cw,
+        heightMm: 62,
+        cornerRadiusMm: 2,
+        fill: { type: 'solid', color: '#FFFFFF' },
+        stroke: { enabled: true, color: accent, widthMm: 0.45, style: 'solid' },
+      }),
+      makeText({
+        name: 'Arte y Audio',
+        centerXMm: w / 2,
+        centerYMm: 152,
+        widthMm: cw - 12,
+        heightMm: 52,
+        html: `<p><span style="color:${accent};font-size:9.5pt;font-weight:800">06 · DIRECCIÓN DE ARTE, UI Y AUDIO</span></p><p style="margin-top:5pt;color:#334155;font-size:8.9pt;line-height:1.6"><b>Estilo visual:</b> Estilizado low-poly / cel-shading con iluminación volumétrica.<br/><b>Paleta clave:</b> Sombras frías (#0F172A) + acentos neón de contraste.<br/><b>Audio:</b> Música adaptativa por tensión (exploración / combate / jefe).</p>`,
+      }),
+      makeText({
+        name: 'Roadmap',
+        centerXMm: w / 2,
+        centerYMm: 226,
+        widthMm: cw,
+        heightMm: 56,
+        html: `<p><span style="color:#0F172A;font-size:9.5pt;font-weight:800">07 · HITOS Y ROADMAP</span></p><ul style="color:#334155;font-size:9pt;line-height:1.7;padding-left:14pt;margin-top:4pt"><li><b>Fase 1 (Prototipo):</b> Controlador de personaje, física y greybox del nivel 1.</li><li><b>Fase 2 (Vertical Slice):</b> 10 min jugables con arte, UI y audio final.</li><li><b>Fase 3 (Alfa / Beta):</b> Contenido completo, balance y pruebas con usuarios.</li></ul>`,
+      }),
+    ];
+    return [p1, p2];
+  }
+
+  if (templateId === 'character-design-sheet') {
+    const p = buildPageFromStarterTemplate(
+      'blank',
+      { ...options, orientation: 'horizontal' },
+      customization
+    );
+    p.title = 'Character Design Sheet';
+    const w = p.widthMm;
+    const h = p.heightMm;
+    p.elements = [
+      makeShape({
+        name: 'Borde HUD Personaje',
+        shapeType: 'borde-tech',
+        centerXMm: w / 2,
+        centerYMm: h / 2,
+        widthMm: w - 12,
+        heightMm: h - 12,
+        fill: { type: 'solid', color: '#FAFAFC' },
+        stroke: { enabled: true, color: accent, widthMm: 0.75, style: 'solid' },
+      }),
+      makeText({
+        name: 'Nombre Personaje',
+        centerXMm: 78,
+        centerYMm: 22,
+        widthMm: 128,
+        heightMm: 18,
+        html: `<p><span style="color:${accent};font-size:8pt;font-weight:800;letter-spacing:1.6px">CHARACTER DESIGN SHEET</span></p><p><span style="color:#0F172A;font-size:20pt;font-weight:800">${customTitle || 'LYRA VANCE'}</span></p>`,
+      }),
+      makeShape({
+        name: 'Marco Retrato / Pose Principal',
+        shapeType: 'cuadro-redondeado',
+        centerXMm: 62,
+        centerYMm: 102,
+        widthMm: 96,
+        heightMm: 132,
+        cornerRadiusMm: 3,
+        fill: { type: 'solid', color: '#F1F5F9' },
+        stroke: { enabled: true, color: accent, widthMm: 0.65, style: 'dashed' },
+      }),
+      makeText({
+        name: 'Etiqueta Pose',
+        centerXMm: 62,
+        centerYMm: 176,
+        widthMm: 96,
+        heightMm: 10,
+        html: `<p style="text-align:center"><span style="color:#64748B;font-size:7.8pt;font-weight:700">VISTA FRONTAL / ARTE PRINCIPAL (ARRASTRA IMAGEN)</span></p>`,
+      }),
+      makeShape({
+        name: 'Turnaround / Expresiones',
+        shapeType: 'cuadro-rect',
+        centerXMm: 162,
+        centerYMm: 62,
+        widthMm: 86,
+        heightMm: 52,
+        fill: { type: 'solid', color: '#F1F5F9' },
+        stroke: { enabled: true, color: '#94A3B8', widthMm: 0.45, style: 'dashed' },
+      }),
+      makeText({
+        name: 'Etiqueta Turnaround',
+        centerXMm: 162,
+        centerYMm: 93,
+        widthMm: 86,
+        heightMm: 8,
+        html: `<p style="text-align:center"><span style="color:#64748B;font-size:7.5pt;font-weight:700">ESCALA / PERFIL / EXPRESIONES</span></p>`,
+      }),
+      // Color palette swatches
+      ...[accent, '#0F172A', '#38BDF8', '#F59E0B', '#E2E8F0'].map((hex, i) =>
+        makeShape({
+          name: `Color ${i + 1}`,
+          shapeType: 'circle',
+          centerXMm: 130 + i * 16,
+          centerYMm: 112,
+          widthMm: 11,
+          heightMm: 11,
+          fill: { type: 'solid', color: hex },
+          stroke: { enabled: true, color: '#94A3B8', widthMm: 0.3, style: 'solid' },
+        })
+      ),
+      makeText({
+        name: 'Etiqueta Paleta',
+        centerXMm: 162,
+        centerYMm: 102,
+        widthMm: 84,
+        heightMm: 7,
+        html: `<p><span style="color:#0F172A;font-size:8pt;font-weight:800">PALETA CROMÁTICA</span></p>`,
+      }),
+      makeShape({
+        name: 'Tarjeta Biografía',
+        shapeType: 'rounded-rect',
+        centerXMm: 162,
+        centerYMm: 152,
+        widthMm: 86,
+        heightMm: 56,
+        cornerRadiusMm: 2,
+        fill: { type: 'solid', color: '#FFFFFF' },
+        stroke: { enabled: true, color: '#CBD5E1', widthMm: 0.4, style: 'solid' },
+      }),
+      makeText({
+        name: 'Biografía y Personalidad',
+        centerXMm: 162,
+        centerYMm: 152,
+        widthMm: 78,
+        heightMm: 48,
+        html: `<p><span style="color:${accent};font-size:8.5pt;font-weight:800">ROL Y PERSONALIDAD</span></p><p style="margin-top:3pt;color:#334155;font-size:8pt;line-height:1.5"><b>Arquetipo:</b> ${customRole || 'Exploradora / Estratega'}<br/><b>Edad / Altura:</b> 24 años · 1.68 m<br/><b>Rasgos:</b> Observadora, leal, impulsiva bajo presión.<br/><b>Historia breve:</b> Creció entre ruinas antiguas buscando el mapa perdido.</p>`,
+      }),
+      makeShape({
+        name: 'Tarjeta Stats',
+        shapeType: 'rounded-rect',
+        centerXMm: 248,
+        centerYMm: 108,
+        widthMm: 68,
+        heightMm: 142,
+        cornerRadiusMm: 2,
+        fill: { type: 'solid', color: secondary },
+        stroke: { enabled: true, color: accent, widthMm: 0.45, style: 'solid' },
+      }),
+      makeText({
+        name: 'Stats y Equipo',
+        centerXMm: 248,
+        centerYMm: 108,
+        widthMm: 60,
+        heightMm: 130,
+        html: `<p><span style="color:${accent};font-size:8.5pt;font-weight:800">ATRIBUTOS</span></p><p style="margin-top:4pt;color:#0F172A;font-size:8pt;line-height:1.75"><b>FUERZA</b> · ██████░░░░ 6<br/><b>AGILIDAD</b> · █████████░ 9<br/><b>MAGIA / TEC</b> · ███████░░░ 7<br/><b>DEFENSA</b> · █████░░░░░ 5<br/><b>CARISMA</b> · ████████░░ 8</p><p style="margin-top:10pt"><span style="color:${accent};font-size:8.5pt;font-weight:800">HABILIDADES</span></p><ul style="color:#1E293B;font-size:7.8pt;line-height:1.55;padding-left:10pt;margin-top:3pt"><li>Salto de gancho</li><li>Visión táctica</li><li>Pulso de energía</li></ul><p style="margin-top:10pt"><span style="color:${accent};font-size:8.5pt;font-weight:800">EQUIPO / PROPS</span></p><p style="margin-top:3pt;color:#334155;font-size:7.8pt;line-height:1.5">Brújula rúnica, capa modular, guantelete de plasma.</p>`,
+      }),
+    ];
+    return [p];
+  }
+
+  if (templateId === 'tech-spec-rfc') {
+    const p = buildPageFromStarterTemplate('blank', options, customization);
+    p.title = 'Tech Spec / RFC';
+    const w = p.widthMm;
+    const cw = w - 28;
+    p.elements = [
+      makeShape({
+        name: 'Barra Estado RFC',
+        shapeType: 'rounded-rect',
+        centerXMm: w / 2,
+        centerYMm: 26,
+        widthMm: cw,
+        heightMm: 24,
+        cornerRadiusMm: 2.5,
+        fill: { type: 'solid', color: '#0F172A' },
+        stroke: { enabled: false, color: '', widthMm: 0, style: 'solid' },
+      }),
+      makeText({
+        name: 'Título RFC',
+        centerXMm: w / 2,
+        centerYMm: 26,
+        widthMm: cw - 12,
+        heightMm: 18,
+        verticalAlign: 'middle',
+        html: `<p><span style="color:#A78BFA;font-size:7.8pt;font-weight:700;letter-spacing:1.4px">RFC-012 · ESTADO: BORRADOR · AUTOR: EQUIPO DEV</span></p><p><span style="color:#FFFFFF;font-size:15pt;font-weight:800">${customTitle || 'Especificación Técnica de Arquitectura'}</span></p>`,
+      }),
+      makeText({
+        name: 'Resumen y Contexto',
+        centerXMm: w / 2,
+        centerYMm: 62,
+        widthMm: cw,
+        heightMm: 34,
+        html: `<p><span style="color:${accent};font-size:9.5pt;font-weight:800">1. CONTEXTO Y OBJETIVO</span></p><p style="margin-top:4pt;color:#334155;font-size:9.2pt;line-height:1.5">Describe el problema técnico actual, las métricas de éxito esperadas y el alcance explícito (qué entra y qué queda fuera de esta fase).</p>`,
+      }),
+      makeShape({
+        name: 'Contenedor Diagrama',
+        shapeType: 'group-box',
+        centerXMm: w / 2,
+        centerYMm: 112,
+        widthMm: cw,
+        heightMm: 52,
+        fill: { type: 'solid', color: '#F8FAFC' },
+        stroke: { enabled: true, color: accent, widthMm: 0.5, style: 'dashed' },
+      }),
+      makeText({
+        name: 'Label Diagrama',
+        centerXMm: w / 2,
+        centerYMm: 112,
+        widthMm: cw - 16,
+        heightMm: 36,
+        verticalAlign: 'middle',
+        html: `<p style="text-align:center"><span style="color:${accent};font-size:9pt;font-weight:800">2. DIAGRAMA DE ARQUITECTURA</span></p><p style="text-align:center;margin-top:6pt;color:#475569;font-size:9pt">[ Cliente Web / Desktop ]  ⇄  [ API Gateway ]  ⇄  [ Servicios Core ]  ⇄  [ Persistencia ]</p>`,
+      }),
+      makeText({
+        name: 'Contrato API y Riesgos',
+        centerXMm: w / 2,
+        centerYMm: 186,
+        widthMm: cw,
+        heightMm: 78,
+        html: `<p><span style="color:${accent};font-size:9.5pt;font-weight:800">3. CONTRATO DE INTERFACES Y SEGURIDAD</span></p><p style="margin-top:4pt;color:#334155;font-size:8.8pt;line-height:1.6">• <b>POST /api/resource</b> — Validación estricta de entrada y autenticación.<br/>• <b>GET /api/resource/:id</b> — Paginación y caché de lectura.<br/>• <b>Observabilidad:</b> Logs estructurados, trazas y alertas de latencia p95.</p><p style="margin-top:10pt"><span style="color:${accent};font-size:9.5pt;font-weight:800">4. RIESGOS Y PLAN DE DESPLIEGUE</span></p><p style="margin-top:4pt;color:#334155;font-size:8.8pt;line-height:1.6">Despliegue gradual (canary 10% → 50% → 100%) con rollback automático si la tasa de error supera 1%.</p>`,
+      }),
+    ];
+    return [p];
+  }
+
+  if (templateId === 'moodboard-visual') {
+    const p = buildPageFromStarterTemplate(
+      'blank',
+      { ...options, orientation: 'horizontal' },
+      customization
+    );
+    p.title = 'Moodboard Visual';
+    const w = p.widthMm;
+    const h = p.heightMm;
+    p.elements = [
+      makeText({
+        name: 'Título Moodboard',
+        centerXMm: 78,
+        centerYMm: 22,
+        widthMm: 120,
+        heightMm: 16,
+        html: `<p><span style="color:${accent};font-size:8pt;font-weight:800;letter-spacing:2px">MOODBOARD · DIRECCIÓN CREATIVA</span></p><p><span style="color:#0F172A;font-size:19pt;font-weight:800">${customTitle || 'Concepto Visual 2026'}</span></p>`,
+      }),
+      makeShape({
+        name: 'Foto Principal',
+        shapeType: 'cuadro-redondeado',
+        centerXMm: 78,
+        centerYMm: 108,
+        widthMm: 120,
+        heightMm: 132,
+        cornerRadiusMm: 3,
+        fill: { type: 'solid', color: '#E2E8F0' },
+        stroke: { enabled: false, color: '', widthMm: 0, style: 'solid' },
+      }),
+      makeShape({
+        name: 'Foto Secundaria 1',
+        shapeType: 'cuadro-redondeado',
+        centerXMm: 184,
+        centerYMm: 72,
+        widthMm: 76,
+        heightMm: 60,
+        cornerRadiusMm: 3,
+        fill: { type: 'solid', color: '#F1F5F9' },
+        stroke: { enabled: false, color: '', widthMm: 0, style: 'solid' },
+      }),
+      makeShape({
+        name: 'Foto Secundaria 2',
+        shapeType: 'cuadro-redondeado',
+        centerXMm: 256,
+        centerYMm: 72,
+        widthMm: 54,
+        heightMm: 60,
+        cornerRadiusMm: 3,
+        fill: { type: 'solid', color: '#E2E8F0' },
+        stroke: { enabled: false, color: '', widthMm: 0, style: 'solid' },
+      }),
+      ...[accent, secondary, '#0F172A', '#64748B', '#F8FAFC'].map((hex, i) =>
+        makeShape({
+          name: `Muestra ${i + 1}`,
+          shapeType: 'rounded-rect',
+          centerXMm: 162 + i * 28,
+          centerYMm: 128,
+          widthMm: 24,
+          heightMm: 32,
+          cornerRadiusMm: 2.5,
+          fill: { type: 'solid', color: hex },
+          stroke: { enabled: true, color: '#CBD5E1', widthMm: 0.3, style: 'solid' },
+        })
+      ),
+      makeText({
+        name: 'Notas Tipografía',
+        centerXMm: 215,
+        centerYMm: 168,
+        widthMm: 136,
+        heightMm: 28,
+        html: `<p><span style="color:${accent};font-size:8.5pt;font-weight:800;letter-spacing:1.2px">TIPOGRAFÍA Y TEXTURAS</span></p><p style="margin-top:3pt;color:#334155;font-size:9pt">${customRole || 'Titulares: Montserrat / Playfair Display · Cuerpo: Inter · Acabado mate editorial.'}</p>`,
+      }),
+    ];
+    return [p];
+  }
+
+  if (templateId === 'poster-editorial') {
+    const p = buildPageFromStarterTemplate('blank', options, customization);
+    p.title = 'Póster Editorial';
+    const w = p.widthMm;
+    const h = p.heightMm;
+    p.elements = [
+      makeShape({
+        name: 'Marco Editorial',
+        shapeType: 'borde-editorial',
+        centerXMm: w / 2,
+        centerYMm: h / 2,
+        widthMm: w - 22,
+        heightMm: h - 22,
+        fill: { type: 'solid', color: '#FAF9FE' },
+        stroke: { enabled: true, color: '#0F172A', widthMm: 0.9, style: 'solid' },
+      }),
+      makeText({
+        name: 'Titular Póster',
+        centerXMm: w / 2,
+        centerYMm: 54,
+        widthMm: w - 40,
+        heightMm: 48,
+        html: `<p style="text-align:center"><span style="color:${accent};font-size:9.5pt;font-weight:700;letter-spacing:3px">EDICIÓN ESPECIAL · 2026</span></p><p style="text-align:center;margin-top:6pt"><span style="color:#0F172A;font-size:36pt;font-weight:900;line-height:1.05">${customTitle || 'DISEÑO VIVO'}</span></p>`,
+      }),
+      makeShape({
+        name: 'Imagen Focal',
+        shapeType: 'cuadro-arco',
+        centerXMm: w / 2,
+        centerYMm: 156,
+        widthMm: w - 58,
+        heightMm: 132,
+        fill: { type: 'solid', color: secondary },
+        stroke: { enabled: true, color: accent, widthMm: 0.7, style: 'solid' },
+      }),
+      makeText({
+        name: 'Pie Póster',
+        centerXMm: w / 2,
+        centerYMm: 250,
+        widthMm: w - 44,
+        heightMm: 26,
+        html: `<p style="text-align:center"><span style="color:#334155;font-size:10.5pt;font-weight:600">${customRole || 'Sábado 28 de Noviembre · 19:00 hrs · Galería Central'}</span></p><p style="text-align:center;margin-top:4pt"><span style="color:#64748B;font-size:8.5pt;letter-spacing:1.5px">ENTRADA LIBRE · PRINT APP STUDIO</span></p>`,
+      }),
+    ];
     return [p];
   }
 

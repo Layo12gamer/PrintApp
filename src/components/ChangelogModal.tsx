@@ -770,7 +770,7 @@ export const ChangelogModal: React.FC<ChangelogModalProps> = ({ onClose }) => {
                   Print App · Información y Actualizaciones
                 </h2>
                 <span className="hidden sm:inline text-[11px] font-mono layco-accent-text font-semibold">
-                  · v7.5.25
+                  · v8.5.0
                 </span>
               </div>
               <p className="text-[11px] text-slate-600 dark:text-zinc-400 truncate">
@@ -935,7 +935,7 @@ export const ChangelogModal: React.FC<ChangelogModalProps> = ({ onClose }) => {
                       ? `${CREATOR_PROFILE.name} · ${CREATOR_PROFILE.brand}`
                       : activeTab === 'app'
                         ? 'Print App · Estudio layCO'
-                        : 'Actualizaciones · v7.5.25'}
+                        : 'Actualizaciones · v8.5.0'}
                   </h1>
                   <p className="text-xs sm:text-sm text-white/85 max-w-2xl">
                     {activeTab === 'layo'
@@ -1070,7 +1070,7 @@ export const ChangelogModal: React.FC<ChangelogModalProps> = ({ onClose }) => {
                     Explora el historial completo de mejoras
                   </p>
                   <p className="text-xs text-slate-600 dark:text-zinc-400">
-                    Versión actual: <strong className="text-slate-900 dark:text-white font-mono">v7.5.25</strong> · Todos tus proyectos se guardan localmente en tu equipo.
+                    Versión actual: <strong className="text-slate-900 dark:text-white font-mono">v8.5.0</strong> · Todos tus proyectos se guardan localmente en tu equipo.
                   </p>
                 </div>
                 <button
@@ -1264,17 +1264,19 @@ export const ChangelogModal: React.FC<ChangelogModalProps> = ({ onClose }) => {
                         {era.releases.map((rel) => {
                           const releaseVoteId = `release-${rel.version.replace(/[^a-zA-Z0-9.-]/g, '-')}`;
                           const baseVotes =
-                            rel.version === '7.5.25'
-                              ? 256
-                              : rel.version === '7.5.20'
-                                ? 238
-                                : rel.version === '7.5.15'
-                                  ? 214
-                                  : rel.version === '7.0.0'
-                                    ? 192
-                                    : rel.version === '6.5.0'
-                                      ? 168
-                                      : 64;
+                            rel.version === '8.5.0'
+                              ? 312
+                              : rel.version === '7.5.25'
+                                ? 256
+                                : rel.version === '7.5.20'
+                                  ? 238
+                                  : rel.version === '7.5.15'
+                                    ? 214
+                                    : rel.version === '7.0.0'
+                                      ? 192
+                                      : rel.version === '6.5.0'
+                                        ? 168
+                                        : 64;
                           return (
                             <article
                               key={rel.version}

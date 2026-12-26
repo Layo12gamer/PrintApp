@@ -1,25 +1,32 @@
-## 2026-12-25 — Print App v8.5.0 (AI Companion Chat & Voice, Document Summary & Inline Comments, AI Image Modifier, Global Assets, Categorized Templates & .layco Export)
+## 2026-12-25 — Print App v8.5.0 (AI Companion & Voice, Inline Comments, AI Image Modifier, Global Assets, Categorized Templates, Canvas/Menu Upgrades & .layco Format)
 
-- **Goal:** Upgrade Print App to **v8.5.0** delivering a complete suite of AI-powered collaboration tools and professional design enhancements:
-  1. **AI Companion Chat & Voice Synthesis:**
-     - Interactive AI companion widget that speaks and chats with a friend-like demeanor, offering proactive document suggestions and review alerts.
-     - Voice chat synthesis supporting male and female voices in English and Spanish via SpeechSynthesis, plus a dedicated settings permission panel.
-  2. **AI Document Summary & Inline Comments / Citations:**
-     - Right-click text paragraph -> "Dejar comentario" -> subtle highlight and floating comment bubble.
-     - Document summary tool (`/api/helper/document-summary`) generating executive summaries and text-cited feedback.
+- **Goal:** Upgrade Print App to **v8.5.0** across AI collaboration, design ergonomics, asset scoping, templates, proprietary backup format, and version/updater presentation:
+  1. **AI Companion Chat, Voice, Web Search & Permissions:**
+     - Added floating proactive companion widget (`CompanionQuickWidget.tsx`) with ES/EN female/male `SpeechSynthesis`/`SpeechRecognition` (`voiceCompanion.ts`), quick replies, companion memory, and optional `google_search` web citations in `/api/helper/chat` and `/api/helper/companion-proactive`.
+     - Added dedicated **Asistente IA y Permisos** tab (`ia`) in `SettingsView.tsx` with granular permission toggles, voice controls + test button, and editable companion memory.
+  2. **AI Document Summary & Floating Inline Comments:**
+     - Added `DocumentCommentsOverlay.tsx` on the right margin of the active page with floating comment bubbles, action badges (`"La IA sacó información de aquí"`, `"La IA piensa que esto podría quedar mejor"`), thread replies, resolve/delete, and `"Pedir opinión IA"` (`/api/helper/comment-reply`).
+     - Added `"Dejar comentario"` in `ContextMenu.tsx` and expanded `HelperPanel.tsx` into 6 tabs (`chat`, `summary`, `comments`, `fonts`, `audio`, `vision`) using `/api/helper/document-summary`.
   3. **AI Image Modifier:**
-     - Right-click image -> modify icon -> open region selector and prompt (`/api/helper/image-modify` via `gemini-3.1-flash-lite-image`).
-  4. **Global Assets Management:**
-     - Right-click any asset -> "Hacer asset global" -> save globally in IndexedDB for reuse across any document without project constraints.
-  5. **Enhanced Categorized Templates & Custom `.layco` Project Format:**
-     - Upgraded template gallery organized by functional sections (Basic, Professional/CVs, Design, Labels).
-     - Export/import in proprietary `.layco` format preserving comments, layers, and project structure.
-  6. **Signature Template Grouping & Corner Rounding Handle:**
-     - Verified signature template grouping with a dedicated vector line.
-     - Added shape corner rounding slider/bar handle and prioritized group selection.
-- **Files updated:** `server.ts`, `package.json`, `src/lib/changelogWikiData.ts`, `src/lib/db.ts`, `src/components/SettingsView.tsx`, `src/components/NewProjectTemplateModal.tsx`, `docs/AI_CHANGELOG.md`, `docs/PROJECT_CONTEXT.md`.
-- **Tests run:** `compile_applet` (`vite build`) and `lint_applet` (`tsc --noEmit`) — both passed with zero errors.
-- **Remaining work:** Ready for release deployment and production testing.
+     - Added `"Modificar con IA"` in `ContextMenu.tsx` opening `ImageAiModifierModal.tsx` with region selection + prompt calling `/api/helper/image-modify` (`gemini-3.1-flash-lite-image`, paid model).
+  4. **Global vs Document-Scoped Assets:**
+     - Added `scope`/`projectId` on IndexedDB image/custom assets (`db.ts`), document vs global filter + right-click context menu (`Hacer asset global` / `Mover solo a este doc.`) in `LeftStudioPanel.tsx`, and direct global asset management modal in `ProjectsDashboard.tsx`.
+  5. **Categorized Templates, Shapes, Headers/Footers & .layco Format:**
+     - Reorganized `projectTemplates.ts` and `NewProjectTemplateModal.tsx` into sections (`basicas`, `profesionales`, `desarrollo` with GDD / Character Design Sheet / Tech Spec RFC, `diseno` with Moodboard / Póster, `educativo`, `rapida`, `mis-plantillas`).
+     - Added 6 new shapes/borders in `vectorLibrary.ts` and updated `headerFooterUtils.ts` so headers/footers sit strictly inside `page.marginsMm`.
+     - Updated `exportProjectBackup`/`importProjectBackup` in `db.ts` to export/import proprietary `.layco` files preserving comments, summary cache, companion notes, and scoped assets (while keeping `.json`/`.laycoprint`/`.laicoprint` import compatibility).
+  6. **Context Menu Font Submenu, Grouped Signature, Layer/Group Priority & Corner Handle:**
+     - Moved font selection in `ContextMenu.tsx` into a floating side panel displaying each font in its real typeface.
+     - Rebuilt `signature` preset in `textTemplates.ts` as a grouped cursive name + separate vector line shape + details.
+     - Prioritized active selection/group and frontmost layers in `EditorCanvas.tsx`, and added a dark pill bar handle dragged left/right to adjust `cornerRadiusMm`.
+  7. **Version 8.5.0 & Update History:**
+     - Updated remaining `7.5.x` UI strings across `HelpModal.tsx`, `ChangelogModal.tsx`, `cvRepository.ts`, `SettingsView.tsx`, `ProjectsDashboard.tsx`, `changelogWikiData.ts`, and `docs/PROJECT_CONTEXT.md`.
+     - Added GitHub `/releases?per_page=8` history listing in `SettingsView.tsx`.
+     - Fixed TS issues caught by `tsc --noEmit` in `src/App.tsx` (comment types/fields, `settingsInitialTab`, `speakCompanionText` callbacks, `HelperSummaryCommentDto.type`, `handleSendHelperPrompt` `modeOverride` argument) and `src/components/EditorCanvas.tsx` (`anchoring` lock check and `DocumentCommentsOverlay` props).
+- **Files added:** `src/lib/voiceCompanion.ts`, `src/components/ImageAiModifierModal.tsx`, `src/components/CompanionQuickWidget.tsx`, `src/components/DocumentCommentsOverlay.tsx`.
+- **Files updated:** `server.ts`, `src/types/print.ts`, `src/lib/helperTypes.ts`, `src/lib/db.ts`, `src/lib/textTemplates.ts`, `src/lib/headerFooterUtils.ts`, `src/lib/vectorLibrary.ts`, `src/lib/projectTemplates.ts`, `src/lib/cvRepository.ts`, `src/lib/changelogWikiData.ts`, `src/components/HelperPanel.tsx`, `src/components/ContextMenu.tsx`, `src/components/NewProjectTemplateModal.tsx`, `src/components/LeftStudioPanel.tsx`, `src/components/EditorCanvas.tsx`, `src/components/SettingsView.tsx`, `src/components/ProjectsDashboard.tsx`, `src/components/HelpModal.tsx`, `src/components/ChangelogModal.tsx`, `src/App.tsx`, `docs/PROJECT_CONTEXT.md`, `docs/AI_CHANGELOG.md`.
+- **Tests run:** `compile_applet` (`vite build`) and `lint_applet` (`tsc --noEmit`) — both passed with zero errors after fixing the TypeScript issues noted above. (Electron Windows installer build, live Gemini paid-image calls, and physical release update cycle were not executed in this web environment.)
+- **Remaining work:** Push/build a Windows desktop release in GitHub Actions to verify the Electron NSIS installer and updater cycle; configure paid Gemini key if using `/api/helper/image-modify` (`gemini-3.1-flash-lite-image`).
 
 ---
 

@@ -61,22 +61,37 @@ interface NewProjectTemplateModalProps {
 }
 
 export type ModalFilterTab =
-  | 'todas'
-  | 'mis-plantillas'
-  | 'curriculums'
-  | 'documentos'
-  | 'marketing'
-  | 'organizadores'
-  | 'educativo';
+  | 'secciones'
+  | 'basicas'
+  | 'profesionales'
+  | 'desarrollo'
+  | 'diseno'
+  | 'educativo'
+  | 'rapida'
+  | 'mis-plantillas';
 
 const FILTER_TABS: Array<{ id: ModalFilterTab; label: string }> = [
-  { id: 'todas', label: 'Todas' },
-  { id: 'mis-plantillas', label: 'Mis plantillas' },
-  { id: 'curriculums', label: 'Currículums' },
-  { id: 'documentos', label: 'Documentos' },
-  { id: 'marketing', label: 'Marketing' },
-  { id: 'organizadores', label: 'Organizadores' },
+  { id: 'secciones', label: 'Por secciones' },
+  { id: 'basicas', label: 'Básicas' },
+  { id: 'profesionales', label: 'Profesionales' },
+  { id: 'desarrollo', label: 'Desarrollo y Juegos' },
+  { id: 'diseno', label: 'Diseño' },
   { id: 'educativo', label: 'Educativo' },
+  { id: 'rapida', label: 'Impresión rápida' },
+  { id: 'mis-plantillas', label: 'Mis plantillas' },
+];
+
+const TEMPLATE_SECTIONS: Array<{
+  id: Exclude<ModalFilterTab, 'secciones' | 'mis-plantillas'>;
+  title: string;
+  subtitle: string;
+}> = [
+  { id: 'basicas', title: 'Básicas', subtitle: 'Hojas en blanco, títulos y listas rápidas' },
+  { id: 'profesionales', title: 'Profesionales y CVs', subtitle: 'Currículums, cartas formales, actas y presupuestos' },
+  { id: 'desarrollo', title: 'Desarrollo y Juegos', subtitle: 'GDD, Character Design Sheet y especificaciones técnicas' },
+  { id: 'diseno', title: 'Diseño y Marketing', subtitle: 'Moodboards, pósters, branding, flyers e invitaciones' },
+  { id: 'educativo', title: 'Educativo', subtitle: 'Diplomas, portadas, calendarios y planners' },
+  { id: 'rapida', title: 'Impresión rápida', subtitle: 'Cuadrículas, tarjetas, credenciales y etiquetas' },
 ];
 
 const ACCENT_PRESETS = [
@@ -88,27 +103,35 @@ const ACCENT_PRESETS = [
   { label: 'Grafito', hex: '#0F172A', secondary: '#E2E8F0' },
 ];
 
-const ORGANIZER_IDS = new Set([
-  'todo-list',
-  'calendar',
-  'weekly-planner',
+const QUICK_PRINT_IDS = new Set([
+  'grid-6x1',
+  'grid-3x3',
+  'business-card',
   'label-tag',
   'id-card-cr80',
   'foto-identidad',
 ]);
 
 function matchesFilterTab(tpl: StarterProjectTemplate, tab: ModalFilterTab): boolean {
-  if (tab === 'todas') return true;
+  if (tab === 'secciones') return true;
   if (tab === 'mis-plantillas') return false;
-  if (tab === 'curriculums') return tpl.id.startsWith('cv-');
-  if (tab === 'organizadores') return ORGANIZER_IDS.has(tpl.id);
-  if (tab === 'documentos') {
-    return tpl.category === 'documentos' && !tpl.id.startsWith('cv-');
+  if (tab === 'basicas') return tpl.category === 'basicas' || tpl.id === 'todo-list';
+  if (tab === 'profesionales') {
+    return (
+      tpl.id.startsWith('cv-') ||
+      (tpl.category === 'documentos' && tpl.id !== 'blank' && !QUICK_PRINT_IDS.has(tpl.id))
+    );
   }
-  if (tab === 'educativo') {
-    return tpl.category === 'educativo' && !ORGANIZER_IDS.has(tpl.id);
+  if (tab === 'desarrollo') return tpl.category === 'desarrollo';
+  if (tab === 'diseno') {
+    return (
+      tpl.category === 'diseno' ||
+      (tpl.category === 'marketing' && !QUICK_PRINT_IDS.has(tpl.id))
+    );
   }
-  return tpl.category === tab;
+  if (tab === 'educativo') return tpl.category === 'educativo';
+  if (tab === 'rapida') return QUICK_PRINT_IDS.has(tpl.id);
+  return true;
 }
 
 // Global cache so switching tabs or reopening Templates never recomputes pages
@@ -283,7 +306,7 @@ SavedTemplateThumbnail.displayName = 'SavedTemplateThumbnail';
 
 export const NewProjectTemplateModal: React.FC<NewProjectTemplateModalProps> = ({
   initialSection = 'templates',
-  initialCategory = 'todas',
+  initialCategory = 'secciones',
   projects,
   savedTemplates = [],
   onDeleteSavedTemplate,
@@ -349,7 +372,7 @@ export const NewProjectTemplateModal: React.FC<NewProjectTemplateModalProps> = (
   }, [category, searchQuery]);
 
   const filteredSavedTemplates = useMemo(() => {
-    if (category !== 'todas' && category !== 'mis-plantillas') return [];
+    if (category !== 'secciones' && category !== 'mis-plantillas') return [];
     const q = searchQuery.trim().toLowerCase();
     return savedTemplates.filter((t) => {
       if (!q) return true;
@@ -649,7 +672,7 @@ export const NewProjectTemplateModal: React.FC<NewProjectTemplateModalProps> = (
               <input
                 ref={backupInputRef}
                 type="file"
-                accept=".json,.laicoprint,.laycoprint"
+                accept=".layco,.json,.laicoprint,.laycoprint"
                 className="hidden"
                 onChange={(e) => {
                   const f = e.target.files?.[0];
@@ -883,13 +906,79 @@ export const NewProjectTemplateModal: React.FC<NewProjectTemplateModalProps> = (
                   </div>
                 )}
 
-                {/* Starter Realistic Templates Grid */}
-                {filteredStarterTemplates.length > 0 && (
+                {/* Starter Realistic Templates Grid (Grouped Sections or Filtered Tab) */}
+                {filteredStarterTemplates.length > 0 && category === 'secciones' && !searchQuery.trim() ? (
+                  <div className="space-y-6">
+                    {TEMPLATE_SECTIONS.map((sec) => {
+                      const items = filteredStarterTemplates.filter((t) => matchesFilterTab(t, sec.id));
+                      if (items.length === 0) return null;
+                      return (
+                        <div key={sec.id} className="space-y-3">
+                          <div className="flex items-end justify-between border-b border-slate-100 dark:border-[#252531] pb-2">
+                            <div>
+                              <h3 className="text-xs font-bold text-slate-900 dark:text-white">
+                                {sec.title}
+                              </h3>
+                              <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+                                {sec.subtitle}
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => setCategory(sec.id)}
+                              className="text-[11px] font-semibold layco-accent-text hover:underline cursor-pointer shrink-0"
+                            >
+                              Ver sección ({items.length})
+                            </button>
+                          </div>
+                          <div className="grid grid-cols-2 lg:grid-cols-3 gap-4">
+                            {items.map((tpl) => {
+                              const selected = !selectedSavedTplId && selectedTpl.id === tpl.id;
+                              return (
+                                <button
+                                  key={tpl.id}
+                                  type="button"
+                                  data-layco-tilt=""
+                                  onClick={() => handleSelectStarterTemplate(tpl)}
+                                  onDoubleClick={handleCreateSelected}
+                                  className={`group rounded-2xl border p-3.5 text-left flex flex-col gap-3 transition-all cursor-pointer ${
+                                    selected
+                                      ? 'border-[var(--layco-accent)] layco-card-grad ring-2 ring-[var(--layco-accent-ring)] shadow-md'
+                                      : 'layco-card-grad hover:border-[var(--layco-accent)] hover:shadow-md'
+                                  }`}
+                                >
+                                  <div className="h-[172px] w-full bg-slate-100/80 dark:bg-[#07050D] rounded-xl flex items-center justify-center p-2.5 overflow-hidden border border-slate-200/50 dark:border-[#2B2242]">
+                                    <div className="transition-transform duration-200 group-hover:scale-[1.03]">
+                                      <StarterThumbnail template={tpl} />
+                                    </div>
+                                  </div>
+                                  <div className="w-full min-w-0 px-0.5">
+                                    <div className="flex items-center justify-between gap-2">
+                                      <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">
+                                        {tpl.name}
+                                      </p>
+                                      <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-slate-100 dark:bg-[#1C1C27] text-slate-500 dark:text-zinc-400 shrink-0">
+                                        {tpl.paperPreset}
+                                      </span>
+                                    </div>
+                                    <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5 truncate">
+                                      {tpl.badge} · {tpl.orientation === 'horizontal' ? 'Horizontal' : 'Vertical'}
+                                    </p>
+                                  </div>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : filteredStarterTemplates.length > 0 ? (
                   <div className="space-y-3">
                     {filteredSavedTemplates.length > 0 && (
                       <div className="flex items-center justify-between border-b border-slate-100 dark:border-[#252531] pb-2">
                         <h3 className="text-xs font-semibold text-slate-700 dark:text-zinc-200">
-                          Plantillas profesionales Print App
+                          Plantillas Print App
                         </h3>
                       </div>
                     )}
@@ -932,7 +1021,7 @@ export const NewProjectTemplateModal: React.FC<NewProjectTemplateModalProps> = (
                       })}
                     </div>
                   </div>
-                )}
+                ) : null}
               </div>
 
               {/* Right Live Inspector & Direct Customization Column */}
@@ -1406,7 +1495,7 @@ export const NewProjectTemplateModal: React.FC<NewProjectTemplateModalProps> = (
                           Respaldo Print App
                         </p>
                         <p className="text-xs text-slate-500 dark:text-zinc-400 leading-relaxed">
-                          Restaura un proyecto exportado previamente (.json, .laycoprint o .laicoprint) con sus capas e imágenes.
+                          Restaura un proyecto exportado previamente (.layco, .json, .laycoprint o .laicoprint) con sus capas, comentarios e imágenes.
                         </p>
                       </div>
                       <span className="text-xs font-semibold text-slate-700 dark:text-zinc-200 group-hover:underline">

@@ -137,10 +137,18 @@ app.post('/api/helper/chat', async (req: Request, res: Response) => {
       history,
       previousPlan,
       refinementNote,
+      useWebSearch,
+      companionMemory,
+      language = 'es',
+      pageSnapshotBase64,
     } = req.body as {
       message?: string;
-      chatMode?: 'general' | 'edit' | 'fonts' | 'audio' | 'vision';
+      chatMode?: 'general' | 'edit' | 'summary' | 'companion' | 'fonts' | 'audio' | 'vision';
       changelogSummary?: string;
+      useWebSearch?: boolean;
+      companionMemory?: string[];
+      language?: 'es' | 'en';
+      pageSnapshotBase64?: string;
       selectionContext?: {
         mode: 'text-selection' | 'textbox' | 'document' | 'shape' | 'none';
         elementId?: string;
@@ -182,6 +190,13 @@ app.post('/api/helper/chat', async (req: Request, res: Response) => {
 - Cuando el usuario pida redactar, mejorar, cambiar tono (divertido, profesional, simple, corporativo, elegante), añadir efectos/degradados visuales o estructurar contenido, genera un HTML limpio y estilizado en updatedHtml con hasEdit: true.
 - REGLA CRÍTICA: Escribe y edita SIEMPRE directamente sobre la hoja principal (editTarget: "document" o "selection" si hay texto seleccionado) en lugar de crear cuadros de texto flotantes, salvo que el usuario ya tenga un cuadro seleccionado ("textbox") o pida explícitamente crear un cuadro flotante.
 - También puedes configurar encabezado, pie de página, los 8 estilos automáticos de encabezado, los 36 estilos de numeración (una sola ubicación por defecto salvo que el usuario pida dual con allowDualPageNumber: true), fondo o degradado de hoja, márgenes, "no contar esta hoja" (skipPageNumbering) o número único (customPageNumberOverride) devolviendo headerFooterPatch y/o pagePatch.`,
+      summary: `MODO ACTUAL: Resumen y análisis editorial con citas ("summary").
+- Resume de forma clara el documento, destaca puntos clave y ofrece observaciones concretas citando frases exactas entre comillas.
+- Establece hasEdit: false salvo que el usuario pida insertar el resumen o modificar texto directamente.`,
+      companion: `MODO ACTUAL: Compañero IA amigable ("companion").
+- Habla como un amigo cercano, creativo y genuino que está trabajando junto al usuario en su documento (sin sonar robótico ni corporativo).
+- Usa lo que recuerdas del usuario (companionMemory) y el texto/captura de la hoja actual.
+- Haz preguntas curiosas, sugiere ideas rápidas y, si el usuario te pide un cambio, aplica editTarget: "document" o "selection" con hasEdit: true y dile "revisa el cambio que hice".`,
       fonts: `MODO ACTUAL: Asesor tipográfico ("fonts").
 - Enfócate en diagnosticar fuentes, tamaños en pt, contraste e interlineado de impresión sin analizar imágenes. Establece hasEdit: false salvo que el usuario pida aplicar cambios de fuente/color/degradado al texto seleccionado o al documento.`,
       audio: `MODO ACTUAL: Asistente de audio y transcripciones ("audio").
@@ -190,8 +205,13 @@ app.post('/api/helper/chat', async (req: Request, res: Response) => {
 - Asesora sobre organización de capas, descomposición de imágenes a capas editables, recortes poligonales con Conectores/Lazo, marcos y cuadros con imagen interna y guardado de formas personalizadas en Assets. Establece hasEdit: false para consultas de flujo.`,
     };
 
-    const systemInstruction = `Eres Helper, el asistente inteligente integrado en Print App v7.5.1 (layCO Software), un editor profesional de documentos y maquetación.
-Responde siempre en español claro, cercano y útil.
+    const langInstruction =
+      language === 'en'
+        ? 'Respond in natural, friendly English.'
+        : 'Responde siempre en español natural, cercano y útil.';
+
+    const systemInstruction = `Eres Helper, el compañero inteligente integrado en Print App v8.5.0 (layCO Software), un editor profesional de documentos y maquetación.
+${langInstruction}
 
 ${modeInstructions[chatMode] || modeInstructions.edit}
 
@@ -202,10 +222,10 @@ Reglas de estilo HTML para Print App (cuando hasEdit sea true y modifiques texto
 - Para DEGRADADOS EN LETRAS usa exactamente: <span data-text-gradient="true" style="background-image: linear-gradient(90deg, #6D28D9, #EC4899); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; color: transparent;">texto</span>.
 - NO uses clases CSS externas ni <script> ni markdown; usa únicamente HTML semántico con estilos inline.
 - Si el usuario tiene texto seleccionado ("selectedText" / "selectedHtml") y pide mejorarlo, devuelve en updatedHtml la versión mejorada de esa parte con editTarget: "selection". Si NO hay cuadro de texto seleccionado, usa editTarget: "document" para escribir directamente en la hoja.
-- Si el usuario pide cambiar encabezados, pie de página o numeración, usa los IDs exactos de availableHeaderPresets y availableNumberFormats en headerFooterPatch (ej. headerPresetId, pageNumberFormat, pageNumberPosition: "header-left" | "header-center" | "header-right" | "footer-left" | "footer-center" | "footer-right"). Por defecto solo debe existir UNA ubicación de numerador (header O footer), salvo que el usuario pida mostrarlo en ambos (allowDualPageNumber: true + secondaryPageNumberPosition).
-- Si el usuario pide cambiar el fondo de la página (color o degradado linear-gradient/radial-gradient), omitir la página del conteo, asignar un número único a esta hoja, poner un encabezado/pie único o cambiar márgenes, devuelve pagePatch.
+- Si el usuario pide cambiar encabezados, pie de página o numeración, usa los IDs exactos de availableHeaderPresets y availableNumberFormats en headerFooterPatch.
+- Si el usuario pide cambiar el fondo de la página, omitir la página del conteo, asignar un número único a esta hoja, poner un encabezado/pie único o cambiar márgenes, devuelve pagePatch.
 - Si solo es una pregunta informativa sin cambios al documento, establece hasEdit: false.
-- Si es un refinamiento ("refinementNote" con "previousPlan"), toma en cuenta tanto el texto original inicial como lo que estabas planeando hacer antes para ajustar exactamente lo que pidió el usuario.`;
+- Si es un refinamiento ("refinementNote" con "previousPlan"), ajusta exactamente lo que pidió el usuario.`;
 
     const contextPayload = JSON.stringify(
       {
@@ -213,6 +233,7 @@ Reglas de estilo HTML para Print App (cuando hasEdit sea true y modifiques texto
         selectionContext: selectionContext ?? { mode: 'none' },
         documentContext: documentContext ?? {},
         headerFooterContext: headerFooterContext ?? {},
+        companionMemory: Array.isArray(companionMemory) ? companionMemory.slice(-12) : undefined,
         availableHeaderPresets: Array.isArray(availableHeaderPresets)
           ? availableHeaderPresets
           : undefined,
@@ -224,17 +245,40 @@ Reglas de estilo HTML para Print App (cuando hasEdit sea true y modifiques texto
             ? changelogSummary.slice(0, 7500)
             : undefined,
         previousPlan: previousPlan ?? null,
-        recentConversation: Array.isArray(history) ? history.slice(-6) : [],
+        recentConversation: Array.isArray(history) ? history.slice(-8) : [],
         userRequest: userMessage,
       },
       null,
       2
     );
 
+    const inputContent: Array<
+      { type: 'text'; text: string } | { type: 'image'; mime_type: string; data: string }
+    > = [];
+    if (pageSnapshotBase64 && typeof pageSnapshotBase64 === 'string' && pageSnapshotBase64.length > 64) {
+      const match = pageSnapshotBase64.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
+      inputContent.push({
+        type: 'image',
+        mime_type: match?.[1] || 'image/jpeg',
+        data: (match ? match[2] : pageSnapshotBase64).trim(),
+      });
+    }
+    inputContent.push({
+      type: 'text',
+      text: `Contexto actual del editor:\n${contextPayload}`,
+    });
+
+    const isFastChat = chatMode === 'companion' || chatMode === 'general' || chatMode === 'summary';
+    const tools = useWebSearch ? [{ type: 'google_search' as const }] : undefined;
+
     const interaction = await ai.interactions.create({
-      model: 'gemini-4-hydrogen',
+      model: 'gemini-helium',
       system_instruction: systemInstruction,
-      input: `Contexto actual del editor:\n${contextPayload}`,
+      input: inputContent,
+      tools,
+      generation_config: {
+        thinking_level: isFastChat ? 'low' : 'medium',
+      },
       store: false,
       response_format: {
         type: 'text',
@@ -330,7 +374,26 @@ Reglas de estilo HTML para Print App (cuando hasEdit sea true y modifiques texto
     });
 
     const parsed = extractJsonObject(interaction.output_text || '{}');
-    res.json(parsed);
+    const webSources: Array<{ url: string; title?: string }> = [];
+    for (const step of interaction.steps ?? []) {
+      if (step.type === 'model_output') {
+        for (const block of step.content ?? []) {
+          if (block.type === 'text') {
+            for (const ann of block.annotations ?? []) {
+              if (ann.type === 'url_citation' && ann.url) {
+                if (!webSources.some((s) => s.url === ann.url)) {
+                  webSources.push({ url: ann.url, title: ann.title });
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+    res.json({
+      ...parsed,
+      webSources: webSources.length > 0 ? webSources.slice(0, 5) : undefined,
+    });
   } catch (err) {
     const info = extractGeminiError(err);
     res.status(info.status).json({ error: info.message });
@@ -646,10 +709,11 @@ app.post('/api/helper/image-modify', async (req: Request, res: Response) => {
   if (!requireApiKey(res)) return;
 
   try {
-    const { base64Image, mimeType, prompt } = req.body as {
+    const { base64Image, mimeType, prompt, region } = req.body as {
       base64Image?: string;
       mimeType?: string;
       prompt?: string;
+      region?: { xPct: number; yPct: number; wPct: number; hPct: number } | null;
     };
 
     if (!base64Image || typeof base64Image !== 'string') {
@@ -657,13 +721,20 @@ app.post('/api/helper/image-modify', async (req: Request, res: Response) => {
       return;
     }
 
-    const cleanBase64 = base64Image.replace(/^data:[^;]+;base64,/, '').trim();
-    const safeMime = mimeType || 'image/png';
-    const userPrompt = prompt || 'Modifica la imagen según la solicitud del usuario.';
+    const dataUriMatch = base64Image.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
+    const cleanBase64 = (dataUriMatch ? dataUriMatch[2] : base64Image.replace(/^data:[^;]+;base64,/, '')).trim();
+    const safeMime = dataUriMatch?.[1] || mimeType || 'image/png';
+    const userPrompt = (prompt || 'Modifica la imagen según la solicitud del usuario.').trim();
+
+    const regionNote =
+      region && Number.isFinite(region.wPct) && region.wPct > 1 && region.hPct > 1
+        ? `ÁREA SELECCIONADA PARA MODIFICAR (coordenadas porcentuales sobre la imagen): desde X=${Math.round(region.xPct)}% Y=${Math.round(region.yPct)}% con ancho=${Math.round(region.wPct)}% y alto=${Math.round(region.hPct)}%. Modifica ÚNICAMENTE los elementos, texto o iconos dentro de esa zona y conserva el resto de la imagen exactamente igual (mismos colores, iluminación, tipografía y composición).`
+        : 'Aplica la modificación solicitada preservando el estilo visual original.';
 
     const interaction = await ai.interactions.create({
       model: 'gemini-3.1-flash-lite-image',
-      system_instruction: 'Eres el motor de modificación y edición gráfica por IA de Print App. Modifica la imagen aportada aplicando la instrucción del usuario y devuelve la imagen resultante.',
+      system_instruction:
+        'Eres el motor de modificación y edición gráfica por IA de Print App v8.5.0. Si el usuario pide cambiar un texto dentro de la imagen (ej. "cambia el texto a Mi Casa es roja"), reemplaza el texto de forma nítida respetando perspectiva, fuente y fondo original. Si pide cambiar un icono o zona, intégralo de manera natural.',
       input: [
         {
           type: 'image',
@@ -672,7 +743,7 @@ app.post('/api/helper/image-modify', async (req: Request, res: Response) => {
         },
         {
           type: 'text',
-          text: `Instrucción de modificación: ${userPrompt}`,
+          text: `${regionNote}\nInstrucción de modificación: ${userPrompt}`,
         },
       ],
       store: false,
@@ -694,18 +765,33 @@ app.post('/api/helper/image-modify', async (req: Request, res: Response) => {
   }
 });
 
-// 6. AI Document Summary & Comments Generator
+// 6. AI Document Summary & Inline Cited Comments Generator
 app.post('/api/helper/document-summary', async (req: Request, res: Response) => {
   if (!requireApiKey(res)) return;
 
   try {
-    const { documentPlainText } = req.body as { documentPlainText?: string };
-    const text = (documentPlainText || '').trim().slice(0, 15000);
+    const { documentPlainText, pageTitle, language = 'es' } = req.body as {
+      documentPlainText?: string;
+      pageTitle?: string;
+      language?: 'es' | 'en';
+    };
+    const text = (documentPlainText || '').trim().slice(0, 18000);
+    if (!text) {
+      res.status(400).json({ error: 'El documento está vacío para resumir.' });
+      return;
+    }
+
+    const wordCount = text.split(/\s+/).filter(Boolean).length;
+    const readingMinutes = Math.max(1, Math.round(wordCount / 200));
 
     const interaction = await ai.interactions.create({
       model: 'gemini-helium',
-      system_instruction: 'Eres el asistente editorial y corrector de Print App. Genera un resumen ejecutivo del documento y 3 comentarios/sugerencias constructivas con citas de texto.',
-      input: `Contenido del documento:\n${text}`,
+      system_instruction:
+        language === 'en'
+          ? 'You are Print App v8.5.0 editorial assistant. Produce an executive summary, 3-5 key points, detected tone, and 3-5 grounded inline comments citing exact short quotes from the document with clear action tags like "AI extracted info here" or "AI thinks this could read better".'
+          : 'Eres el asistente editorial de Print App v8.5.0. Genera un resumen ejecutivo claro, 3 a 5 puntos clave, el tono del texto y 3 a 5 comentarios en línea con citas EXACTAS y cortas del documento y una etiqueta de acción natural (ej: "La IA sacó información de aquí", "La IA piensa que esto podría quedar mejor", "Buena idea destacada", "Vale la pena revisar").',
+      input: `Página/Documento: ${pageTitle || 'Sin título'}\nContenido:\n${text}`,
+      generation_config: { thinking_level: 'low' },
       store: false,
       response_format: {
         type: 'text',
@@ -713,21 +799,195 @@ app.post('/api/helper/document-summary', async (req: Request, res: Response) => 
         schema: {
           type: 'object',
           properties: {
-            summary: { type: 'string', description: 'Resumen ejecutivo de 3-4 líneas del documento.' },
+            summary: { type: 'string', description: 'Resumen ejecutivo de 3-5 líneas del documento.' },
+            keyPoints: {
+              type: 'array',
+              items: { type: 'string' },
+              description: 'Lista de puntos clave extraídos.',
+            },
+            tone: { type: 'string', description: 'Tono detectado (ej. formal, creativo, técnico).' },
             comments: {
               type: 'array',
               items: {
                 type: 'object',
                 properties: {
-                  quote: { type: 'string', description: 'Fragmento exacto del texto citado.' },
-                  comment: { type: 'string', description: 'Comentario, sugerencia o análisis de la IA.' },
-                  type: { type: 'string', description: '"suggestion" | "praise" | "revision"' },
+                  quote: { type: 'string', description: 'Fragmento exacto del texto citado (15-90 caracteres).' },
+                  comment: { type: 'string', description: 'Comentario, sugerencia u opinión amigable de la IA.' },
+                  type: { type: 'string', description: '"source" | "suggestion" | "opinion" | "praise" | "revision"' },
+                  actionLabel: { type: 'string', description: 'Etiqueta corta tipo: La IA sacó información de aquí' },
                 },
-                required: ['quote', 'comment', 'type'],
+                required: ['quote', 'comment', 'type', 'actionLabel'],
               },
             },
           },
-          required: ['summary', 'comments'],
+          required: ['summary', 'keyPoints', 'comments'],
+        },
+      },
+    });
+
+    const parsed = extractJsonObject(interaction.output_text || '{}');
+    res.json({
+      ...parsed,
+      readingMinutes,
+    });
+  } catch (err) {
+    const info = extractGeminiError(err);
+    res.status(info.status).json({ error: info.message });
+  }
+});
+
+// 7. Proactive Friendly AI Companion (checks context, optional page snapshot, memory, permissions)
+app.post('/api/helper/companion-proactive', async (req: Request, res: Response) => {
+  if (!requireApiKey(res)) return;
+
+  try {
+    const {
+      documentPlainText,
+      pageTitle,
+      pageNumber,
+      totalPages,
+      elementCount,
+      commentsSummary,
+      companionMemory,
+      allowComments,
+      allowAutoEdit,
+      language = 'es',
+      pageSnapshotBase64,
+      triggerReason,
+    } = req.body as {
+      documentPlainText?: string;
+      pageTitle?: string;
+      pageNumber?: number;
+      totalPages?: number;
+      elementCount?: number;
+      commentsSummary?: string[];
+      companionMemory?: string[];
+      allowComments?: boolean;
+      allowAutoEdit?: boolean;
+      language?: 'es' | 'en';
+      pageSnapshotBase64?: string;
+      triggerReason?: string;
+    };
+
+    const inputContent: Array<
+      { type: 'text'; text: string } | { type: 'image'; mime_type: string; data: string }
+    > = [];
+    if (pageSnapshotBase64 && typeof pageSnapshotBase64 === 'string' && pageSnapshotBase64.length > 64) {
+      const match = pageSnapshotBase64.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
+      inputContent.push({
+        type: 'image',
+        mime_type: match?.[1] || 'image/jpeg',
+        data: (match ? match[2] : pageSnapshotBase64).trim(),
+      });
+    }
+    inputContent.push({
+      type: 'text',
+      text: JSON.stringify(
+        {
+          pageTitle: pageTitle || 'Hoja',
+          pageNumber: pageNumber ?? 1,
+          totalPages: totalPages ?? 1,
+          elementCount: elementCount ?? 0,
+          triggerReason: triggerReason || 'periodic-check',
+          documentExcerpt: (documentPlainText || '').slice(0, 4000),
+          existingComments: (commentsSummary || []).slice(0, 6),
+          memory: (companionMemory || []).slice(-10),
+          allowComments: Boolean(allowComments),
+          allowAutoEdit: Boolean(allowAutoEdit),
+        },
+        null,
+        2
+      ),
+    });
+
+    const interaction = await ai.interactions.create({
+      model: 'gemini-helium',
+      system_instruction:
+        language === 'en'
+          ? 'You are Helper, a warm, upbeat friend working alongside the user in Print App v8.5.0. Give a brief, natural observation or question about their current page (max 2 sentences). Optionally suggest one short inline comment if allowComments is true. Never apply autonomous edits unless allowAutoEdit is true.'
+          : 'Eres Helper, un compañero y amigo cercano trabajando lado a lado con el usuario en Print App v8.5.0. Da un comentario corto, natural y genuino (máximo 2 frases) sobre lo que ves en la hoja (texto y/o captura visual), haz una pregunta útil o da tu opinión amigable. Si allowComments es true y hay una frase clara que destacar, puedes proponer un commentToLeave. Solo propón autonomousEdit si allowAutoEdit es true.',
+      input: inputContent,
+      generation_config: { thinking_level: 'low' },
+      store: false,
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: {
+          type: 'object',
+          properties: {
+            shouldSpeak: { type: 'boolean' },
+            message: { type: 'string' },
+            mood: { type: 'string', description: '"friendly" | "curious" | "helpful" | "excited"' },
+            actionTag: { type: 'string' },
+            memoryToSave: { type: 'string' },
+            commentToLeave: {
+              type: 'object',
+              properties: {
+                quote: { type: 'string' },
+                comment: { type: 'string' },
+                kind: { type: 'string', description: '"source" | "suggestion" | "opinion" | "praise" | "revision"' },
+                actionLabel: { type: 'string' },
+              },
+            },
+            quickReplies: {
+              type: 'array',
+              items: { type: 'string' },
+            },
+          },
+          required: ['shouldSpeak', 'message'],
+        },
+      },
+    });
+
+    const parsed = extractJsonObject(interaction.output_text || '{}');
+    res.json(parsed);
+  } catch (err) {
+    const info = extractGeminiError(err);
+    res.status(info.status).json({ error: info.message });
+  }
+});
+
+// 8. Inline Comment Thread Reply / "Pedir opinión a la IA"
+app.post('/api/helper/comment-reply', async (req: Request, res: Response) => {
+  if (!requireApiKey(res)) return;
+
+  try {
+    const { quote, thread, userMessage, documentExcerpt, language = 'es' } = req.body as {
+      quote?: string;
+      thread?: Array<{ author: 'user' | 'ai'; text: string }>;
+      userMessage?: string;
+      documentExcerpt?: string;
+      language?: 'es' | 'en';
+    };
+
+    const interaction = await ai.interactions.create({
+      model: 'gemini-helium',
+      system_instruction:
+        language === 'en'
+          ? 'You are Helper commenting directly inside a margin comment thread in Print App v8.5.0. Give a crisp, friendly, helpful reply (2-3 sentences) referencing the quoted text.'
+          : 'Eres Helper respondiendo dentro de una burbuja de comentario al margen en Print App v8.5.0. Responde como un compañero amigable, concreto y útil (2-3 frases) haciendo referencia al texto citado.',
+      input: JSON.stringify(
+        {
+          quotedText: quote || '',
+          thread: (thread || []).slice(-8),
+          userRequest: userMessage || '¿Qué piensas de este fragmento y cómo podría mejorarlo?',
+          documentContext: (documentExcerpt || '').slice(0, 2000),
+        },
+        null,
+        2
+      ),
+      generation_config: { thinking_level: 'low' },
+      store: false,
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: {
+          type: 'object',
+          properties: {
+            reply: { type: 'string' },
+            actionTag: { type: 'string' },
+          },
+          required: ['reply'],
         },
       },
     });

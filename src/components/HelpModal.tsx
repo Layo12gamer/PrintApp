@@ -174,7 +174,7 @@ export const HelpModal: React.FC<HelpModalProps> = ({ onClose, onOpenChangelog }
               className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-xl border border-[#DDD6FE] dark:border-[#252531] text-xs font-medium layco-accent-text hover:bg-[#F5F3FF] dark:hover:bg-[#191922] cursor-pointer"
             >
               <FileClock className="w-3.5 h-3.5" />
-              <span>Ver Novedades (v7.5.25)</span>
+              <span>Ver Novedades (v8.5.0)</span>
             </button>
           ) : (
             <span />

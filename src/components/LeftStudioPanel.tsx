@@ -21,6 +21,7 @@ import {
   FileText,
   FolderArchive,
   GitBranch,
+  Globe,
   History,
   ImagePlus,
   Lasso,
@@ -145,15 +146,20 @@ interface LeftStudioPanelProps {
   onRecordRecentColor: (hex: string) => void;
   onAddFavoriteColor: (hex: string) => void;
   onSaveCustomPalettes: (palettes: CustomColorPalette[]) => void;
+  activeProjectId?: string;
   onImportImages: () => void;
+  onImportGlobalImages?: () => void;
   onOpenScanner?: () => void;
   onImportDocument: () => void;
   onImportFromUrl: (url: string) => Promise<void>;
   onPasteSystemClipboard: () => void;
   onInsertExistingAsset: (asset: ImageAsset) => void;
   onDeleteGlobalImageAsset?: (id: string) => void;
+  onToggleImageAssetScope?: (id: string, nextScope: 'document' | 'global') => void;
+  onDuplicateImageAsset?: (asset: ImageAsset) => void;
   onInsertCustomAsset?: (asset: SavedCustomAsset) => void;
   onDeleteCustomAsset?: (id: string) => void;
+  onToggleCustomAssetScope?: (id: string, nextScope: 'document' | 'global') => void;
   onApplyTemplate: (config: SmartTemplateConfig, distributeAllOnPage: boolean) => void;
   onSaveCustomTemplate: (name: string, config: SmartTemplateConfig) => Promise<void>;
   onDeleteCustomTemplate: (id: string) => Promise<void>;
@@ -401,15 +407,20 @@ export const LeftStudioPanel: React.FC<LeftStudioPanelProps> = ({
   onRecordRecentColor,
   onAddFavoriteColor,
   onSaveCustomPalettes,
+  activeProjectId,
   onImportImages,
+  onImportGlobalImages,
   onOpenScanner,
   onImportDocument,
   onImportFromUrl,
   onPasteSystemClipboard,
   onInsertExistingAsset,
   onDeleteGlobalImageAsset,
+  onToggleImageAssetScope,
+  onDuplicateImageAsset,
   onInsertCustomAsset,
   onDeleteCustomAsset,
+  onToggleCustomAssetScope,
   onApplyTemplate,
   onSaveCustomTemplate,
   onDeleteCustomTemplate,
@@ -440,6 +451,26 @@ export const LeftStudioPanel: React.FC<LeftStudioPanelProps> = ({
   const [urlInput, setUrlInput] = useState('');
   const [urlBusy, setUrlBusy] = useState(false);
   const [assetSubTab, setAssetSubTab] = useState<'photos' | 'shapes'>('photos');
+  const [assetScopeFilter, setAssetScopeFilter] = useState<'document' | 'global'>('document');
+  const [assetMenu, setAssetMenu] = useState<{
+    x: number;
+    y: number;
+    kind: 'image' | 'custom';
+    imageAsset?: ImageAsset;
+    customAsset?: SavedCustomAsset;
+  } | null>(null);
+  const [copiedAssetId, setCopiedAssetId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!assetMenu) return;
+    const close = () => setAssetMenu(null);
+    window.addEventListener('mousedown', close);
+    window.addEventListener('scroll', close, true);
+    return () => {
+      window.removeEventListener('mousedown', close);
+      window.removeEventListener('scroll', close, true);
+    };
+  }, [assetMenu]);
 
   // Elements drawer sub-filter
   const [elementSubTab, setElementSubTab] = useState<
@@ -466,6 +497,31 @@ export const LeftStudioPanel: React.FC<LeftStudioPanelProps> = ({
       return true;
     });
   }, [assets]);
+
+  const docAssets = useMemo(
+    () =>
+      uniqueAssets.filter((a) =>
+        a.scope === 'document' && (!activeProjectId || !a.projectId || a.projectId === activeProjectId)
+      ),
+    [uniqueAssets, activeProjectId]
+  );
+
+  const globalAssets = useMemo(
+    () => uniqueAssets.filter((a) => !a.scope || a.scope === 'global'),
+    [uniqueAssets]
+  );
+
+  const displayedAssets = assetScopeFilter === 'global' ? globalAssets : docAssets;
+
+  const displayedCustomAssets = useMemo(
+    () =>
+      customAssets.filter((c) =>
+        assetScopeFilter === 'global'
+          ? !c.scope || c.scope === 'global'
+          : c.scope === 'document' && (!activeProjectId || !c.projectId || c.projectId === activeProjectId)
+      ),
+    [customAssets, assetScopeFilter, activeProjectId]
+  );
 
   useEffect(() => {
     let active = true;
@@ -903,16 +959,46 @@ export const LeftStudioPanel: React.FC<LeftStudioPanelProps> = ({
                   </button>
                 </div>
 
+                <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-100 dark:bg-[#121218]">
+                  <button
+                    type="button"
+                    onClick={() => setAssetScopeFilter('document')}
+                    className={`h-7 rounded-lg text-[10.5px] font-semibold cursor-pointer transition-colors ${
+                      assetScopeFilter === 'document'
+                        ? 'bg-white dark:bg-[#1E1E2B] layco-accent-text shadow-xs'
+                        : 'text-slate-600 dark:text-slate-400'
+                    }`}
+                  >
+                    Del doc. ({docAssets.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAssetScopeFilter('global')}
+                    className={`h-7 rounded-lg text-[10.5px] font-semibold cursor-pointer transition-colors flex items-center justify-center gap-1 ${
+                      assetScopeFilter === 'global'
+                        ? 'bg-white dark:bg-[#1E1E2B] text-emerald-600 dark:text-emerald-400 shadow-xs'
+                        : 'text-slate-600 dark:text-slate-400'
+                    }`}
+                  >
+                    <Globe className="w-3 h-3" />
+                    Globales ({globalAssets.length})
+                  </button>
+                </div>
+
                 {assetSubTab === 'photos' ? (
                   <>
                     <div className="grid grid-cols-2 gap-2">
                       <button
                         type="button"
-                        onClick={onImportImages}
-                        className="h-9 px-2.5 rounded-xl layco-accent-btn font-medium flex items-center justify-center gap-1.5 cursor-pointer"
+                        onClick={
+                          assetScopeFilter === 'global' && onImportGlobalImages
+                            ? onImportGlobalImages
+                            : onImportImages
+                        }
+                        className="h-9 px-2 rounded-xl layco-accent-btn font-medium flex items-center justify-center gap-1.5 cursor-pointer text-[11px]"
                       >
                         <ImagePlus className="w-3.5 h-3.5" />
-                        <span>Subir fotos</span>
+                        <span>{assetScopeFilter === 'global' ? 'Subir global' : 'Subir al doc.'}</span>
                       </button>
                       <button
                         type="button"
@@ -923,6 +1009,16 @@ export const LeftStudioPanel: React.FC<LeftStudioPanelProps> = ({
                         <span>Pegar</span>
                       </button>
                     </div>
+                    {onImportGlobalImages && assetScopeFilter === 'document' && (
+                      <button
+                        type="button"
+                        onClick={onImportGlobalImages}
+                        className="w-full h-8 px-2.5 rounded-xl border border-emerald-200 dark:border-emerald-900/50 bg-emerald-50/70 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300 font-medium text-[11px] flex items-center justify-center gap-1.5 cursor-pointer hover:brightness-95"
+                      >
+                        <Globe className="w-3.5 h-3.5" />
+                        <span>Agregar asset global directo</span>
+                      </button>
+                    )}
                     {onOpenScanner && (
                       <button
                         type="button"
@@ -973,62 +1069,93 @@ export const LeftStudioPanel: React.FC<LeftStudioPanelProps> = ({
                     <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-2">
                       <div>
                         <span className="font-semibold text-slate-700 dark:text-slate-200 block">
-                          Fotos guardadas ({uniqueAssets.length})
+                          {assetScopeFilter === 'global'
+                            ? `Assets globales (${displayedAssets.length})`
+                            : `Assets de este documento (${displayedAssets.length})`}
                         </span>
                         <p className="text-[10px] text-slate-400">
-                          Se conservan aquí aunque las elimines de la hoja (sin duplicados).
+                          {assetScopeFilter === 'global'
+                            ? 'Disponibles en cualquier proyecto de Print App.'
+                            : 'Clic derecho para insertar, copiar, duplicar o hacerlo global.'}
                         </p>
                       </div>
-                      {uniqueAssets.length === 0 ? (
-                        <div className="p-4 text-center rounded-xl border border-dashed border-[#DDD6FE] dark:border-slate-700 text-slate-400">
-                          Sube o pega imágenes y quedarán guardadas en tus Assets.
+                      {displayedAssets.length === 0 ? (
+                        <div className="p-4 text-center rounded-xl border border-dashed border-[#DDD6FE] dark:border-slate-700 text-slate-400 text-[11px]">
+                          {assetScopeFilter === 'global'
+                            ? 'Aún no hay assets globales. Haz clic derecho en un asset del documento o sube uno aquí.'
+                            : 'Sube o pega imágenes; quedarán guardadas solo en este documento hasta que las hagas globales.'}
                         </div>
                       ) : (
                         <div className="grid grid-cols-3 gap-1.5">
-                          {uniqueAssets.slice(0, 60).map((asset) => (
-                            <div
-                              key={asset.id}
-                              {...makeDragProps(
-                                { kind: 'asset-image', assetId: asset.id },
-                                {
-                                  label: asset.name,
-                                  thumbUrl: assetUrls[asset.id],
-                                }
-                              )}
-                              title={`Arrastra a un cuadro o hoja · Clic para insertar ${asset.name}`}
-                              className="group relative aspect-square rounded-lg border border-slate-200 dark:border-[#252531] overflow-hidden bg-slate-50 dark:bg-[#121218] hover:border-[var(--layco-accent)] transition-colors cursor-grab active:cursor-grabbing"
-                            >
-                              <button
-                                type="button"
-                                onClick={() => onInsertExistingAsset(asset)}
-                                className="w-full h-full cursor-pointer block"
-                              >
-                                {assetUrls[asset.id] ? (
-                                  <img
-                                    src={assetUrls[asset.id]}
-                                    alt={asset.name}
-                                    draggable={false}
-                                    className="w-full h-full object-cover"
-                                  />
-                                ) : (
-                                  <span className="text-[9px] text-slate-400">IMG</span>
+                          {displayedAssets.slice(0, 60).map((asset) => {
+                            const isGlobal = !asset.scope || asset.scope === 'global';
+                            return (
+                              <div
+                                key={asset.id}
+                                {...makeDragProps(
+                                  { kind: 'asset-image', assetId: asset.id },
+                                  {
+                                    label: asset.name,
+                                    thumbUrl: assetUrls[asset.id],
+                                  }
                                 )}
-                              </button>
-                              {onDeleteGlobalImageAsset && (
+                                onContextMenu={(e) => {
+                                  e.preventDefault();
+                                  e.stopPropagation();
+                                  setAssetMenu({
+                                    x: e.clientX,
+                                    y: e.clientY,
+                                    kind: 'image',
+                                    imageAsset: asset,
+                                  });
+                                }}
+                                title={`${asset.name} · ${isGlobal ? 'Asset global' : 'Solo este documento'} · Clic derecho para opciones`}
+                                className={`group relative aspect-square rounded-lg border overflow-hidden bg-slate-50 dark:bg-[#121218] hover:border-[var(--layco-accent)] transition-colors cursor-grab active:cursor-grabbing ${
+                                  copiedAssetId === asset.id
+                                    ? 'border-emerald-500 ring-1 ring-emerald-400'
+                                    : 'border-slate-200 dark:border-[#252531]'
+                                }`}
+                              >
                                 <button
                                   type="button"
-                                  title="Eliminar definitivamente de Assets"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    onDeleteGlobalImageAsset(asset.id);
-                                  }}
-                                  className="opacity-0 group-hover:opacity-100 absolute top-1 right-1 p-1 rounded bg-white/90 dark:bg-slate-900/90 text-slate-500 hover:text-red-500 shadow-xs transition-opacity cursor-pointer"
+                                  onClick={() => onInsertExistingAsset(asset)}
+                                  className="w-full h-full cursor-pointer block"
                                 >
-                                  <Trash2 className="w-3 h-3" />
+                                  {assetUrls[asset.id] ? (
+                                    <img
+                                      src={assetUrls[asset.id]}
+                                      alt={asset.name}
+                                      draggable={false}
+                                      className="w-full h-full object-cover"
+                                    />
+                                  ) : (
+                                    <span className="text-[9px] text-slate-400">IMG</span>
+                                  )}
                                 </button>
-                              )}
-                            </div>
-                          ))}
+                                {isGlobal && (
+                                  <span
+                                    title="Asset global"
+                                    className="absolute bottom-1 left-1 w-4 h-4 rounded-full bg-emerald-600/90 text-white flex items-center justify-center shadow"
+                                  >
+                                    <Globe className="w-2.5 h-2.5" />
+                                  </span>
+                                )}
+                                {onDeleteGlobalImageAsset && (
+                                  <button
+                                    type="button"
+                                    title="Eliminar asset"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      onDeleteGlobalImageAsset(asset.id);
+                                    }}
+                                    className="opacity-0 group-hover:opacity-100 absolute top-1 right-1 p-1 rounded bg-white/90 dark:bg-slate-900/90 text-slate-500 hover:text-red-500 shadow-xs transition-opacity cursor-pointer"
+                                  >
+                                    <Trash2 className="w-3 h-3" />
+                                  </button>
+                                )}
+                              </div>
+                            );
+                          })}
                         </div>
                       )}
                     </div>
@@ -1037,21 +1164,22 @@ export const LeftStudioPanel: React.FC<LeftStudioPanelProps> = ({
                   <div className="space-y-2.5">
                     <div>
                       <span className="font-semibold text-slate-700 dark:text-slate-200 block">
-                        Formas y trazos editados ({customAssets.length})
+                        Formas y trazos ({displayedCustomAssets.length})
                       </span>
                       <p className="text-[10px] text-slate-400">
-                        Cualquier forma, conector o vector modificado se guarda aquí automáticamente.
+                        Clic derecho sobre una forma para insertarla, duplicarla o hacerla global.
                       </p>
                     </div>
-                    {customAssets.length === 0 ? (
+                    {displayedCustomAssets.length === 0 ? (
                       <div className="p-4 text-center rounded-xl border border-dashed border-[#DDD6FE] dark:border-slate-700 text-slate-400">
                         Edita una forma, usa Pluma o crea un Conector para verlo aquí.
                       </div>
                     ) : (
                       <div className="grid grid-cols-2 gap-2">
-                        {customAssets.map((cAsset) => {
+                        {displayedCustomAssets.map((cAsset) => {
                           const el = cAsset.element;
                           const isShape = isShapeElement(el);
+                          const isGlobal = !cAsset.scope || cAsset.scope === 'global';
                           const fillColor =
                             el.fill && el.fill.type !== 'none'
                               ? el.fill.color || 'rgba(109,40,217,0.22)'
@@ -1098,6 +1226,16 @@ export const LeftStudioPanel: React.FC<LeftStudioPanelProps> = ({
                                   strokeColor,
                                 }
                               )}
+                              onContextMenu={(e) => {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                setAssetMenu({
+                                  x: e.clientX,
+                                  y: e.clientY,
+                                  kind: 'custom',
+                                  customAsset: cAsset,
+                                });
+                              }}
                               className="group relative rounded-xl border border-slate-200 dark:border-slate-700 hover:border-[#6D28D9] bg-[#FAF9FE] dark:bg-slate-800 p-2 flex flex-col items-center gap-1.5 cursor-grab active:cursor-grabbing"
                             >
                               <button
@@ -1142,6 +1280,14 @@ export const LeftStudioPanel: React.FC<LeftStudioPanelProps> = ({
                                   {cAsset.name}
                                 </span>
                               </button>
+                              {isGlobal && (
+                                <span
+                                  title="Asset global"
+                                  className="absolute top-1.5 left-1.5 w-4 h-4 rounded-full bg-emerald-600/90 text-white flex items-center justify-center shadow"
+                                >
+                                  <Globe className="w-2.5 h-2.5" />
+                                </span>
+                              )}
                               {onDeleteCustomAsset && (
                                 <button
                                   type="button"
@@ -1157,6 +1303,158 @@ export const LeftStudioPanel: React.FC<LeftStudioPanelProps> = ({
                         })}
                       </div>
                     )}
+                  </div>
+                )}
+
+                {assetMenu && (
+                  <div
+                    onMouseDown={(e) => e.stopPropagation()}
+                    style={{
+                      position: 'fixed',
+                      left: Math.min(window.innerWidth - 220, Math.max(8, assetMenu.x)),
+                      top: Math.min(window.innerHeight - 280, Math.max(8, assetMenu.y)),
+                    }}
+                    className="z-[180] w-52 rounded-xl border border-slate-200 dark:border-[#2B2B3D] bg-white dark:bg-[#111119] shadow-2xl p-1.5 text-xs space-y-0.5"
+                  >
+                    {assetMenu.kind === 'image' && assetMenu.imageAsset && (() => {
+                      const asset = assetMenu.imageAsset;
+                      const isGlobal = !asset.scope || asset.scope === 'global';
+                      return (
+                        <>
+                          <div className="px-2.5 py-1 text-[10px] font-semibold text-slate-400 truncate border-b border-slate-100 dark:border-[#242434] mb-1">
+                            {asset.name}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onInsertExistingAsset(asset);
+                              setAssetMenu(null);
+                            }}
+                            className="w-full px-2.5 py-1.5 rounded-lg text-left hover:bg-[#F5F3FF] dark:hover:bg-[#1D1D2C] flex items-center gap-2 cursor-pointer"
+                          >
+                            <Plus className="w-3.5 h-3.5 layco-accent-text" /> Insertar en hoja
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setCopiedAssetId(asset.id);
+                              onInsertExistingAsset(asset);
+                              setAssetMenu(null);
+                            }}
+                            className="w-full px-2.5 py-1.5 rounded-lg text-left hover:bg-[#F5F3FF] dark:hover:bg-[#1D1D2C] flex items-center gap-2 cursor-pointer"
+                          >
+                            <CopyPlus className="w-3.5 h-3.5 text-slate-500" /> Copiar / Pegar
+                          </button>
+                          {onDuplicateImageAsset && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onDuplicateImageAsset(asset);
+                                setAssetMenu(null);
+                              }}
+                              className="w-full px-2.5 py-1.5 rounded-lg text-left hover:bg-[#F5F3FF] dark:hover:bg-[#1D1D2C] flex items-center gap-2 cursor-pointer"
+                            >
+                              <ClipboardPaste className="w-3.5 h-3.5 text-slate-500" /> Duplicar asset
+                            </button>
+                          )}
+                          {assetUrls[asset.id] && (
+                            <a
+                              href={assetUrls[asset.id]}
+                              download={asset.name}
+                              onClick={() => setAssetMenu(null)}
+                              className="w-full px-2.5 py-1.5 rounded-lg text-left hover:bg-[#F5F3FF] dark:hover:bg-[#1D1D2C] flex items-center gap-2 cursor-pointer"
+                            >
+                              <Download className="w-3.5 h-3.5 text-slate-500" /> Descargar
+                            </a>
+                          )}
+                          {onToggleImageAssetScope && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onToggleImageAssetScope(asset.id, isGlobal ? 'document' : 'global');
+                                setAssetMenu(null);
+                              }}
+                              className="w-full px-2.5 py-1.5 rounded-lg text-left hover:bg-emerald-50 dark:hover:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300 font-medium flex items-center gap-2 cursor-pointer"
+                            >
+                              <Globe className="w-3.5 h-3.5" />
+                              {isGlobal ? 'Mover solo a este doc.' : 'Hacer asset global'}
+                            </button>
+                          )}
+                          {onDeleteGlobalImageAsset && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setCopiedAssetId(asset.id);
+                                  onDeleteGlobalImageAsset(asset.id);
+                                  setAssetMenu(null);
+                                }}
+                                className="w-full px-2.5 py-1.5 rounded-lg text-left hover:bg-amber-50 dark:hover:bg-amber-950/30 text-amber-700 dark:text-amber-300 flex items-center gap-2 cursor-pointer"
+                              >
+                                <CopyPlus className="w-3.5 h-3.5" /> Cortar
+                              </button>
+                              <div className="my-1 border-t border-slate-100 dark:border-[#242434]" />
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  onDeleteGlobalImageAsset(asset.id);
+                                  setAssetMenu(null);
+                                }}
+                                className="w-full px-2.5 py-1.5 rounded-lg text-left hover:bg-rose-50 dark:hover:bg-rose-950/30 text-rose-600 flex items-center gap-2 cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" /> Eliminar
+                              </button>
+                            </>
+                          )}
+                        </>
+                      );
+                    })()}
+                    {assetMenu.kind === 'custom' && assetMenu.customAsset && (() => {
+                      const cAsset = assetMenu.customAsset;
+                      const isGlobal = !cAsset.scope || cAsset.scope === 'global';
+                      return (
+                        <>
+                          <div className="px-2.5 py-1 text-[10px] font-semibold text-slate-400 truncate border-b border-slate-100 dark:border-[#242434] mb-1">
+                            {cAsset.name}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onInsertCustomAsset?.(cAsset);
+                              setAssetMenu(null);
+                            }}
+                            className="w-full px-2.5 py-1.5 rounded-lg text-left hover:bg-[#F5F3FF] dark:hover:bg-[#1D1D2C] flex items-center gap-2 cursor-pointer"
+                          >
+                            <Plus className="w-3.5 h-3.5 layco-accent-text" /> Insertar en hoja
+                          </button>
+                          {onToggleCustomAssetScope && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onToggleCustomAssetScope(cAsset.id, isGlobal ? 'document' : 'global');
+                                setAssetMenu(null);
+                              }}
+                              className="w-full px-2.5 py-1.5 rounded-lg text-left hover:bg-emerald-50 dark:hover:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300 font-medium flex items-center gap-2 cursor-pointer"
+                            >
+                              <Globe className="w-3.5 h-3.5" />
+                              {isGlobal ? 'Mover solo a este doc.' : 'Hacer asset global'}
+                            </button>
+                          )}
+                          {onDeleteCustomAsset && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onDeleteCustomAsset(cAsset.id);
+                                setAssetMenu(null);
+                              }}
+                              className="w-full px-2.5 py-1.5 rounded-lg text-left hover:bg-rose-50 dark:hover:bg-rose-950/30 text-rose-600 flex items-center gap-2 cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" /> Eliminar
+                            </button>
+                          )}
+                        </>
+                      );
+                    })()}
                   </div>
                 )}
               </>

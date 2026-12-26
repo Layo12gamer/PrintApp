@@ -1,6 +1,6 @@
 # Print App — Project Context
 
-Last reviewed: 2026-12-23 (Print App v7.5.25 Carta CVs, Masculino/Femenino Toggle, Era-Grouped Interactive Wiki & Updater Polish).
+Last reviewed: 2026-12-25 (Print App v8.5.0 AI Companion & Voice, Inline Comments, Image Modifier, Global Assets, Categorized Templates & .layco Format).
 
 ## Product purpose
 
@@ -32,16 +32,18 @@ Print App is a document editing, graphic layout, page composition, and print-pre
 
 ## Important code locations
 
-- `server.ts`: Express server hosting Vite/dist and Gemini API endpoints (`/api/helper/chat` mode-aware, `/api/helper/analyze-fonts`, `/api/helper/transcribe`, `/api/helper/image-to-editable` with defensive JSON parsing & layer normalization).
-- `src/App.tsx`: main application composition, atomic `docHistory` (`past / present / future`) with burst-grouped Undo/Redo across objects, document body, and text boxes (`Ctrl+Z` / `Ctrl+Y`), `--layco-accent*` & `--layco-wobble-deg` CSS token injection, `+ Nuevo` template fast-track launcher, studio & OS drag-and-drop dispatcher (including dropping images directly into Cuadro frames), CR80 card single/group update flows, and on-sheet crop integration.
+- `server.ts`: Express server hosting Vite/dist and Gemini API endpoints (`/api/helper/chat` mode-aware with `companion`/`summary`, memory & optional `google_search`, `/api/helper/document-summary`, `/api/helper/companion-proactive`, `/api/helper/comment-reply`, `/api/helper/image-modify` via `gemini-3.1-flash-lite-image`, `/api/helper/analyze-fonts`, `/api/helper/transcribe`, `/api/helper/image-to-editable`).
+- `src/App.tsx`: main application composition, atomic `docHistory` (`past / present / future`) with burst-grouped Undo/Redo, AI companion proactive check & comments CRUD, `.layco` backup export/import, document-scoped vs global asset management, `--layco-accent*` & `--layco-wobble-deg` CSS token injection, `+ Nuevo` template launcher, studio & OS drag-and-drop dispatcher, CR80 card update flows, and on-sheet crop integration.
 - `src/lib/firebase.ts` & `firestore.rules`: Firebase Auth (Google sign-in/out) and Firestore vote persistence (`changelogItems/{itemId}`, `users/{uid}/votes/{itemId}`).
-- `src/lib/textTemplates.ts`: composite text template builder (`buildCompositeTextPreset`) generating separate editable fields and independent vector accent lines (e.g. signature line shape).
-- `src/lib/vectorLibrary.ts`: shared vector path & Canvas rendering engine (`renderCompleteShapeOnCtx`) for Shapes, `Marcos` (7 decorative open frames), and `Cuadros` (10 image-clipping containers with sky placeholder or fitted image fill).
-- `src/components/LeftStudioPanel.tsx`: left tool rail (`Seleccionar`, `Texto` presets drawer, `Assets` with draggable Photos & Shapes, `Elementos` including `Marcos` and `Cuadros`, `Dibujar` including `Lazo`, `Capas` with miniature visual previews + pages/version history, `Complementos`, and `Helper IA` suite) with configurable wobble drag payloads.
-- `src/components/EditorCanvas.tsx`: editor canvas with active `RichTextSurface` mounted inside active `sheetWrapperRef`, live unscaled vector subclasses (`LiveVectorShapeObject`, `LiveVectorIconObject`, `LiveVectorDrawingObject`, `LiveVectorTextBoxObject`), direct-DOM `transformHudRef` (zero drag tremor), Cuadro hover drop target overlay, direct on-sheet image cropper (`croppingElementId`), single-click blank-space nearest-line caret placement, universal right-click context menu (`stopContextMenu: false`), Connector/Lazo overlays, floating Eyedropper loupe, and drag-and-drop wobble feedback.
+- `src/lib/textTemplates.ts`: composite text template builder (`buildCompositeTextPreset`) generating separate editable fields and independent vector accent lines (including grouped cursive signature + vector line + details).
+- `src/lib/vectorLibrary.ts`: shared vector path & Canvas rendering engine (`renderCompleteShapeOnCtx`) for Shapes, `Marcos`, `Cuadros`, and 6 v8.5.0 shapes/borders (`borde-esquinas-doble`, `borde-editorial`, `borde-tech`, `borde-organico`, `ticket-corte`, `insignia-heraldica`).
+- `src/lib/voiceCompanion.ts`: Web Speech API wrapper (`SpeechSynthesis` + `SpeechRecognition`) supporting ES/EN with female/male voice selection.
+- `src/components/CompanionQuickWidget.tsx` & `src/components/DocumentCommentsOverlay.tsx` & `src/components/ImageAiModifierModal.tsx`: floating proactive companion dialog widget, right-margin floating comment bubbles with AI opinion/reply thread, and region-based AI image modifier modal.
+- `src/components/LeftStudioPanel.tsx`: left tool rail (`Seleccionar`, `Texto`, `Assets` with document-vs-global scope filter + right-click context menu, `Elementos`, `Dibujar`, `Capas`, `Complementos`, and `Helper IA` suite).
+- `src/components/EditorCanvas.tsx`: editor canvas prioritizing active selection/group and frontmost layers, dark pill corner-rounding bar handle for shapes, mounted `DocumentCommentsOverlay`, active `RichTextSurface`, live unscaled vector subclasses, direct on-sheet image cropper, and universal right-click context menu (`ContextMenu.tsx` with separate floating font submenu).
 - `src/components/VectorPenOverlay.tsx`: vector pen & edit-node overlay rendering dual Bézier handles (`in` and `out`) on any selected node.
-- `src/components/HelperPanel.tsx` & `src/components/HelperReviewModal.tsx`: docked AI studio panel and side-by-side comparison/context review modal.
-- `src/components/ChangelogModal.tsx` & `src/lib/changelogWikiData.ts`: two-tab Obsidian modal (**Wiki & Novedades** + **Sobre Layo** X/Reddit-style votes-only creator feed with zero comments), gradient-masked local art (`/assets/aistudio/*`), official project/creator facts, GitHub Releases links, Google login, and live Firestore upvotes/downvotes.
+- `src/components/HelperPanel.tsx` & `src/components/HelperReviewModal.tsx`: 6-tab docked AI studio panel (`chat`, `summary`, `comments`, `fonts`, `audio`, `vision`) with voice controls, web citations, permissions link, and review modal.
+- `src/components/ChangelogModal.tsx` & `src/lib/changelogWikiData.ts`: Obsidian/Daylight-themed modal (**La App**, **Sobre Layo**, **Actualizaciones**), v8.5.0 changelog entries, GitHub Releases links, Google login, and live Firestore upvotes/downvotes.
 - `src/components/HelpModal.tsx`: categorized keyboard shortcuts directory.
 - `src/components/ColorWheelPicker.tsx`: live instant color wheel, gradient presets panel, HEX editor, and eyedropper launcher.
 - `src/components/NewProjectTemplateModal.tsx`: live `<PageSheetRenderer />` template studio with real proportional thumbnails, `Mis plantillas` saved-project support, upgraded CVs, live customization (accent colors, titles, paper, orientation, margin), and 1-click **Hoja en blanco (A4)** launcher.
@@ -61,7 +63,7 @@ Print App is a document editing, graphic layout, page composition, and print-pre
 - `src/lib/db.ts`: IndexedDB (`DB_VERSION = 4`) storing `projects`, `images`, `customAssets`, `jobs`, `templates`, `versions`, and `settings` without losing existing user data.
 - `src/lib/platformAdapter.ts`: platform-related adapter including fast direct print dispatch (`triggerFastDirectDomPrint`), Electron WIA scanner bridge (`listPlatformScanners`, `checkPlatformScannerConnection`, `scanPlatformDocument`), and desktop helpers.
 - `vite.config.ts`: Vite configuration and asset-copy behavior.
-- `package.json`: dependencies and scripts (`7.5.25`).
+- `package.json`: dependencies and scripts (`8.5.0`).
 
 Always re-open these files before modifying them; the repository may have changed.
 
@@ -69,7 +71,7 @@ Always re-open these files before modifying them; the repository may have change
 
 - Full-stack web app builds with Vite (`npm run build`) and runs via Express (`server.ts`, `npm run dev` / `npm start`).
 - Electron packaging scaffolding (`electron/main.cjs`, `electron/preload.cjs`, `electron-builder.yml`, `.github/workflows/release-windows.yml`) is present, though local container has no `.git` remote or Windows runner.
-- Package version is `7.5.25`. Do not claim a GitHub Release installer is published until pushed and built in GitHub Actions.
+- Package version is `8.5.0`. Do not claim a GitHub Release installer is published until pushed and built in GitHub Actions.
 
 ## Intended distribution architecture
 

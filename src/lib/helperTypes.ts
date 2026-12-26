@@ -1,6 +1,18 @@
 import type { PageElement } from '../types/print';
 
-export type HelperChatMode = 'general' | 'edit' | 'fonts' | 'audio' | 'vision';
+export type HelperChatMode =
+  | 'general'
+  | 'edit'
+  | 'summary'
+  | 'companion'
+  | 'fonts'
+  | 'audio'
+  | 'vision';
+
+export interface HelperWebSource {
+  url: string;
+  title?: string;
+}
 
 export interface HelperChatMessage {
   id: string;
@@ -9,6 +21,10 @@ export interface HelperChatMessage {
   createdAt: number;
   planSummary?: string;
   chatMode?: HelperChatMode;
+  proactive?: boolean;
+  actionTag?: string;
+  webSources?: HelperWebSource[];
+  pageNumberRef?: number;
 }
 
 export interface HelperSelectionContext {
@@ -132,4 +148,39 @@ export interface HelperVisionLayerDto {
   italic?: boolean;
   align?: 'left' | 'center' | 'right' | 'justify';
   backgroundColor?: string;
+}
+
+export interface HelperSummaryCommentDto {
+  quote: string;
+  comment: string;
+  type: 'suggestion' | 'praise' | 'revision' | 'source' | 'opinion';
+  actionLabel?: string;
+}
+
+export interface HelperDocumentSummaryResponse {
+  summary: string;
+  keyPoints: string[];
+  tone?: string;
+  readingMinutes?: number;
+  comments: HelperSummaryCommentDto[];
+}
+
+export interface HelperCompanionProactiveResponse {
+  shouldSpeak: boolean;
+  message: string;
+  mood?: 'friendly' | 'curious' | 'helpful' | 'excited';
+  actionTag?: string;
+  memoryToSave?: string;
+  commentToLeave?: {
+    quote: string;
+    comment: string;
+    kind: 'source' | 'suggestion' | 'opinion' | 'praise' | 'revision';
+    actionLabel: string;
+  } | null;
+  autonomousEdit?: {
+    enabled: boolean;
+    reason: string;
+    updatedHtml?: string;
+  } | null;
+  quickReplies?: string[];
 }

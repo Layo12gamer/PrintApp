@@ -32,6 +32,7 @@ import {
   Link2,
   Lock,
   Maximize2,
+  MessageSquarePlus,
   Move,
   Palette,
   PenTool,
@@ -155,7 +156,9 @@ export type ContextMenuAction =
   | 'customizeUniqueHeader'
   | 'customizeUniqueFooter'
   | 'editCardSingle'
-  | 'editCardAll';
+  | 'editCardAll'
+  | 'leaveComment'
+  | 'modifyImageAi';
 
 export interface ContextMenuState {
   x: number;
@@ -239,7 +242,12 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
 
   useEffect(() => {
     const handleOutside = (e: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      if (
+        menuRef.current &&
+        !menuRef.current.contains(target) &&
+        !(target instanceof Element && target.closest('[data-layco-font-submenu="true"]'))
+      ) {
         onClose();
       }
     };
@@ -462,39 +470,37 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
             </button>
           </div>
           {onSelectFontFamily && (
-            <>
-              <button
-                type="button"
-                className={itemCls}
-                onClick={() => setFontSubmenuOpen((v) => !v)}
-              >
-                <span className={labelLeftCls}>
-                  <Type className="w-3.5 h-3.5 layco-accent-text" />
-                  <span className="font-medium truncate">
-                    Fuente · {findFontMeta(currentFontFamily || '')?.label ?? 'Arial'}
-                  </span>
+            <button
+              type="button"
+              className={itemCls}
+              onClick={() => setFontSubmenuOpen((v) => !v)}
+            >
+              <span className={labelLeftCls}>
+                <Type className="w-3.5 h-3.5 layco-accent-text" />
+                <span
+                  className="font-medium truncate"
+                  style={{ fontFamily: currentFontFamily || undefined }}
+                >
+                  Fuente · {findFontMeta(currentFontFamily || '')?.label ?? 'Arial'}
                 </span>
-                {fontSubmenuOpen ? (
-                  <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                ) : (
-                  <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                )}
-              </button>
-              {fontSubmenuOpen && (
-                <div className="px-2.5 py-2 mx-1.5 my-1 rounded-xl border border-slate-200 dark:border-[#252531] bg-slate-50/70 dark:bg-[#101017]">
-                  <FontFamilyPicker
-                    value={currentFontFamily || 'Arial, Helvetica, sans-serif'}
-                    inlineOpen
-                    compact
-                    onChange={(fam) => {
-                      onSelectFontFamily(fam);
-                      onClose();
-                    }}
-                  />
-                </div>
+              </span>
+              {fontSubmenuOpen ? (
+                <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+              ) : (
+                <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
               )}
-            </>
+            </button>
           )}
+          <button
+            type="button"
+            className={itemCls}
+            onClick={() => onAction('leaveComment')}
+          >
+            <span className={labelLeftCls}>
+              <MessageSquarePlus className="w-3.5 h-3.5 layco-accent-text" />
+              <span className="font-medium">Dejar comentario</span>
+            </span>
+          </button>
           <button
             type="button"
             className={itemCls}
@@ -870,39 +876,33 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
                   <span className={kbdCls}>Clic</span>
                 </button>
                 {onSelectFontFamily && (
-                  <>
-                    <button
-                      type="button"
-                      className={itemCls}
-                      onClick={() => setFontSubmenuOpen((v) => !v)}
-                    >
-                      <span className={labelLeftCls}>
-                        <Type className="w-3.5 h-3.5 layco-accent-text" />
-                        <span className="truncate">
-                          Fuente · {findFontMeta(currentFontFamily || '')?.label ?? 'Cambiar'}
-                        </span>
+                  <button
+                    type="button"
+                    className={itemCls}
+                    onClick={() => setFontSubmenuOpen((v) => !v)}
+                  >
+                    <span className={labelLeftCls}>
+                      <Type className="w-3.5 h-3.5 layco-accent-text" />
+                      <span
+                        className="truncate"
+                        style={{ fontFamily: currentFontFamily || undefined }}
+                      >
+                        Fuente · {findFontMeta(currentFontFamily || '')?.label ?? 'Cambiar'}
                       </span>
-                      {fontSubmenuOpen ? (
-                        <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                      ) : (
-                        <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                      )}
-                    </button>
-                    {fontSubmenuOpen && (
-                      <div className="px-2.5 py-2 mx-1.5 my-1 rounded-xl border border-slate-200 dark:border-[#252531] bg-slate-50/70 dark:bg-[#101017]">
-                        <FontFamilyPicker
-                          value={currentFontFamily || 'Arial, Helvetica, sans-serif'}
-                          inlineOpen
-                          compact
-                          onChange={(fam) => {
-                            onSelectFontFamily(fam);
-                            onClose();
-                          }}
-                        />
-                      </div>
-                    )}
-                  </>
+                    </span>
+                    <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                  </button>
                 )}
+                <button
+                  type="button"
+                  className={itemCls}
+                  onClick={() => onAction('leaveComment')}
+                >
+                  <span className={labelLeftCls}>
+                    <MessageSquarePlus className="w-3.5 h-3.5 layco-accent-text" />
+                    <span className="font-medium">Dejar comentario</span>
+                  </span>
+                </button>
                 {divider}
               </>
             )}
@@ -941,6 +941,16 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
 
             {isImageElement(activeSubject) && (
               <>
+                <button
+                  type="button"
+                  className={itemCls}
+                  onClick={() => onAction('modifyImageAi')}
+                >
+                  <span className={labelLeftCls}>
+                    <Sparkles className="w-3.5 h-3.5 layco-accent-text" />
+                    <span className="font-semibold layco-accent-text">Modificar con IA...</span>
+                  </span>
+                </button>
                 <button
                   type="button"
                   className={itemCls}
@@ -1240,29 +1250,25 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
               >
                 <span className={labelLeftCls}>
                   <Type className="w-3.5 h-3.5 layco-accent-text" />
-                  <span className="font-medium truncate">
+                  <span
+                    className="font-medium truncate"
+                    style={{ fontFamily: currentFontFamily || undefined }}
+                  >
                     Fuente · {findFontMeta(currentFontFamily || '')?.label ?? 'Arial'}
                   </span>
                 </span>
-                {fontSubmenuOpen ? (
-                  <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                ) : (
-                  <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                )}
+                <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
               </button>
-              {fontSubmenuOpen && (
-                <div className="px-2.5 py-2 mx-1.5 my-1 rounded-xl border border-slate-200 dark:border-[#252531] bg-slate-50/70 dark:bg-[#101017]">
-                  <FontFamilyPicker
-                    value={currentFontFamily || 'Arial, Helvetica, sans-serif'}
-                    inlineOpen
-                    compact
-                    onChange={(fam) => {
-                      onSelectFontFamily(fam);
-                      onClose();
-                    }}
-                  />
-                </div>
-              )}
+              <button
+                type="button"
+                className={itemCls}
+                onClick={() => onAction('leaveComment')}
+              >
+                <span className={labelLeftCls}>
+                  <MessageSquarePlus className="w-3.5 h-3.5 layco-accent-text" />
+                  <span className="font-medium">Dejar comentario</span>
+                </span>
+              </button>
               {divider}
             </>
           )}
@@ -1421,6 +1427,41 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
             </span>
           </button>
         </>
+      )}
+      {fontSubmenuOpen && onSelectFontFamily && (
+        <div
+          data-layco-font-submenu="true"
+          onMouseDown={(e) => e.stopPropagation()}
+          onContextMenu={(e) => e.preventDefault()}
+          style={{
+            left:
+              coords.left + 280 + 272 < window.innerWidth
+                ? coords.left + 280
+                : Math.max(8, coords.left - 276),
+            top: Math.max(10, Math.min(coords.top, window.innerHeight - 360)),
+          }}
+          className="fixed z-[55] w-[268px] max-h-[348px] overflow-y-auto rounded-2xl border border-[#DDD6FE]/90 dark:border-[#252531] bg-white/95 dark:bg-[#0B0B0F]/95 backdrop-blur-md shadow-[0_18px_42px_-10px_rgba(0,0,0,0.58)] p-2.5"
+        >
+          <div className="text-[10px] font-bold uppercase tracking-wide layco-accent-text mb-1.5 px-1 flex items-center justify-between">
+            <span>Cambiar fuente (vista previa)</span>
+            <button
+              type="button"
+              onClick={() => setFontSubmenuOpen(false)}
+              className="text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
+            >
+              ×
+            </button>
+          </div>
+          <FontFamilyPicker
+            value={currentFontFamily || 'Arial, Helvetica, sans-serif'}
+            inlineOpen
+            compact
+            onChange={(fam) => {
+              onSelectFontFamily(fam);
+              onClose();
+            }}
+          />
+        </div>
       )}
     </div>
   );

@@ -37,10 +37,13 @@ import {
   DEFAULT_CURSOR_CONFIG,
 } from '../lib/cursors';
 import {
+  DEFAULT_AI_PERMISSIONS,
+  DEFAULT_AI_VOICE,
   DEFAULT_SETTINGS,
   exportFullWorkspaceBackup,
   importFullWorkspaceBackup,
 } from '../lib/db';
+import { speakCompanionText, stopCompanionSpeech } from '../lib/voiceCompanion';
 import {
   buildCvBaseFileName,
   clearCvRepositoryFolder,
@@ -59,6 +62,8 @@ import {
 import { saveBlobToUserDevice } from '../lib/platformAdapter';
 import { PAPER_PRESETS } from '../lib/paperFormats';
 import type {
+  AiPermissionsConfig,
+  AiVoiceConfig,
   AppSettings,
   BackgroundGradientPreset,
   CursorConfig,
@@ -82,6 +87,7 @@ type LatestRelease = {
 type SettingsTabId =
   | 'apariencia'
   | 'editor'
+  | 'ia'
   | 'cv-repo'
   | 'calculadora'
   | 'impresion'
@@ -117,6 +123,12 @@ const SETTINGS_TABS: Array<{
     label: 'Editor y Física UI',
     description: 'Unidades, transiciones, boing y balanceo',
     icon: Sliders,
+  },
+  {
+    id: 'ia',
+    label: 'Asistente IA y Permisos',
+    description: 'Autonomía, voz ES/EN (F/M), internet y memoria',
+    icon: Sparkles,
   },
   {
     id: 'cv-repo',
@@ -318,8 +330,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const restoreInputRef = useRef<HTMLInputElement | null>(null);
-  const [appVersion, setAppVersion] = useState('7.5.27 (Web)');
+  const [appVersion, setAppVersion] = useState('8.5.0 (Web)');
   const [release, setRelease] = useState<LatestRelease | null>(null);
+  const [recentReleases, setRecentReleases] = useState<LatestRelease[]>([]);
   const [installerSizeBytes, setInstallerSizeBytes] = useState<number>(0);
   const [updateStatus, setUpdateStatus] = useState('Consultando versión disponible…');
   const [updateState, setUpdateState] = useState<string>('idle');
@@ -333,6 +346,19 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [showReleaseNotes, setShowReleaseNotes] = useState<boolean>(false);
   const [updateBusy, setUpdateBusy] = useState(false);
   const [downloadUrl, setDownloadUrl] = useState<string | null>(null);
+  const [newMemoryText, setNewMemoryText] = useState('');
+
+  const aiPerms: AiPermissionsConfig = {
+    ...DEFAULT_AI_PERMISSIONS,
+    ...(settings.aiPermissions || {}),
+  };
+  const aiVoice: AiVoiceConfig = {
+    ...DEFAULT_AI_VOICE,
+    ...(settings.aiVoice || {}),
+  };
+  const aiMemory: string[] = Array.isArray(settings.aiCompanionMemory)
+    ? settings.aiCompanionMemory
+    : [];
 
   const cursorCfg: CursorConfig = {
     ...DEFAULT_CURSOR_CONFIG,
@@ -357,6 +383,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         setDownloadUrl(installer?.browser_download_url ?? null);
         setInstallerSizeBytes(installer?.size ?? 0);
         setLastCheckedAt(Date.now());
+        // Fetch recent releases list for clean browsing
+        fetch('https://api.github.com/repos/Layo12gamer/PrintApp/releases?per_page=8', {
+          headers: { Accept: 'application/vnd.github+json' },
+        })
+          .then((r) => (r.ok ? r.json() : []))
+          .then((list) => {
+            if (active && Array.isArray(list)) setRecentReleases(list as LatestRelease[]);
+          })
+          .catch(() => undefined);
         if (!window.printAppDesktop) {
           setUpdateState(installer ? 'available' : 'current');
           setUpdateStatus(
@@ -2237,6 +2272,234 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </div>
             )}
 
+            {/* ── ASISTENTE IA, VOZ Y PERMISOS (v8.5.0) ── */}
+            {activeTab === 'ia' && (
+              <div className="space-y-4">
+                <section className="layco-card-grad border border-[var(--layco-border)] rounded-2xl p-5 space-y-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                        <ShieldCheck className="w-4 h-4 layco-accent-text" />
+                        Permisos del compañero IA
+                      </h3>
+                      <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
+                        Decide exactamente qué puede hacer la IA en tus documentos, incluyendo acciones proactivas y búsqueda en internet.
+                      </p>
+                    </div>
+                  </div>
+                  <div className="grid sm:grid-cols-2 gap-2.5">
+                    {(
+                      [
+                        ['readDocumentText', 'Leer texto del documento', 'Permite resumir, citar párrafos y entender el contexto real.'],
+                        ['capturePageSnapshots', 'Capturar vista previa de páginas', 'Permite enviar capturas ligeras para opinar sobre el diseño visual.'],
+                        ['leaveProactiveComments', 'Dejar burbujas de comentario', 'La IA puede señalar partes del texto con sugerencias propias.'],
+                        ['proactiveChat', 'Iniciar conversación primero', 'El widget rápido te saluda, opina y pregunta mientras trabajas.'],
+                        ['autoApplyEdits', 'Aplicar cambios automáticamente', 'Autoriza ediciones menores sin preguntar antes (luego te avisa).'],
+                        ['allowWebSearch', 'Usar internet (Google Search)', 'Consulta datos actualizados en la web e incluye fuentes citadas.'],
+                        ['allowImageModify', 'Modificar imágenes con IA', 'Habilita el selector de zona para editar texto u objetos en fotos.'],
+                        ['autoSpeakVoice', 'Responder siempre en voz alta', 'Lee automáticamente las respuestas del compañero IA.'],
+                      ] as Array<[keyof AiPermissionsConfig, string, string]>
+                    ).map(([key, title, desc]) => (
+                      <label
+                        key={key}
+                        className="flex items-start justify-between gap-3 p-3 rounded-xl border border-[var(--layco-border)] bg-black/[0.02] dark:bg-black/20 cursor-pointer hover:border-[var(--layco-accent)] transition-colors"
+                      >
+                        <div className="min-w-0">
+                          <div className="text-xs font-semibold text-slate-900 dark:text-white">
+                            {title}
+                          </div>
+                          <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 mt-0.5 leading-snug">
+                            {desc}
+                          </div>
+                        </div>
+                        <input
+                          type="checkbox"
+                          checked={Boolean(aiPerms[key])}
+                          onChange={(e) => {
+                            const nextPerms = { ...aiPerms, [key]: e.target.checked };
+                            void handleUpdate({
+                              aiPermissions: nextPerms,
+                              ...(key === 'autoSpeakVoice'
+                                ? { aiVoice: { ...aiVoice, autoSpeak: e.target.checked } }
+                                : {}),
+                            });
+                          }}
+                          className="w-4 h-4 mt-0.5 accent-[var(--layco-accent)] cursor-pointer shrink-0"
+                        />
+                      </label>
+                    ))}
+                  </div>
+                </section>
+
+                <section className="layco-card-grad border border-[var(--layco-border)] rounded-2xl p-5 space-y-4">
+                  <div className="flex items-center justify-between gap-3 flex-wrap">
+                    <div>
+                      <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                        Voz del compañero (Español e Inglés)
+                      </h3>
+                      <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
+                        Elige idioma, género de voz (femenina o masculina) y velocidad de lectura.
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          stopCompanionSpeech();
+                          speakCompanionText(
+                            aiVoice.language === 'en'
+                              ? 'Hey! I am ready to help you polish this document.'
+                              : '¡Hola! Ya estoy listo para ayudarte a mejorar este documento.',
+                            aiVoice
+                          );
+                        }}
+                        className="h-8 px-3 rounded-lg layco-accent-btn text-xs font-semibold cursor-pointer"
+                      >
+                        Probar voz
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => stopCompanionSpeech()}
+                        className="h-8 px-3 rounded-lg layco-neutral-btn text-xs font-medium cursor-pointer"
+                      >
+                        Detener
+                      </button>
+                    </div>
+                  </div>
+                  <div className="grid sm:grid-cols-3 gap-3">
+                    <label className="space-y-1">
+                      <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">
+                        Idioma
+                      </span>
+                      <select
+                        value={aiVoice.language}
+                        onChange={(e) =>
+                          void handleUpdate({
+                            aiVoice: { ...aiVoice, language: e.target.value as 'es' | 'en' },
+                          })
+                        }
+                        className="w-full h-9 px-2.5 rounded-xl border border-[var(--layco-border)] bg-white dark:bg-[#11111A] text-xs"
+                      >
+                        <option value="es">Español</option>
+                        <option value="en">Inglés</option>
+                      </select>
+                    </label>
+                    <label className="space-y-1">
+                      <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">
+                        Tipo de voz
+                      </span>
+                      <select
+                        value={aiVoice.gender}
+                        onChange={(e) =>
+                          void handleUpdate({
+                            aiVoice: { ...aiVoice, gender: e.target.value as 'female' | 'male' },
+                          })
+                        }
+                        className="w-full h-9 px-2.5 rounded-xl border border-[var(--layco-border)] bg-white dark:bg-[#11111A] text-xs"
+                      >
+                        <option value="female">Femenina</option>
+                        <option value="male">Masculina</option>
+                      </select>
+                    </label>
+                    <label className="space-y-1">
+                      <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">
+                        Velocidad ({aiVoice.rate.toFixed(1)}×)
+                      </span>
+                      <input
+                        type="range"
+                        min="0.7"
+                        max="1.5"
+                        step="0.1"
+                        value={aiVoice.rate}
+                        onChange={(e) =>
+                          void handleUpdate({
+                            aiVoice: { ...aiVoice, rate: Number(e.target.value) },
+                          })
+                        }
+                        className="w-full accent-[var(--layco-accent)] mt-2"
+                      />
+                    </label>
+                  </div>
+                </section>
+
+                <section className="layco-card-grad border border-[var(--layco-border)] rounded-2xl p-5 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                        Memoria del compañero ({aiMemory.length})
+                      </h3>
+                      <p className="text-xs text-slate-500 dark:text-zinc-400">
+                        Preferencias o notas que le pides recordar entre conversaciones.
+                      </p>
+                    </div>
+                    {aiMemory.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => void handleUpdate({ aiCompanionMemory: [] })}
+                        className="text-[11px] font-semibold text-rose-500 hover:underline cursor-pointer"
+                      >
+                        Limpiar todo
+                      </button>
+                    )}
+                  </div>
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      const clean = newMemoryText.trim();
+                      if (!clean) return;
+                      void handleUpdate({
+                        aiCompanionMemory: [clean, ...aiMemory.slice(0, 29)],
+                      });
+                      setNewMemoryText('');
+                    }}
+                    className="flex gap-2"
+                  >
+                    <input
+                      type="text"
+                      value={newMemoryText}
+                      onChange={(e) => setNewMemoryText(e.target.value)}
+                      placeholder="Ej. Prefiero un tono profesional y fuentes sans-serif..."
+                      className="flex-1 h-9 px-3 rounded-xl border border-[var(--layco-border)] bg-white dark:bg-[#11111A] text-xs"
+                    />
+                    <button
+                      type="submit"
+                      className="h-9 px-3.5 rounded-xl layco-accent-btn text-xs font-semibold cursor-pointer"
+                    >
+                      Guardar
+                    </button>
+                  </form>
+                  {aiMemory.length > 0 ? (
+                    <ul className="space-y-1.5 max-h-48 overflow-y-auto">
+                      {aiMemory.map((note, idx) => (
+                        <li
+                          key={`${idx}-${note.slice(0, 12)}`}
+                          className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-black/[0.03] dark:bg-black/25 border border-[var(--layco-border)] text-xs"
+                        >
+                          <span className="text-slate-700 dark:text-zinc-200">{note}</span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void handleUpdate({
+                                aiCompanionMemory: aiMemory.filter((_, i) => i !== idx),
+                              })
+                            }
+                            className="p-1 text-slate-400 hover:text-rose-500 cursor-pointer shrink-0"
+                            title="Eliminar nota"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="text-xs text-slate-400 italic">
+                      Sin notas guardadas todavía.
+                    </p>
+                  )}
+                </section>
+              </div>
+            )}
+
             {/* ── 7. ACTUALIZACIONES E INSTALADOR WINDOWS ── */}
             {activeTab === 'actualizaciones' && (() => {
               const isDesktop = Boolean(window.printAppDesktop);
@@ -2522,6 +2785,71 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       Ver publicaciones en GitHub
                     </a>
                   </section>
+
+                  {recentReleases.length > 0 && (
+                    <section className="layco-card-grad border border-[var(--layco-border)] rounded-2xl p-5 space-y-3">
+                      <div className="flex items-center justify-between">
+                        <h3 className="text-xs font-bold text-slate-900 dark:text-white">
+                          Historial reciente de publicaciones ({recentReleases.length})
+                        </h3>
+                        <span className="text-[11px] text-slate-500 dark:text-zinc-400">
+                          Ordenadas de la más reciente
+                        </span>
+                      </div>
+                      <div className="divide-y divide-[var(--layco-border)]">
+                        {recentReleases.map((rel) => {
+                          const exe = rel.assets?.find((a) =>
+                            a.name.toLowerCase().endsWith('.exe')
+                          );
+                          const dateStr = rel.published_at
+                            ? new Date(rel.published_at).toLocaleDateString('es-MX', {
+                                day: '2-digit',
+                                month: 'short',
+                                year: 'numeric',
+                              })
+                            : '';
+                          return (
+                            <div
+                              key={rel.tag_name}
+                              className="py-3 flex flex-col sm:flex-row sm:items-start justify-between gap-2.5"
+                            >
+                              <div className="space-y-1 min-w-0">
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  <span className="px-2 py-0.5 rounded-md layco-pill-active font-mono text-[10.5px] font-bold">
+                                    {rel.tag_name}
+                                  </span>
+                                  <span className="text-xs font-semibold text-slate-900 dark:text-white truncate">
+                                    {rel.name || rel.tag_name}
+                                  </span>
+                                  {dateStr && (
+                                    <span className="text-[10.5px] text-slate-400 tabular-nums">
+                                      · {dateStr}
+                                    </span>
+                                  )}
+                                </div>
+                                {rel.body && (
+                                  <p className="text-[11px] text-slate-600 dark:text-zinc-400 line-clamp-2 leading-relaxed">
+                                    {rel.body.replace(/[#*_`]/g, '').trim()}
+                                  </p>
+                                )}
+                              </div>
+                              {exe && (
+                                <a
+                                  href={exe.browser_download_url}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="h-7 px-2.5 rounded-lg layco-neutral-btn text-[11px] font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0"
+                                >
+                                  <Download className="w-3 h-3" />
+                                  {formatBytesMb(exe.size)}
+                                </a>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </section>
+                  )}
                 </div>
               );
             })()}

@@ -54,6 +54,8 @@ import {
   HelperPanel,
   type HelperPanelSection,
 } from './components/HelperPanel';
+import { CompanionQuickWidget } from './components/CompanionQuickWidget';
+import { ImageAiModifierModal } from './components/ImageAiModifierModal';
 import { PrintAppBrandLogo } from './components/icons/PrintAppIcons';
 import { LeftStudioPanel } from './components/LeftStudioPanel';
 import { PrintCenterView } from './components/PrintCenterView';
@@ -83,8 +85,11 @@ import type {
   HelperPendingEdit,
   HelperSelectionContext,
   HelperStylePatch,
+  HelperSummaryCommentDto,
   HelperVisionLayerDto,
+  HelperWebSource,
 } from './lib/helperTypes';
+import { speakCompanionText, stopCompanionSpeech } from './lib/voiceCompanion';
 import {
   DEFAULT_ACTIVE_FORMAT,
   type ActiveTextFormatState,
@@ -93,6 +98,8 @@ import {
 } from './components/RichTextSurface';
 import { SettingsView } from './components/SettingsView';
 import {
+  DEFAULT_AI_PERMISSIONS,
+  DEFAULT_AI_VOICE,
   DEFAULT_SETTINGS,
   deleteCustomAsset,
   deleteCustomTemplate,
@@ -115,6 +122,8 @@ import {
   saveProject,
   saveProjectVersion,
   saveSettings,
+  updateCustomAssetScope,
+  updateImageAssetScope,
 } from './lib/db';
 import {
   createInitialElementForPage,
@@ -181,6 +190,7 @@ import {
   type AppView,
   type ConnectorMode,
   type CustomColorPalette,
+  type DocumentComment,
   type DocumentHeadingItem,
   type DrawingTool,
   type FillStyle,
@@ -220,7 +230,7 @@ export default function App() {
     'inicio' | 'cv-repo'
   >('inicio');
   const [settingsInitialTab, setSettingsInitialTab] = useState<
-    'apariencia' | 'cv-repo' | 'calculadora'
+    'apariencia' | 'ia' | 'cv-repo' | 'calculadora'
   >('apariencia');
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
   const [projects, setProjects] = useState<PrintProject[]>([]);
@@ -372,8 +382,19 @@ export default function App() {
     text: string;
     html: string;
   }>({ text: '', html: '' });
+  const [aiModifierTarget, setAiModifierTarget] = useState<PageImageElement | null>(null);
+  const [activeCommentId, setActiveCommentId] = useState<string | null>(null);
+  const [commentBusyId, setCommentBusyId] = useState<string | null>(null);
+  const [proactivePrompt, setProactivePrompt] = useState<string | null>(null);
+  const [proactiveQuickReplies, setProactiveQuickReplies] = useState<string[]>([
+    'Dame tu opinión sobre esta hoja',
+    'Resúmeme el documento',
+    '¿Qué mejorarías visualmente?',
+  ]);
+  const [isAiSpeaking, setIsAiSpeaking] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const globalFileInputRef = useRef<HTMLInputElement | null>(null);
   const documentInputRef = useRef<HTMLInputElement | null>(null);
   const replaceImageInputRef = useRef<HTMLInputElement | null>(null);
   const autoSaveTimerRef = useRef<number | null>(null);
@@ -1046,20 +1067,21 @@ export default function App() {
 
   const handleExportProjectBackup = async (projectId: string) => {
     try {
-      const json = await exportProjectBackup(projectId);
+      const json = await exportProjectBackup(projectId, { laycoFormat: true });
       const proj = projects.find((p) => p.id === projectId);
       const safeName = (proj?.name ?? 'Proyecto')
         .replace(/[^\w\d\-áéíóúÁÉÍÓÚñÑ\s]/g, '')
         .replace(/\s+/g, '_');
       downloadBlob(
         new Blob([json], { type: 'application/json' }),
-        `${safeName}.laycoprint.json`
+        `${safeName}.layco`
       );
+      showToast(`Exportado en formato .layco con comentarios y recursos.`);
     } catch (err) {
       setErrorBanner(
         err instanceof Error
           ? err.message
-          : 'No se pudo exportar el respaldo del proyecto.'
+          : 'No se pudo exportar el archivo .layco.'
       );
     }
   };
@@ -1407,7 +1429,7 @@ export default function App() {
     }
   };
 
-  // Import Images from Device
+  // Import Images from Device (scoped to current project by default)
   const handleImportImageFiles = async (files: File[]) => {
     if (!activePage || files.length === 0) return;
     const { imported, errors } = await importImageFiles(files);
@@ -1416,9 +1438,411 @@ export default function App() {
     }
     if (imported.length === 0) return;
 
+    const projId = currentProject?.id;
+    if (projId) {
+      await Promise.all(
+        imported.map((a) => updateImageAssetScope(a.id, 'document', projId))
+      );
+    }
     const refreshed = await listImageAssets();
     setAssets(refreshed);
     insertAssetsIntoProject(imported);
+  };
+
+  // Import Images directly into Global Library (works with or without an open project)
+  const handleImportGlobalImageFiles = async (files: File[]) => {
+    if (files.length === 0) return;
+    const { imported, errors } = await importImageFiles(files);
+    if (errors.length > 0) {
+      setErrorBanner(errors.join(' '));
+    }
+    if (imported.length === 0) return;
+    await Promise.all(
+      imported.map((a) => updateImageAssetScope(a.id, 'global', undefined))
+    );
+    const refreshed = await listImageAssets();
+    setAssets(refreshed);
+    showToast(`${imported.length} asset(s) añadido(s) a la biblioteca global.`);
+  };
+
+  const handleToggleImageAssetScope = async (
+    id: string,
+    nextScope: 'document' | 'global'
+  ) => {
+    await updateImageAssetScope(
+      id,
+      nextScope,
+      nextScope === 'document' ? currentProject?.id : undefined
+    );
+    setAssets(await listImageAssets());
+    showToast(
+      nextScope === 'global'
+        ? 'Asset guardado de forma global para todos tus proyectos.'
+        : 'Asset limitado únicamente a este documento.'
+    );
+  };
+
+  const handleToggleCustomAssetScope = async (
+    id: string,
+    nextScope: 'document' | 'global'
+  ) => {
+    await updateCustomAssetScope(
+      id,
+      nextScope,
+      nextScope === 'document' ? currentProject?.id : undefined
+    );
+    setCustomAssets(await listCustomAssets());
+    showToast(
+      nextScope === 'global'
+        ? 'Forma guardada en Assets globales.'
+        : 'Forma limitada a este documento.'
+    );
+  };
+
+  const handleDuplicateImageAsset = async (asset: ImageAsset) => {
+    try {
+      const url = await getAssetObjectUrl(asset.id);
+      if (!url) return;
+      const resp = await fetch(url);
+      const blob = await resp.blob();
+      const dupName = asset.name.replace(/(\.[^.]+)?$/, '_copia$1');
+      const dup = await importImageBlob(blob, dupName);
+      if (asset.scope === 'document' && (asset.projectId || currentProject?.id)) {
+        await updateImageAssetScope(dup.id, 'document', asset.projectId || currentProject?.id);
+      } else {
+        await updateImageAssetScope(dup.id, 'global', undefined);
+      }
+      setAssets(await listImageAssets());
+      showToast(`Asset duplicado: ${dupName}`);
+    } catch {
+      showToast('No se pudo duplicar el asset.');
+    }
+  };
+
+  // Document Comments CRUD + AI Opinion
+  const handleAddCommentOnActivePage = useCallback(
+    (payload: {
+      quote: string;
+      text: string;
+      author: 'user' | 'ai';
+      kind?: DocumentComment['kind'];
+      actionLabel?: string;
+      anchorElementId?: string;
+    }) => {
+      if (!activePage) return;
+      const existingCount = activePage.comments?.length ?? 0;
+      const commentId = crypto.randomUUID();
+      const now = Date.now();
+      const newComment: DocumentComment = {
+        id: commentId,
+        pageId: activePage.id,
+        elementId: payload.anchorElementId,
+        quote: payload.quote.slice(0, 260),
+        anchorYR: Math.min(0.92, Math.max(0.08, 0.12 + (existingCount % 8) * 0.1)),
+        kind: payload.kind ?? (payload.author === 'ai' ? 'suggestion' : 'note'),
+        author: payload.author,
+        actionLabel: payload.actionLabel,
+        text: payload.text,
+        resolved: false,
+        createdAt: now,
+        updatedAt: now,
+        messages: [
+          {
+            id: crypto.randomUUID(),
+            author: payload.author,
+            authorName: payload.author === 'ai' ? 'Lazo IA' : 'Tú',
+            text: payload.text,
+            createdAt: now,
+            actionTag: payload.actionLabel,
+          },
+        ],
+      };
+      commitProjectChange((prev) => ({
+        ...prev,
+        pages: prev.pages.map((p) =>
+          p.id === activePage.id
+            ? { ...p, comments: [...(p.comments ?? []), newComment] }
+            : p
+        ),
+      }));
+      setActiveCommentId(commentId);
+      showToast(
+        payload.author === 'ai'
+          ? 'La IA dejó una burbuja de comentario en la hoja.'
+          : 'Comentario anclado en la hoja.'
+      );
+    },
+    [activePage, commitProjectChange, showToast]
+  );
+
+  const handleReplyComment = (commentId: string, text: string) => {
+    if (!activePage) return;
+    commitProjectChange((prev) => ({
+      ...prev,
+      pages: prev.pages.map((p) =>
+        p.id === activePage.id
+          ? {
+              ...p,
+              comments: (p.comments ?? []).map((c) =>
+                c.id === commentId
+                    ? {
+                        ...c,
+                        updatedAt: Date.now(),
+                        messages: [
+                          ...c.messages,
+                          {
+                            id: crypto.randomUUID(),
+                            author: 'user' as const,
+                            authorName: 'Tú',
+                            text,
+                            createdAt: Date.now(),
+                          },
+                        ],
+                      }
+                  : c
+              ),
+            }
+          : p
+      ),
+    }));
+  };
+
+  const handleAskAiCommentOpinion = async (commentId: string, userPrompt?: string) => {
+    if (!activePage) return;
+    const comment = (activePage.comments ?? []).find((c) => c.id === commentId);
+    if (!comment) return;
+    setCommentBusyId(commentId);
+    try {
+      const resp = await fetch('/api/helper/comment-reply', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          quote: comment.quote,
+          thread: comment.messages.map((m) => ({ author: m.author, text: m.text })),
+          userPrompt: userPrompt || '',
+          language: settings.aiVoice?.language ?? 'es',
+        }),
+      });
+      const data = (await resp.json()) as { reply?: string; error?: string };
+      if (!resp.ok) throw new Error(data.error || 'No se pudo obtener opinión de la IA.');
+      const replyText = data.reply?.trim() || 'Me parece buena idea mantener esta redacción clara.';
+      commitProjectChange((prev) => ({
+        ...prev,
+        pages: prev.pages.map((p) =>
+          p.id === activePage.id
+            ? {
+                ...p,
+                comments: (p.comments ?? []).map((c) =>
+                  c.id === commentId
+                      ? {
+                          ...c,
+                          updatedAt: Date.now(),
+                          messages: [
+                            ...c.messages,
+                            {
+                              id: crypto.randomUUID(),
+                              author: 'ai' as const,
+                              authorName: 'Lazo IA',
+                              text: replyText,
+                              createdAt: Date.now(),
+                            },
+                          ],
+                        }
+                      : c
+                  ),
+                }
+              : p
+          ),
+        }));
+        if (settings.aiVoice?.autoSpeak) {
+          setIsAiSpeaking(true);
+          speakCompanionText(replyText, settings.aiVoice ?? DEFAULT_AI_VOICE, {
+            onEnd: () => setIsAiSpeaking(false),
+            onError: () => setIsAiSpeaking(false),
+          });
+        }
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Error consultando a la IA.');
+    } finally {
+      setCommentBusyId(null);
+    }
+  };
+
+  const handleToggleCommentResolved = (commentId: string) => {
+    if (!activePage) return;
+    commitProjectChange((prev) => ({
+      ...prev,
+      pages: prev.pages.map((p) =>
+        p.id === activePage.id
+          ? {
+              ...p,
+              comments: (p.comments ?? []).map((c) =>
+                c.id === commentId ? { ...c, resolved: !c.resolved } : c
+              ),
+            }
+          : p
+      ),
+    }));
+  };
+
+  const handleDeleteComment = (commentId: string) => {
+    if (!activePage) return;
+    commitProjectChange((prev) => ({
+      ...prev,
+      pages: prev.pages.map((p) =>
+        p.id === activePage.id
+          ? { ...p, comments: (p.comments ?? []).filter((c) => c.id !== commentId) }
+          : p
+      ),
+    }));
+    if (activeCommentId === commentId) setActiveCommentId(null);
+  };
+
+  const handleSaveSummaryCache = (summary: string, keyPoints: string[]) => {
+    commitProjectChange((prev) => ({
+      ...prev,
+      aiSummaryCache: { summary, keyPoints, updatedAt: Date.now() },
+    }));
+  };
+
+  const handleApplyAiModifiedImage = async (
+    elementId: string,
+    newDataUrl: string,
+    mode: 'replace' | 'insert-copy'
+  ) => {
+    if (!activePage) return;
+    const resp = await fetch(newDataUrl);
+    const blob = await resp.blob();
+    const newAsset = await importImageBlob(blob, `ai_edit_${Date.now()}.png`);
+    if (currentProject?.id) {
+      await updateImageAssetScope(newAsset.id, 'document', currentProject.id);
+    }
+    setAssets(await listImageAssets());
+
+    if (mode === 'replace') {
+      commitProjectChange((prev) => ({
+        ...prev,
+        pages: prev.pages.map((p) =>
+          p.id === activePage.id
+            ? {
+                ...p,
+                elements: p.elements.map((el) =>
+                  el.id === elementId && isImageElement(el)
+                    ? {
+                        ...el,
+                        assetId: newAsset.id,
+                        naturalWidthPx: newAsset.widthPx,
+                        naturalHeightPx: newAsset.heightPx,
+                        crop: undefined,
+                      }
+                    : el
+                ),
+              }
+            : p
+        ),
+      }));
+      showToast('Imagen actualizada con IA.');
+    } else {
+      const target = activePage.elements.find((e) => e.id === elementId);
+      const copyEl = createInitialElementForPage(newAsset, activePage, 1);
+      if (target) {
+        copyEl.centerXMm = Math.min(activePage.widthMm - 20, target.centerXMm + 8);
+        copyEl.centerYMm = Math.min(activePage.heightMm - 20, target.centerYMm + 8);
+        copyEl.widthMm = target.widthMm;
+        copyEl.heightMm = target.heightMm;
+      }
+      commitProjectChange((prev) => ({
+        ...prev,
+        pages: prev.pages.map((p) =>
+          p.id === activePage.id
+            ? { ...p, elements: [...p.elements, copyEl] }
+            : p
+        ),
+      }));
+      setSelectedElementIds([copyEl.id]);
+      showToast('Copia editada con IA insertada en la hoja.');
+    }
+  };
+
+  const handleTriggerProactiveCheck = async () => {
+    if (!activePage || !currentProject) return;
+    const perms = { ...DEFAULT_AI_PERMISSIONS, ...(settings.aiPermissions || {}) };
+    const voice = { ...DEFAULT_AI_VOICE, ...(settings.aiVoice || {}) };
+    if (!perms.readDocumentText) {
+      showToast('Activa "Leer texto del documento" en Configuración → Asistente IA.');
+      return;
+    }
+    const textPieces: string[] = [];
+    if (activePage.documentContent?.html) {
+      textPieces.push(htmlToPlainText(activePage.documentContent.html));
+    }
+    for (const el of activePage.elements) {
+      if (isTextElement(el)) textPieces.push(htmlToPlainText(el.html));
+    }
+    const plain = textPieces.join('\n').trim().slice(0, 2200);
+    try {
+      const resp = await fetch('/api/helper/companion-proactive', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          pageTitle: activePage.title,
+          pageNumber: activePageIndex + 1,
+          plainText: plain,
+          elementCount: activePage.elements.length,
+          language: voice.language,
+          companionMemory: settings.aiCompanionMemory ?? [],
+          pageSnapshotBase64: perms.capturePageSnapshots
+            ? activePage.thumbnailDataUrl
+            : undefined,
+        }),
+      });
+      const data = (await resp.json()) as {
+        message?: string;
+        quickReplies?: string[];
+        suggestedCommentQuote?: string;
+        suggestedCommentText?: string;
+      };
+      if (!resp.ok || !data.message) return;
+      setProactivePrompt(data.message);
+      if (Array.isArray(data.quickReplies) && data.quickReplies.length > 0) {
+        setProactiveQuickReplies(data.quickReplies);
+      }
+      setHelperMessages((prev) => [
+        ...prev,
+        {
+          id: crypto.randomUUID(),
+          role: 'assistant',
+          text: data.message!,
+          createdAt: Date.now(),
+          proactive: true,
+          pageNumberRef: activePageIndex + 1,
+          actionTag: 'Compañero IA revisando hoja',
+          chatMode: 'companion',
+        },
+      ]);
+      if (
+        perms.leaveProactiveComments &&
+        data.suggestedCommentQuote &&
+        data.suggestedCommentText
+      ) {
+        handleAddCommentOnActivePage({
+          quote: data.suggestedCommentQuote,
+          text: data.suggestedCommentText,
+          author: 'ai',
+          kind: 'suggestion',
+          actionLabel: 'La IA piensa que esto podría quedar mejor',
+        });
+      }
+      if (voice.autoSpeak) {
+        setIsAiSpeaking(true);
+        speakCompanionText(data.message, voice, {
+          onEnd: () => setIsAiSpeaking(false),
+          onError: () => setIsAiSpeaking(false),
+        });
+      }
+    } catch {
+      // Quiet fallback if offline
+    }
   };
 
   // Scanner Outputs: Edit as Image, Print Direct, or Save Asset Backup
@@ -4557,6 +4981,35 @@ export default function App() {
           replaceImageInputRef.current?.click();
         }
         break;
+      case 'modifyImageAi':
+        if (targetImageEl) {
+          const perms = { ...DEFAULT_AI_PERMISSIONS, ...(settings.aiPermissions || {}) };
+          if (!perms.allowImageModify) {
+            showToast('Activa "Modificar imágenes con IA" en Configuración → Asistente IA.');
+            setSettingsInitialTab('ia');
+            setView('settings');
+          } else {
+            setAiModifierTarget(targetImageEl);
+          }
+        }
+        break;
+      case 'leaveComment': {
+        const selectedTxt =
+          liveSelectionSnapshot.text?.trim() ||
+          (target && isTextElement(target)
+            ? htmlToPlainText(target.html).trim().slice(0, 140)
+            : '') ||
+          activePage?.title ||
+          'Fragmento seleccionado';
+        handleAddCommentOnActivePage({
+          quote: selectedTxt,
+          text: 'Nota añadida sobre este fragmento. Pulsa "Pedir opinión IA" si quieres sugerencias.',
+          author: 'user',
+          kind: 'note',
+          anchorElementId: target?.id,
+        });
+        break;
+      }
       case 'wrapInline':
         if (targetImageEl) void handleChangeImageWrapMode(targetImageEl.id, 'inline');
         break;
@@ -5480,6 +5933,12 @@ export default function App() {
             })),
             previousPlan: refinement?.pending.previousPlan,
             refinementNote: refinement?.note,
+            companionMemory: settings.aiCompanionMemory ?? [],
+            language: settings.aiVoice?.language ?? 'es',
+            allowWebSearch: (settings.aiPermissions?.allowWebSearch ?? true),
+            pageSnapshotBase64: settings.aiPermissions?.capturePageSnapshots
+              ? activePage.thumbnailDataUrl
+              : undefined,
           }),
         });
 
@@ -5493,25 +5952,36 @@ export default function App() {
           elementStylePatch?: HelperStylePatch;
           headerFooterPatch?: HelperHeaderFooterPatch;
           pagePatch?: HelperPagePatch;
+          webSources?: HelperWebSource[];
         };
 
         if (!resp.ok) {
           throw new Error(data.error || 'Helper no pudo procesar tu solicitud.');
         }
 
+        const replyText =
+          data.reply ||
+          (data.hasEdit
+            ? 'Listo, estoy aplicando la mejora en tu hoja.'
+            : 'He revisado tu documento.');
+
         const assistantMsg: HelperChatMessage = {
           id: crypto.randomUUID(),
           role: 'assistant',
-          text:
-            data.reply ||
-            (data.hasEdit
-              ? 'Listo, estoy aplicando la mejora en tu hoja.'
-              : 'He revisado tu documento.'),
+          text: replyText,
           createdAt: Date.now(),
           planSummary: data.planSummary,
           chatMode: effectiveChatMode,
+          webSources: data.webSources,
         };
         setHelperMessages((prev) => [...prev, assistantMsg]);
+        if (settings.aiVoice?.autoSpeak) {
+          setIsAiSpeaking(true);
+          speakCompanionText(replyText, settings.aiVoice ?? DEFAULT_AI_VOICE, {
+            onEnd: () => setIsAiSpeaking(false),
+            onError: () => setIsAiSpeaking(false),
+          });
+        }
 
         // Apply optional header/footer/numbering & page-level configuration patches immediately
         if (data.headerFooterPatch || data.pagePatch) {
@@ -6372,7 +6842,7 @@ export default function App() {
 
   return (
     <div className="h-screen w-screen flex flex-col bg-[#F7F7FC] dark:bg-slate-950 text-slate-900 dark:text-slate-100 overflow-hidden">
-      {/* Hidden Multi-Image File Input */}
+      {/* Hidden Multi-Image File Input (Document-scoped) */}
       <input
         ref={fileInputRef}
         type="file"
@@ -6381,7 +6851,21 @@ export default function App() {
         className="hidden"
         onChange={(e) => {
           const files = Array.from(e.target.files ?? []);
-          if (files.length > 0) handleImportImageFiles(files);
+          if (files.length > 0) void handleImportImageFiles(files);
+          e.target.value = '';
+        }}
+      />
+
+      {/* Hidden Global Asset File Input */}
+      <input
+        ref={globalFileInputRef}
+        type="file"
+        multiple
+        accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
+        className="hidden"
+        onChange={(e) => {
+          const files = Array.from(e.target.files ?? []);
+          if (files.length > 0) void handleImportGlobalImageFiles(files);
           e.target.value = '';
         }}
       />
@@ -6682,6 +7166,9 @@ export default function App() {
               setView('editor');
             }
           }}
+          globalAssets={assets.filter((a) => !a.scope || a.scope === 'global')}
+          onUploadGlobalAssets={() => globalFileInputRef.current?.click()}
+          onDeleteGlobalAsset={(id) => void handleDeleteGlobalImageAsset(id)}
         />
       )}
 
@@ -6932,15 +7419,24 @@ export default function App() {
               onRecordRecentColor={handleRecordRecentColor}
               onAddFavoriteColor={handleAddFavoriteColor}
               onSaveCustomPalettes={handleSaveCustomPalettes}
+              activeProjectId={currentProject.id}
               onImportImages={() => fileInputRef.current?.click()}
+              onImportGlobalImages={() => globalFileInputRef.current?.click()}
               onOpenScanner={() => setScannerOpen(true)}
               onImportDocument={() => documentInputRef.current?.click()}
               onImportFromUrl={handleImportFromUrl}
               onPasteSystemClipboard={handlePasteSystemClipboard}
               onInsertExistingAsset={(asset) => insertAssetsIntoProject([asset])}
               onDeleteGlobalImageAsset={(id) => void handleDeleteGlobalImageAsset(id)}
+              onToggleImageAssetScope={(id, nextScope) =>
+                void handleToggleImageAssetScope(id, nextScope)
+              }
+              onDuplicateImageAsset={(asset) => void handleDuplicateImageAsset(asset)}
               onInsertCustomAsset={handleInsertCustomAsset}
               onDeleteCustomAsset={(id) => void handleDeleteCustomAsset(id)}
+              onToggleCustomAssetScope={(id, nextScope) =>
+                void handleToggleCustomAssetScope(id, nextScope)
+              }
               onApplyTemplate={handleApplySmartTemplate}
               onSaveCustomTemplate={async (name, config) => {
                 const tpl: SavedTemplate = {
@@ -7167,6 +7663,13 @@ export default function App() {
               onHelperDiscard={handleHelperDiscard}
               onHelperRequestChanges={handleHelperRequestChanges}
               onOpenReviewModal={() => setHelperReviewOpen(true)}
+              activeCommentId={activeCommentId}
+              onSelectCommentId={setActiveCommentId}
+              onReplyComment={handleReplyComment}
+              onAskAiCommentOpinion={handleAskAiCommentOpinion}
+              onToggleCommentResolved={handleToggleCommentResolved}
+              onDeleteComment={handleDeleteComment}
+              commentBusyId={commentBusyId}
             />
 
             {helperOpen ? (
@@ -7205,6 +7708,36 @@ export default function App() {
                 onInsertTranscription={handleHelperInsertTranscription}
                 onApplyVisionLayers={handleHelperApplyVisionLayers}
                 onOpenReviewModal={() => setHelperReviewOpen(true)}
+                pageComments={activePage.comments ?? []}
+                onAddCommentFromSummary={(item: HelperSummaryCommentDto) =>
+                  handleAddCommentOnActivePage({
+                    quote: item.quote,
+                    text: item.comment,
+                    author: 'ai',
+                    kind: item.type,
+                    actionLabel: item.actionLabel,
+                  })
+                }
+                onAddManualComment={(quote, text) =>
+                  handleAddCommentOnActivePage({
+                    quote,
+                    text,
+                    author: 'user',
+                    kind: 'note',
+                  })
+                }
+                onSelectCommentOnPage={(cid) => setActiveCommentId(cid)}
+                onReplyComment={handleReplyComment}
+                onAskAiCommentOpinion={handleAskAiCommentOpinion}
+                onToggleCommentResolved={handleToggleCommentResolved}
+                onDeleteComment={handleDeleteComment}
+                onSaveSummaryCache={handleSaveSummaryCache}
+                onOpenAiPermissions={() => {
+                  setSettingsInitialTab('ia');
+                  setView('settings');
+                }}
+                voiceConfig={{ ...DEFAULT_AI_VOICE, ...(settings.aiVoice || {}) }}
+                aiPermissions={{ ...DEFAULT_AI_PERMISSIONS, ...(settings.aiPermissions || {}) }}
               />
             ) : (
               <PropertiesPanel
@@ -7449,6 +7982,77 @@ export default function App() {
           void handleConfirmImportPages(pagesNums, mode)
         }
       />
+
+      {/* AI Image Region Modifier Modal (v8.5.0) */}
+      <ImageAiModifierModal
+        open={Boolean(aiModifierTarget)}
+        element={aiModifierTarget}
+        accentColor={settings.accentColor}
+        onClose={() => setAiModifierTarget(null)}
+        onApplyModified={handleApplyAiModifiedImage}
+      />
+
+      {/* Proactive Friendly AI Companion Quick Widget (v8.5.0) */}
+      {view === 'editor' && currentProject && activePage && !helperOpen && (
+        <CompanionQuickWidget
+          accentColor={settings.accentColor}
+          messages={helperMessages}
+          busy={helperBusy}
+          proactivePrompt={proactivePrompt}
+          quickReplies={proactiveQuickReplies}
+          commentsCount={(activePage.comments ?? []).filter((c) => !c.resolved).length}
+          voiceConfig={{ ...DEFAULT_AI_VOICE, ...(settings.aiVoice || {}) }}
+          permissions={{ ...DEFAULT_AI_PERMISSIONS, ...(settings.aiPermissions || {}) }}
+          isSpeaking={isAiSpeaking}
+          onDismissProactive={() => setProactivePrompt(null)}
+          onSendMessage={async (text) => {
+            setProactivePrompt(null);
+            await handleSendHelperPrompt(text, undefined, 'companion');
+          }}
+          onOpenFullHelper={(sec) => {
+            setHelperSection(sec ?? 'chat');
+            if (sec === 'summary') setHelperChatMode('summary');
+            else if (sec === 'chat') setHelperChatMode('companion');
+            setHelperOpen(true);
+          }}
+          onOpenPermissionsSettings={() => {
+            setSettingsInitialTab('ia');
+            setView('settings');
+          }}
+          onToggleVoiceGender={() => {
+            const cur = { ...DEFAULT_AI_VOICE, ...(settings.aiVoice || {}) };
+            void updateAndPersistSettings({
+              ...settings,
+              aiVoice: { ...cur, gender: cur.gender === 'female' ? 'male' : 'female' },
+            });
+          }}
+          onToggleVoiceLang={() => {
+            const cur = { ...DEFAULT_AI_VOICE, ...(settings.aiVoice || {}) };
+            void updateAndPersistSettings({
+              ...settings,
+              aiVoice: { ...cur, language: cur.language === 'es' ? 'en' : 'es' },
+            });
+          }}
+          onToggleAutoSpeak={() => {
+            const cur = { ...DEFAULT_AI_VOICE, ...(settings.aiVoice || {}) };
+            const nextAuto = !cur.autoSpeak;
+            void updateAndPersistSettings({
+              ...settings,
+              aiVoice: { ...cur, autoSpeak: nextAuto },
+              aiPermissions: {
+                ...DEFAULT_AI_PERMISSIONS,
+                ...(settings.aiPermissions || {}),
+                autoSpeakVoice: nextAuto,
+              },
+            });
+          }}
+          onStopSpeaking={() => {
+            stopCompanionSpeech();
+            setIsAiSpeaking(false);
+          }}
+          onTriggerCheckNow={() => void handleTriggerProactiveCheck()}
+        />
+      )}
 
       {/* Direct On-Sheet Crop replaces legacy CropModal */}
 

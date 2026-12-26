@@ -106,6 +106,7 @@ import {
   type RichTextCommandApi,
 } from './RichTextSurface';
 import { VectorPenOverlay } from './VectorPenOverlay';
+import { DocumentCommentsOverlay } from './DocumentCommentsOverlay';
 
 interface EditorCanvasProps {
   page: PageDocument;
@@ -246,6 +247,13 @@ interface EditorCanvasProps {
   leftTab?: LeftPanelTab;
   onSelectDrawingTool?: (tool: DrawingTool) => void;
   onBucketFillPageBackground?: () => void;
+  activeCommentId?: string | null;
+  onSelectCommentId?: (id: string | null) => void;
+  onReplyComment?: (commentId: string, text: string) => void;
+  onAskAiCommentOpinion?: (commentId: string, prompt?: string) => Promise<void> | void;
+  onToggleCommentResolved?: (commentId: string) => void;
+  onDeleteComment?: (commentId: string) => void;
+  commentBusyId?: string | null;
 }
 
 function buildPageBackgroundCss(fill?: FillStyle): string {
@@ -701,6 +709,13 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
   leftTab,
   onSelectDrawingTool,
   onBucketFillPageBackground,
+  activeCommentId = null,
+  onSelectCommentId,
+  onReplyComment,
+  onAskAiCommentOpinion,
+  onToggleCommentResolved,
+  onDeleteComment,
+  commentBusyId = null,
 }) => {
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const sheetWrapperRef = useRef<HTMLDivElement | null>(null);
@@ -814,6 +829,10 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
   } | null>(null);
   const transformHudRef = useRef<HTMLDivElement | null>(null);
   const dragDepthRef = useRef<number>(0);
+  const [cornerDragInfo, setCornerDragInfo] = useState<{
+    elementId: string;
+    radiusMm: number;
+  } | null>(null);
 
   useEffect(() => {
     setOnSheetCropState(null);
@@ -1303,29 +1322,32 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
 
       if (
         activeObj &&
-        activeObj.dataElementId &&
         !hasShift &&
         !hasAlt &&
         activeObj.containsPoint(pointer)
       ) {
-        const curEl = pageRef.current.elements.find(
-          (x) => x.id === activeObj.dataElementId
-        );
-        if (curEl && isImageElement(curEl)) {
-          const hitTag = base.target as TaggedFabricObject | undefined;
+        const hitTag = base.target as TaggedFabricObject | undefined;
+        const allObjs = canvas.getObjects();
+        const activeIdx = allObjs.indexOf(activeObj);
+        const hitIdx = hitTag ? allObjs.indexOf(hitTag) : -1;
+        // Prioritize active selection (single element OR active group) unless a strictly frontmost solid object is hit
+        if (activeObj.type === 'activeSelection') {
+          if (!hitTag || hitIdx <= activeIdx) {
+            return { ...base, target: activeObj };
+          }
+        } else if (activeObj.dataElementId) {
+          const curEl = pageRef.current.elements.find(
+            (x) => x.id === activeObj.dataElementId
+          );
           const hitEl = hitTag?.dataElementId
             ? pageRef.current.elements.find((x) => x.id === hitTag.dataElementId)
             : undefined;
-          const allObjs = canvas.getObjects();
-          const activeIdx = allObjs.indexOf(activeObj);
-          const hitIdx = hitTag ? allObjs.indexOf(hitTag) : -1;
-
-          // Keep the selected image if the competing target is behind it, hollow, or we are not a 'behind' backdrop
+          const isBehindBg = Boolean(curEl && isImageElement(curEl) && curEl.wrapMode === 'behind');
           const hitIsBehindOrHollow =
             !hitTag ||
             hitIdx <= activeIdx ||
             isHollowFrameElement(hitEl, pointer);
-          if (curEl.wrapMode !== 'behind' || hitIsBehindOrHollow) {
+          if (!isBehindBg || hitIsBehindOrHollow) {
             return {
               ...base,
               target: activeObj,
@@ -3678,18 +3700,26 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
                             );
                           };
 
-                          // 2. If a selected image is clicked directly inside its bounds without Shift/Alt, keep it prioritized
+                          // 2. Prioritize the currently selected element OR group when clicking inside its bounds
                           if (
                             !e.shiftKey &&
                             !e.altKey &&
-                            activeObj?.dataElementId &&
+                            activeObj &&
                             activeObj.containsPoint(pt)
                           ) {
-                            const activeEl = page.elements.find(
-                              (x) => x.id === activeObj.dataElementId
-                            );
-                            if (activeEl && isImageElement(activeEl) && activeEl.wrapMode !== 'behind') {
+                            if (activeObj.type === 'activeSelection') {
                               return;
+                            }
+                            if (activeObj.dataElementId) {
+                              const activeEl = page.elements.find(
+                                (x) => x.id === activeObj.dataElementId
+                              );
+                              if (
+                                activeEl &&
+                                !(isImageElement(activeEl) && activeEl.wrapMode === 'behind')
+                              ) {
+                                return;
+                              }
                             }
                           }
 
@@ -4917,6 +4947,130 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
                                   Suelta archivos en la hoja
                                 </div>
                               </div>
+                            )}
+
+                            {/* Corner Rounding Dark Bar Handle for selected shapes */}
+                            {selectedElementIds.length === 1 &&
+                              drawingTool === 'select' &&
+                              !croppingElementId &&
+                              (() => {
+                                const selEl = page.elements.find(
+                                  (el) => el.id === selectedElementIds[0]
+                                );
+                                if (
+                                  !selEl ||
+                                  !isShapeElement(selEl) ||
+                                  selEl.anchoring?.lockPosition ||
+                                  selEl.anchoring?.lockSize
+                                ) {
+                                  return null;
+                                }
+                                const roundable = new Set<ShapeKind>([
+                                  'rect',
+                                  'rounded-rect',
+                                  'square',
+                                  'card-frame',
+                                  'callout-pill',
+                                  'marco-clasico',
+                                  'marco-doble',
+                                  'marco-punteado',
+                                  'marco-moderno',
+                                  'borde-esquinas-doble',
+                                  'borde-editorial',
+                                  'cuadro-rect',
+                                  'cuadro-redondeado',
+                                ]);
+                                if (!roundable.has(selEl.shapeType)) return null;
+                                const scale = SCENE_PX_PER_MM * zoom;
+                                const leftPx = (selEl.centerXMm - selEl.widthMm / 2) * scale;
+                                const topPx = (selEl.centerYMm - selEl.heightMm / 2) * scale;
+                                const widthPx = selEl.widthMm * scale;
+                                const maxRadiusMm = Math.max(
+                                  1,
+                                  Math.min(selEl.widthMm, selEl.heightMm) / 2
+                                );
+                                const currentRadius = selEl.cornerRadiusMm ?? 0;
+                                const ratio = Math.max(0, Math.min(1, currentRadius / maxRadiusMm));
+                                const trackW = Math.max(42, Math.min(widthPx - 20, 88));
+                                const trackLeft = leftPx + Math.max(8, (widthPx - trackW) / 2);
+                                const trackTop = Math.max(6, topPx - 22);
+                                return (
+                                  <div
+                                    data-no-context-menu="true"
+                                    style={{
+                                      left: trackLeft,
+                                      top: trackTop,
+                                      width: trackW,
+                                    }}
+                                    title="Arrastra de lado a lado para redondear esquinas"
+                                    onMouseDown={(e) => {
+                                      e.preventDefault();
+                                      e.stopPropagation();
+                                      const startX = e.clientX;
+                                      const startR = currentRadius;
+                                      const onMove = (ev: MouseEvent) => {
+                                        const dx = ev.clientX - startX;
+                                        const nextR = Math.max(
+                                          0,
+                                          Math.min(
+                                            maxRadiusMm,
+                                            Number((startR + (dx / trackW) * maxRadiusMm).toFixed(1))
+                                          )
+                                        );
+                                        setCornerDragInfo({ elementId: selEl.id, radiusMm: nextR });
+                                        onUpdateElements(
+                                          pageRef.current.elements.map((item) =>
+                                            item.id === selEl.id && isShapeElement(item)
+                                              ? {
+                                                  ...item,
+                                                  cornerRadiusMm: nextR,
+                                                  cornerRadiiMm: undefined,
+                                                }
+                                              : item
+                                          )
+                                        );
+                                      };
+                                      const onUp = () => {
+                                        setCornerDragInfo(null);
+                                        window.removeEventListener('mousemove', onMove);
+                                        window.removeEventListener('mouseup', onUp);
+                                      };
+                                      window.addEventListener('mousemove', onMove);
+                                      window.addEventListener('mouseup', onUp);
+                                    }}
+                                    className="absolute z-40 h-4 flex items-center cursor-ew-resize group select-none"
+                                  >
+                                    <div className="w-full h-1.5 rounded-full bg-slate-900/25 dark:bg-white/25 relative border border-slate-900/30 shadow-xs">
+                                      <div
+                                        style={{ width: `${ratio * 100}%` }}
+                                        className="h-full rounded-full bg-[#1E1B2E] dark:bg-slate-200"
+                                      />
+                                      <span
+                                        style={{ left: `calc(${ratio * 100}% - 10px)` }}
+                                        className="absolute top-1/2 -translate-y-1/2 w-5 h-2.5 rounded-full bg-[#1E1B2E] dark:bg-slate-100 border border-white dark:border-slate-900 shadow-md transition-transform group-hover:scale-110"
+                                      />
+                                    </div>
+                                    {cornerDragInfo?.elementId === selEl.id && (
+                                      <span className="absolute -top-6 left-1/2 -translate-x-1/2 px-1.5 py-0.5 rounded bg-[#0B0B0F] text-white text-[9.5px] font-mono tabular-nums whitespace-nowrap shadow">
+                                        Radio: {cornerDragInfo.radiusMm.toFixed(1)} mm
+                                      </span>
+                                    )}
+                                  </div>
+                                );
+                              })()}
+
+                            {/* Floating Document Comment Bubbles on Page Margin */}
+                            {(page.comments?.length ?? 0) > 0 && (
+                              <DocumentCommentsOverlay
+                                comments={page.comments ?? []}
+                                activeCommentId={activeCommentId ?? null}
+                                accentColor={accentColor || '#6D28D9'}
+                                onSelectComment={(id) => onSelectCommentId?.(id)}
+                                onReplyComment={(cid, text) => onReplyComment?.(cid, text)}
+                                onAskAiOpinion={(cid) => onAskAiCommentOpinion?.(cid)}
+                                onToggleResolved={(cid) => onToggleCommentResolved?.(cid)}
+                                onDeleteComment={(cid) => onDeleteComment?.(cid)}
+                              />
                             )}
                           </>
                         ) : (

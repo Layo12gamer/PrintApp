@@ -200,39 +200,58 @@ export function buildCompositeTextPreset(
         },
       ],
     };
-    const textBox: PageTextElement = {
+    const sigTextTop: PageTextElement = {
       id: crypto.randomUUID(),
       kind: 'text',
-      name: 'Bloque de firma',
+      name: 'Firma caligráfica (arriba)',
       centerXMm: cx,
-      centerYMm: cy,
+      centerYMm: cy - 6.5,
       widthMm: 82,
-      heightMm: 26,
+      heightMm: 12,
       angle: 0,
       opacity: 1,
       backgroundColor: 'transparent',
-      paddingMm: 1.5,
-      verticalAlign: 'middle',
-      html: buildHtmlFromTextTemplateMeta(meta),
-      textTemplateMeta: meta,
+      paddingMm: 0.5,
+      verticalAlign: 'bottom',
+      html: `<p style="margin:0;text-align:center;"><span style="font-family:${SIGNATURE_DEFAULT_FONT};font-size:24pt;color:#000000;">Laura Sofía Mendoza</span></p>`,
       groupId,
     };
     const lineShape: PageShapeElement = {
       id: crypto.randomUUID(),
       kind: 'shape',
-      name: 'Línea de firma',
+      name: 'Línea de firma (vector)',
       shapeType: 'line',
       centerXMm: cx,
-      centerYMm: cy + 0.5,
-      widthMm: 70,
-      heightMm: 1.8,
+      centerYMm: cy + 0.8,
+      widthMm: 74,
+      heightMm: 1.6,
       angle: 0,
       opacity: 1,
       fill: { type: 'none', color: '#000000' },
-      stroke: baseLineStroke('#000000', 0.55),
+      stroke: baseLineStroke('#000000', 0.6),
       groupId,
     };
-    return [textBox, lineShape];
+    const textBoxBottom: PageTextElement = {
+      id: crypto.randomUUID(),
+      kind: 'text',
+      name: 'Datos de firma (abajo)',
+      centerXMm: cx,
+      centerYMm: cy + 7.8,
+      widthMm: 82,
+      heightMm: 12,
+      angle: 0,
+      opacity: 1,
+      backgroundColor: 'transparent',
+      paddingMm: 0.5,
+      verticalAlign: 'top',
+      html: buildHtmlFromTextTemplateMeta({
+        ...meta,
+        fields: meta.fields.filter((f) => f.key !== 'signature'),
+      }),
+      textTemplateMeta: meta,
+      groupId,
+    };
+    return [sigTextTop, lineShape, textBoxBottom];
   }
 
   if (presetId === 'signature-dual') {

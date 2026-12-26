@@ -794,19 +794,20 @@ export function getHeaderFooterBandRectMm(
   const leftMm = Math.max(4, page.marginsMm.left);
   const rightMm = Math.max(4, page.marginsMm.right);
   const widthMm = Math.max(20, page.widthMm - leftMm - rightMm);
+  const topMm = Math.max(4, page.marginsMm.top);
+  const bottomMm = Math.max(4, page.marginsMm.bottom);
+  const heightMm = 9;
   if (band === 'header') {
-    const marginTop = Math.max(8, page.marginsMm.top);
-    const heightMm = Math.max(6, Math.min(12, marginTop - 4));
-    const yMm = Math.max(2.5, (marginTop - heightMm) / 2);
-    return { xMm: leftMm, yMm, widthMm, heightMm };
+    const yMm = Math.min(page.heightMm - bottomMm - heightMm - 2, topMm + 0.5);
+    return { xMm: leftMm, yMm: Math.max(4, yMm), widthMm, heightMm };
   }
-  const marginBottom = Math.max(8, page.marginsMm.bottom);
-  const heightMm = Math.max(6, Math.min(12, marginBottom - 4));
-  const yMm = Math.min(
-    page.heightMm - heightMm - 2.5,
-    page.heightMm - marginBottom + (marginBottom - heightMm) / 2
-  );
-  return { xMm: leftMm, yMm, widthMm, heightMm };
+  const yMm = Math.max(topMm + heightMm + 2, page.heightMm - bottomMm - heightMm - 0.5);
+  return {
+    xMm: leftMm,
+    yMm: Math.min(page.heightMm - heightMm - 4, yMm),
+    widthMm,
+    heightMm,
+  };
 }
 
 function drawRoundedRectPath(
