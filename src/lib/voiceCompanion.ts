@@ -1,4 +1,24 @@
-import type { AiVoiceConfig } from '../types/print';
+import type { AiVoiceConfig, GeminiTtsVoiceName } from '../types/print';
+
+export interface GeminiVoiceOption {
+  id: GeminiTtsVoiceName;
+  label: string;
+  gender: 'female' | 'male';
+  toneEs: string;
+  toneEn: string;
+}
+
+export const GEMINI_TTS_VOICES: GeminiVoiceOption[] = [
+  { id: 'Zephyr', label: 'Zephyr (Cálida)', gender: 'female', toneEs: 'Cercana, amigable y natural', toneEn: 'Warm, friendly and natural' },
+  { id: 'Kore', label: 'Kore (Clara)', gender: 'female', toneEs: 'Expresiva, nítida y conversacional', toneEn: 'Expressive, crisp and conversational' },
+  { id: 'Puck', label: 'Puck (Alegre)', gender: 'male', toneEs: 'Joven, relajada, como un amigo', toneEn: 'Upbeat, relaxed, friendly' },
+  { id: 'Charon', label: 'Charon (Serena)', gender: 'male', toneEs: 'Grave, tranquila y clara', toneEn: 'Deep, calm and clear' },
+  { id: 'Fenrir', label: 'Fenrir (Enérgica)', gender: 'male', toneEs: 'Dinámica y directa', toneEn: 'Dynamic and direct' },
+];
+
+export function pickDefaultGeminiVoice(gender: 'female' | 'male'): GeminiTtsVoiceName {
+  return gender === 'female' ? 'Zephyr' : 'Puck';
+}
 
 const FEMALE_HINTS = [
   'female', 'woman', 'paulina', 'monica', 'mónica', 'sabina', 'helena',
@@ -16,6 +36,10 @@ const MALE_HINTS = [
   'alonso', 'tomas', 'tomás', 'mateo', 'sebastian', 'sebastián', 'gonzalo',
   'alvaro', 'álvaro', 'ricardo', 'roger', 'reed', 'eddy', 'ryan', 'william',
 ];
+
+let activeAudioEl: HTMLAudioElement | null = null;
+let activeAudioUrl: string | null = null;
+let activeAbort: AbortController | null = null;
 
 export function isSpeechSynthesisSupported(): boolean {
   return typeof window !== 'undefined' && 'speechSynthesis' in window;
@@ -83,16 +107,51 @@ export function pickVoiceForConfig(config: AiVoiceConfig): SpeechSynthesisVoice 
 }
 
 export function stopCompanionSpeech(): void {
-  if (!isSpeechSynthesisSupported()) return;
-  try {
-    window.speechSynthesis.cancel();
-  } catch {
-    // ignore
+  if (activeAbort) {
+    try {
+      activeAbort.abort();
+    } catch {
+      // ignore
+    }
+    activeAbort = null;
+  }
+  if (activeAudioEl) {
+    try {
+      activeAudioEl.pause();
+      activeAudioEl.currentTime = 0;
+    } catch {
+      // ignore
+    }
+    activeAudioEl = null;
+  }
+  if (activeAudioUrl) {
+    try {
+      URL.revokeObjectURL(activeAudioUrl);
+    } catch {
+      // ignore
+    }
+    activeAudioUrl = null;
+  }
+  if (isSpeechSynthesisSupported()) {
+    try {
+      window.speechSynthesis.cancel();
+    } catch {
+      // ignore
+    }
   }
 }
 
-export function speakCompanionText(
-  text: string,
+function cleanSpeechText(text: string): string {
+  return text
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/[#*_`~]/g, '')
+    .replace(/@\/[a-záéíóúñ-]+/gi, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function speakBrowserFallback(
+  cleaned: string,
   config: AiVoiceConfig,
   callbacks?: {
     onStart?: () => void;
@@ -100,14 +159,10 @@ export function speakCompanionText(
     onError?: () => void;
   }
 ): boolean {
-  if (!isSpeechSynthesisSupported() || !config.enabled) return false;
-  const cleaned = text
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/[#*_`~]/g, '')
-    .replace(/\s+/g, ' ')
-    .trim();
-  if (!cleaned) return false;
-
+  if (!isSpeechSynthesisSupported() || !cleaned) {
+    callbacks?.onEnd?.();
+    return false;
+  }
   try {
     window.speechSynthesis.cancel();
     const utterance = new SpeechSynthesisUtterance(cleaned);
@@ -118,15 +173,14 @@ export function speakCompanionText(
     } else {
       utterance.lang = config.language === 'en' ? 'en-US' : 'es-MX';
     }
-    // Differentiate tone gently if the OS only offers one voice for the locale
     const nameLower = (chosen?.name || '').toLowerCase();
     const matchesGender = (config.gender === 'female' ? FEMALE_HINTS : MALE_HINTS).some((h) =>
       nameLower.includes(h)
     );
     if (!matchesGender) {
-      utterance.pitch = config.gender === 'female' ? 1.16 : 0.84;
+      utterance.pitch = config.gender === 'female' ? 1.14 : 0.86;
     } else {
-      utterance.pitch = config.gender === 'female' ? 1.03 : 0.96;
+      utterance.pitch = config.gender === 'female' ? 1.02 : 0.96;
     }
     utterance.rate = Math.max(0.75, Math.min(1.4, config.rate || 1.02));
     utterance.onstart = () => callbacks?.onStart?.();
@@ -138,6 +192,108 @@ export function speakCompanionText(
     callbacks?.onError?.();
     return false;
   }
+}
+
+/**
+ * Plays natural non-robotic voice using Gemini 3.8 TTS (/api/helper/tts)
+ * and gracefully falls back to browser SpeechSynthesis if unavailable/offline.
+ */
+export function speakCompanionText(
+  text: string,
+  config: AiVoiceConfig,
+  callbacks?: {
+    onStart?: () => void;
+    onEnd?: () => void;
+    onError?: () => void;
+    onEngineUsed?: (engine: 'gemini' | 'browser') => void;
+  }
+): boolean {
+  if (!config.enabled) return false;
+  const cleaned = cleanSpeechText(text);
+  if (!cleaned) return false;
+
+  stopCompanionSpeech();
+
+  const useGemini = (config.ttsEngine ?? 'gemini') === 'gemini';
+  if (!useGemini) {
+    callbacks?.onEngineUsed?.('browser');
+    return speakBrowserFallback(cleaned, config, callbacks);
+  }
+
+  const abort = new AbortController();
+  activeAbort = abort;
+
+  const voiceName: GeminiTtsVoiceName =
+    config.ttsVoiceName &&
+    GEMINI_TTS_VOICES.some((v) => v.id === config.ttsVoiceName)
+      ? config.ttsVoiceName
+      : pickDefaultGeminiVoice(config.gender);
+
+  void (async () => {
+    try {
+      const resp = await fetch('/api/helper/tts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: abort.signal,
+        body: JSON.stringify({
+          text: cleaned.slice(0, 900),
+          language: config.language,
+          gender: config.gender,
+          voiceName,
+          expressive: Boolean(config.ttsExpressive),
+          style:
+            config.language === 'en'
+              ? 'Warm, relaxed, conversational friend speaking naturally on a voice call'
+              : 'Amigo cercano, cálido, relajado y natural hablando en una llamada de voz, nunca robótico',
+        }),
+      });
+      if (!resp.ok) {
+        throw new Error(`TTS HTTP ${resp.status}`);
+      }
+      const data = (await resp.json()) as { audioBase64?: string; mimeType?: string };
+      if (!data.audioBase64 || abort.signal.aborted) {
+        throw new Error('No audio returned');
+      }
+
+      const bin = atob(data.audioBase64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i += 1) {
+        bytes[i] = bin.charCodeAt(i);
+      }
+      const blob = new Blob([bytes], { type: data.mimeType || 'audio/wav' });
+      const url = URL.createObjectURL(blob);
+      activeAudioUrl = url;
+
+      const audio = new Audio(url);
+      audio.playbackRate = Math.max(0.85, Math.min(1.25, config.rate || 1.0));
+      activeAudioEl = audio;
+      callbacks?.onEngineUsed?.('gemini');
+
+      audio.onplay = () => callbacks?.onStart?.();
+      audio.onended = () => {
+        if (activeAudioUrl === url) {
+          URL.revokeObjectURL(url);
+          activeAudioUrl = null;
+        }
+        activeAudioEl = null;
+        callbacks?.onEnd?.();
+      };
+      audio.onerror = () => {
+        callbacks?.onEngineUsed?.('browser');
+        speakBrowserFallback(cleaned, config, callbacks);
+      };
+      await audio.play();
+    } catch (err) {
+      if ((err as Error)?.name === 'AbortError') return;
+      // Seamless fallback to browser SpeechSynthesis
+      callbacks?.onEngineUsed?.('browser');
+      speakBrowserFallback(cleaned, config, callbacks);
+    } finally {
+      if (activeAbort === abort) activeAbort = null;
+    }
+  })();
+
+  return true;
 }
 
 interface RecognitionLike {

@@ -56,6 +56,7 @@ import {
 } from '../lib/paperFormats';
 import {
   extractWrapObstaclesForPage,
+  getElementWrapMode,
   renderPageDocumentBodyToCanvas,
   renderRichHtmlToCanvas,
 } from '../lib/richTextRenderer';
@@ -1342,7 +1343,7 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
           const hitEl = hitTag?.dataElementId
             ? pageRef.current.elements.find((x) => x.id === hitTag.dataElementId)
             : undefined;
-          const isBehindBg = Boolean(curEl && isImageElement(curEl) && curEl.wrapMode === 'behind');
+          const isBehindBg = Boolean(curEl && getElementWrapMode(curEl) === 'behind');
           const hitIsBehindOrHollow =
             !hitTag ||
             hitIdx <= activeIdx ||
@@ -3716,7 +3717,7 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
                               );
                               if (
                                 activeEl &&
-                                !(isImageElement(activeEl) && activeEl.wrapMode === 'behind')
+                                getElementWrapMode(activeEl) !== 'behind'
                               ) {
                                 return;
                               }
@@ -3732,18 +3733,18 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
                             if (!o.containsPoint(pt)) return false;
                             const el = page.elements.find((x) => x.id === o.dataElementId);
                             if (!el) return false;
-                            if (isImageElement(el) && el.wrapMode === 'behind') return false;
+                            if (getElementWrapMode(el) === 'behind') return false;
                             if (isHollowAtPoint(el)) return false;
                             return true;
                           });
 
-                          // Fallback: allow selecting 'behind' images (if already selected or empty space) or hollow frames
+                          // Fallback: allow selecting 'behind' elements (if already selected or empty space) or hollow frames
                           if (!hitObj) {
                             hitObj = fgObjs.find((o) => {
                               if (!o.containsPoint(pt)) return false;
                               const el = page.elements.find((x) => x.id === o.dataElementId);
                               if (!el) return false;
-                              if (isImageElement(el) && el.wrapMode === 'behind') {
+                              if (getElementWrapMode(el) === 'behind') {
                                 return (
                                   selectedElementIds.includes(el.id) ||
                                   textEditingTarget !== 'document'

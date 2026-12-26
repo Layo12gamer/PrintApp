@@ -1,4 +1,8 @@
 import { createDefaultPage } from './paperFormats';
+import {
+  buildPack85TemplatePage,
+  TEMPLATES_PACK_85_META,
+} from './templatesPack85';
 import cvWomanExecImg from '../assets/images/cv_woman_exec_1797391393115.jpg';
 import cvManCreativeImg from '../assets/images/cv_man_creative_1797391392488.jpg';
 import cvYoungProfImg from '../assets/images/cv_young_prof_1797391392953.jpg';
@@ -360,6 +364,7 @@ export const STARTER_PROJECT_TEMPLATES: StarterProjectTemplate[] = [
     orientation: 'vertical',
     badge: 'Póster · A4',
   },
+  ...TEMPLATES_PACK_85_META,
 ];
 
 export interface TemplateCustomizationOptions {
@@ -640,6 +645,9 @@ export function buildPageFromStarterTemplate(
   },
   customization?: TemplateCustomizationOptions
 ): PageDocument {
+  const pack85Page = buildPack85TemplatePage(templateId, options, customization);
+  if (pack85Page) return pack85Page;
+
   const basePage = createDefaultPage(1, {
     preset: options.preset,
     orientation: options.orientation,
@@ -1447,46 +1455,71 @@ export function buildPageFromStarterTemplate(
     );
   } else if (templateId === 'id-card-cr80') {
     basePage.title = 'Credenciales CR80';
+    const cardW = 85.6;
+    const cardH = 53.98;
+    const gap = Math.max(6, Math.min(12, (w - cardW * 2 - 16)));
+    const pairW = cardW * 2 + gap;
+    const frontX = (w - pairW) / 2 + cardW / 2;
+    const backX = frontX + cardW + gap;
+    const topY = 26 + cardH / 2;
     elements.push(
+      makeText({
+        name: 'Etiqueta Frente CR80',
+        centerXMm: frontX,
+        centerYMm: topY - cardH / 2 - 5,
+        widthMm: cardW,
+        heightMm: 7,
+        verticalAlign: 'middle',
+        html: `<p style="text-align:center"><span style="color:${accent || '#6D28D9'};font-size:8pt;font-weight:700;letter-spacing:0.06em">LADO FRONTAL · 85.6 × 53.98 mm</span></p>`,
+      }),
       makeShape({
         name: 'Guía Frente CR80',
         shapeType: 'rounded-rect',
-        centerXMm: w / 2,
-        centerYMm: 85,
-        widthMm: 85.6,
-        heightMm: 53.98,
+        centerXMm: frontX,
+        centerYMm: topY,
+        widthMm: cardW,
+        heightMm: cardH,
         cornerRadiusMm: 3.18,
         fill: { type: 'solid', color: '#F5F3FF' },
         stroke: { enabled: true, color: accent || '#6D28D9', widthMm: 0.4, style: 'dashed' },
       }),
       makeText({
         name: 'Indicador Frente CR80',
-        centerXMm: w / 2,
-        centerYMm: 85,
-        widthMm: 75,
+        centerXMm: frontX,
+        centerYMm: topY,
+        widthMm: 72,
         heightMm: 22,
         verticalAlign: 'middle',
-        html: `<p style="text-align:center"><span style="color:${accent || '#6D28D9'};font-size:10pt;font-weight:700">FRENTE CREDENCIAL (85.6 × 53.98 mm)</span></p>`,
+        html: `<p style="text-align:center"><span style="color:${accent || '#6D28D9'};font-size:9.5pt;font-weight:700">FRENTE CREDENCIAL</span><br/><span style="color:#64748B;font-size:7.5pt">Izquierda arriba · 85.6 × 53.98 mm</span></p>`,
+      }),
+      makeText({
+        name: 'Etiqueta Reverso CR80',
+        centerXMm: backX,
+        centerYMm: topY - cardH / 2 - 5,
+        widthMm: cardW,
+        heightMm: 7,
+        verticalAlign: 'middle',
+        html: '<p style="text-align:center"><span style="color:#475569;font-size:8pt;font-weight:700;letter-spacing:0.06em">LADO TRASERO · 85.6 × 53.98 mm</span></p>',
       }),
       makeShape({
         name: 'Guía Reverso CR80',
         shapeType: 'rounded-rect',
-        centerXMm: w / 2,
-        centerYMm: 165,
-        widthMm: 85.6,
-        heightMm: 53.98,
+        centerXMm: backX,
+        centerYMm: topY,
+        widthMm: cardW,
+        heightMm: cardH,
         cornerRadiusMm: 3.18,
         fill: { type: 'solid', color: '#FAF9FE' },
         stroke: { enabled: true, color: '#94A3B8', widthMm: 0.4, style: 'dashed' },
       }),
       makeText({
         name: 'Indicador Reverso CR80',
-        centerXMm: w / 2,
-        centerYMm: 165,
-        widthMm: 75,
+        centerXMm: backX,
+        centerYMm: topY,
+        widthMm: 72,
         heightMm: 22,
         verticalAlign: 'middle',
-        html: '<p style="text-align:center"><span style="color:#475569;font-size:10pt;font-weight:700">REVERSO CREDENCIAL (85.6 × 53.98 mm)</span></p>',
+        html: '<p style="text-align:center"><span style="color:#475569;font-size:9.5pt;font-weight:700">REVERSO CREDENCIAL</span><br/><span style="color:#64748B;font-size:7.5pt">Derecha arriba · 85.6 × 53.98 mm</span></p>',
       })
     );
   } else if (templateId === 'carta-formal') {
@@ -1869,46 +1902,71 @@ export function buildPageFromStarterTemplate(
   } else if (templateId === 'foto-identidad') {
     basePage.title = 'Foto de Identidad (Frente y Reverso)';
     const primaryCol = accent || '#1D4ED8';
+    const cardW = 85.6;
+    const cardH = 53.98;
+    const gap = Math.max(6, Math.min(12, w - cardW * 2 - 16));
+    const pairW = cardW * 2 + gap;
+    const frontX = (w - pairW) / 2 + cardW / 2;
+    const backX = frontX + cardW + gap;
+    const topY = 26 + cardH / 2;
     elements.push(
+      makeText({
+        name: 'Etiqueta Frente ID',
+        centerXMm: frontX,
+        centerYMm: topY - cardH / 2 - 5,
+        widthMm: cardW,
+        heightMm: 7,
+        verticalAlign: 'middle',
+        html: `<p style="text-align:center"><span style="color:${primaryCol};font-size:8pt;font-weight:700;letter-spacing:0.06em">LADO FRONTAL · 85.6 × 53.98 mm</span></p>`,
+      }),
       makeShape({
         name: 'Marco Frente ID',
         shapeType: 'rounded-rect',
-        centerXMm: w / 2,
-        centerYMm: 84,
-        widthMm: 85.6,
-        heightMm: 53.98,
+        centerXMm: frontX,
+        centerYMm: topY,
+        widthMm: cardW,
+        heightMm: cardH,
         cornerRadiusMm: 3.18,
         fill: { type: 'solid', color: '#F1F5F9' },
         stroke: { enabled: true, color: primaryCol, widthMm: 0.45, style: 'dashed' },
       }),
       makeText({
         name: 'Texto Frente ID',
-        centerXMm: w / 2,
-        centerYMm: 84,
-        widthMm: 76,
-        heightMm: 28,
+        centerXMm: frontX,
+        centerYMm: topY,
+        widthMm: 74,
+        heightMm: 26,
         verticalAlign: 'middle',
-        html: `<p style="text-align:center"><span style="color:${primaryCol};font-size:10pt;font-weight:700">FRENTE DE IDENTIFICACIÓN</span><br/><span style="color:#475569;font-size:8pt">85.6 × 53.98 mm · Tamaño exacto</span></p>`,
+        html: `<p style="text-align:center"><span style="color:${primaryCol};font-size:9.5pt;font-weight:700">FRENTE</span><br/><span style="color:#475569;font-size:7.6pt">Lado frontal · Izquierda arriba</span></p>`,
+      }),
+      makeText({
+        name: 'Etiqueta Reverso ID',
+        centerXMm: backX,
+        centerYMm: topY - cardH / 2 - 5,
+        widthMm: cardW,
+        heightMm: 7,
+        verticalAlign: 'middle',
+        html: '<p style="text-align:center"><span style="color:#334155;font-size:8pt;font-weight:700;letter-spacing:0.06em">LADO TRASERO · 85.6 × 53.98 mm</span></p>',
       }),
       makeShape({
         name: 'Marco Reverso ID',
         shapeType: 'rounded-rect',
-        centerXMm: w / 2,
-        centerYMm: 162,
-        widthMm: 85.6,
-        heightMm: 53.98,
+        centerXMm: backX,
+        centerYMm: topY,
+        widthMm: cardW,
+        heightMm: cardH,
         cornerRadiusMm: 3.18,
         fill: { type: 'solid', color: '#F1F5F9' },
         stroke: { enabled: true, color: '#64748B', widthMm: 0.45, style: 'dashed' },
       }),
       makeText({
         name: 'Texto Reverso ID',
-        centerXMm: w / 2,
-        centerYMm: 162,
-        widthMm: 76,
-        heightMm: 28,
+        centerXMm: backX,
+        centerYMm: topY,
+        widthMm: 74,
+        heightMm: 26,
         verticalAlign: 'middle',
-        html: '<p style="text-align:center"><span style="color:#334155;font-size:10pt;font-weight:700">REVERSO DE IDENTIFICACIÓN</span><br/><span style="color:#475569;font-size:8pt">85.6 × 53.98 mm · Mismo tamaño</span></p>',
+        html: '<p style="text-align:center"><span style="color:#334155;font-size:9.5pt;font-weight:700">REVERSO</span><br/><span style="color:#475569;font-size:7.6pt">Lado trasero · Derecha arriba</span></p>',
       })
     );
   } else if (templateId === 'carta-renuncia') {
@@ -2149,6 +2207,9 @@ export function buildProjectPagesFromStarterTemplate(
   },
   customization?: TemplateCustomizationOptions
 ): PageDocument[] {
+  const pack85Page = buildPack85TemplatePage(templateId, options, customization);
+  if (pack85Page) return [pack85Page];
+
   const accent = customization?.accentColor?.trim() || '#6D28D9';
   const secondary = customization?.secondaryColor?.trim() || '#8B5CF6';
   const customTitle = customization?.primaryTitle?.trim()

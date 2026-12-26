@@ -39,12 +39,12 @@ export interface WikiMajorEraMeta {
 export const WIKI_MAJOR_ERAS: WikiMajorEraMeta[] = [
   {
     id: '7-8',
-    rangeLabel: '7.0.0 → 8.0.0',
-    shortLabel: '7.0 → 8.0',
-    title: 'Estudio personal, CVs en Carta y temas completos',
+    rangeLabel: '7.0.0 → 9.0.0',
+    shortLabel: '7.0 → 9.0',
+    title: 'Presentaciones 16:9, Motion Studio, Helper y temas completos',
     subtitle: 'Etapa actual',
     summary:
-      'Reúne todas las publicaciones desde la 7.0.0 hasta la actual: CVs en tamaño Carta con selector Masculino/Femenino, botones personalizables independientes, calculadora flotante, tema aplicado en toda la app y notas mucho más cercanas.',
+      'Reúne todas las publicaciones desde la 7.0.0 hasta la 9.0.0: estudio completo de presentaciones y Motion Graphics, línea de tiempo animada, plantillas vectoriales rediseñadas, identidad frente/reverso lado a lado, CVs en Carta, Helper IA y temas completos.',
     demoId: 'cv-gender',
   },
   {
@@ -107,10 +107,177 @@ export interface WikiModuleMatrixRow {
 
 export const WIKI_RELEASES: WikiReleaseEntry[] = [
   {
+    version: '9.0.0',
+    codename: 'Estudio de Presentaciones 16:9, Motion Timeline, Plantillas Vectoriales e Identidad Lado a Lado',
+    date: '26 dic 2026',
+    status: 'Actual',
+    creatorNote:
+      'La 9.0.0 transforma Print App en un estudio completo de presentaciones y Motion Graphics sin perder nada de tu editor de documentos. Añadí selector inicial Presentación vs Documento, 13 plantillas de diapositivas editables, transiciones con Morph real, línea de tiempo con keyframes y curvas Bézier, modo presentador, gráficos e infografías vectoriales, exportación real a PPTX/ODP/Beamer/PNG/WebM y generación de presentaciones con Helper IA. También rehice por completo las plantillas editoriales de Pack 85 a nivel profesional y dejé el documento de identidad con frente arriba a la izquierda y reverso arriba a la derecha.',
+    summary:
+      'Actualización mayor 9.0.0: Nuevo selector de proyecto (Presentación 16:9 o Documento), estudio de presentaciones con cinta contextual, panel de diapositivas con secciones y clasificador en cuadrícula, biblioteca de 23 transiciones y Morph real por motionKey, línea de tiempo Motion con keyframes y editor de curvas Bézier, gráficos e infografías vectoriales, modo presentador y pantalla completa sincronizados, exportación a PPTX/ODP/Beamer/PNG/WebM, generación con IA (/api/helper/presentation-generate), 20 plantillas editoriales vectoriales rediseñadas y layout de identidad frente/reverso lado a lado en la parte superior.',
+    highlights: [
+      'Selector moderno al crear proyecto: Presentación 16:9 (con 13 categorías editables) o Documento tradicional.',
+      'Estudio completo de presentaciones: cinta contextual (Inicio, Insertar, Diseño, Transiciones, Animaciones y Motion, Presentación), notas del orador e inspector lateral.',
+      'Panel de diapositivas con arrastrar/soltar, secciones colapsables, ocultamiento, duplicado preservando motionKey y clasificador en cuadrícula.',
+      'Motor determinístico de animación (motionEngine.ts) con 23 transiciones en 6 categorías, 21 presets de motion, 15 curvas easing + Bézier personalizada y Morph real.',
+      'Línea de tiempo Motion expandible con regla de tiempo, cabezal reproducible, FPS (24/30/60), barras arrastrables/redimensionables, keyframes y trayectoria.',
+      'Gráficos vectoriales (columnas, barras, línea, área, pastel, dona, dispersión, radar), infografías (proceso, línea de tiempo, pirámide, embudo, comparativa, organigrama, KPIs, ciclo) y soporte de video/audio.',
+      'Modo Presentador y reproducción a pantalla completa con temporizador, pantalla negra/blanca (B/W), vista de siguiente diapositiva y sincronización BroadcastChannel.',
+      'Exportación real a PowerPoint (.pptx editable), OpenDocument (.odp), LaTeX Beamer (.tex ZIP), secuencia PNG ZIP y video WebM.',
+      'Generación de presentaciones editables completas con Helper IA (/api/helper/presentation-generate).',
+      'Rediseño integral de 20 plantillas vectoriales en templatesPack85.ts y ajuste de identidad CR80/Foto de identidad: lado frontal arriba a la izquierda y reverso arriba a la derecha.',
+    ],
+    changes: [
+      {
+        category: 'added',
+        module: 'Selector y Plantillas',
+        title: 'Selector Presentación vs Documento y 13 plantillas de diapositivas',
+        mechanism:
+          'ProjectTypeChooser.tsx y src/lib/presentationTemplates.ts (13 categorías × 5 diapositivas editables con motionKey, gráficos, transiciones y notas).',
+        impact:
+          'Inicia proyectos de diapositivas o documentos desde un flujo limpio y profesional sin mezclar herramientas.',
+      },
+      {
+        category: 'added',
+        module: 'Estudio de Presentaciones',
+        title: 'Cinta contextual, Filmstrip, Lienzo 16:9 e Inspector',
+        mechanism:
+          'PresentationRibbon.tsx, SlidePanel.tsx y PresentationCanvasStage.tsx integrados en App.tsx para projectType === "presentation".',
+        impact:
+          'Experiencia completa de edición directa, secciones, notas del orador y propiedades contextuales manteniendo intacto el editor de Documentos.',
+      },
+      {
+        category: 'added',
+        module: 'Motion Graphics',
+        title: 'Motor determinístico, 23 transiciones, Morph y Timeline',
+        mechanism:
+          'src/lib/motionEngine.ts, MotionTimelineDock.tsx y TransitionLibraryPanel.tsx (con CurveEditor cúbico Bézier).',
+        impact:
+          'Anima elementos con keyframes, trayectorias, curvas de aceleración e interpolación Morph real entre diapositivas.',
+      },
+      {
+        category: 'added',
+        module: 'Datos y Multimedia',
+        title: 'Gráficos vectoriales, infografías, video y audio',
+        mechanism:
+          'ChartInfographicElement.tsx integrado en PageSheetRenderer.tsx para renderizado compartido en lienzo, miniaturas y modo presentador.',
+        impact:
+          'Visualizaciones nítidas y totalmente editables directamente en las diapositivas o documentos.',
+      },
+      {
+        category: 'added',
+        module: 'Presentación y Exportación',
+        title: 'Reproductor con vista de presentador, exportación PPTX/ODP/Beamer/WebM e IA',
+        mechanism:
+          'PresentationPlayer.tsx (BroadcastChannel), presentationExporters.ts (pptxgenjs + JSZip + MediaRecorder), ExportPresentationModal.tsx, AiPresentationModal.tsx y POST /api/helper/presentation-generate.',
+        impact:
+          'Presenta, genera con IA y exporta tus diapositivas a formatos profesionales editables o video.',
+      },
+      {
+        category: 'improved',
+        module: 'Plantillas e Identidad',
+        title: 'Reconstrucción vectorial de templatesPack85 e identidad frente/reverso lado a lado',
+        mechanism:
+          'templatesPack85.ts reconstruido con 20 composiciones vectoriales limpias (caché :v9 en NewProjectTemplateModal.tsx); id-card-cr80, foto-identidad, IdPhotoPrintModal.tsx y el creador CR80 en App.tsx colocan el frente arriba a la izquierda y el reverso arriba a la derecha.',
+        impact:
+          'Plantillas con calidad editorial real y credenciales listas para imprimir alineadas horizontalmente en la parte superior.',
+      },
+    ],
+    architectureNotes: [
+      'Se mantiene DB_VERSION = 4 en IndexedDB para conservar intactos todos los documentos, proyectos y assets locales.',
+      'El editor de Documentos original permanece sin cambios cuando projectType !== "presentation".',
+      'La vista de presentador sincroniza diapositivas mediante BroadcastChannel sin usar window.open ni window.alert.',
+      'La compilación del instalador Windows NSIS y el ciclo real de auto-actualización en GitHub Releases siguen pendientes de ejecutarse en GitHub Actions / Windows.',
+    ],
+  },
+  {
+    version: '8.10.2',
+    codename: 'Helper Estudio, Modo Llamada con Voz Natural, 6 Temas, Ajuste Word y 44 Plantillas',
+    date: '26 dic 2026',
+    status: 'Estable',
+    creatorNote:
+      'En la 8.10.2 rediseñé por completo Helper para que se sienta limpio y rápido, agregué comandos @/ para funciones de texto y lienzo, modo llamada con voces naturales (Gemini TTS) para hablar como con un amigo mientras edita en vivo, animaciones reales de escritura con pequeñas correcciones humanas y movimiento de capas/grupos, un registro de versiones estilo Wiki + Reddit en cascada, 6 temas base completos, ajuste de texto estilo Word para formas e iconos y 44 plantillas profesionales limpias.',
+    summary:
+      'Actualización 8.10.2: Rediseño completo de la interfaz de Helper, paleta de comandos @/, modo llamada con voz natural Gemini TTS (Zephyr, Kore, Puck, Charon, Fenrir), edición animada de elementos y grupos en el lienzo, animación humana al escribir, wiki de versiones en cascada (etapa → sub-versión) con votos, 6 temas base integrados, ajuste de texto estilo Word para formas e iconos, y 44 nuevas plantillas editoriales limpias.',
+    highlights: [
+      'Helper rediseñado con vista limpia, pestañas de navegación inferior (Chat, Resumen, Notas, Fuentes, Audio, Visión) y barra de acciones directa.',
+      'Paleta de comandos @/ (y /) para acceder rápido a funciones de texto, objetos, grupos, ajuste Word, páginas y voz.',
+      'Modo Llamada en vivo con voces naturales Gemini TTS (Zephyr, Kore, Puck, Charon, Fenrir) en español e inglés, con respaldo local automático.',
+      'Edición animada real por IA: mueve, escala, rota, agrupa, ajusta estilos y envuelve elementos suavemente paso a paso, y escribe con pequeñas correcciones humanas.',
+      'Wiki de versiones en cascada: elige primero la etapa mayor y luego la sub-versión para leer su ficha estructurada con votos estilo Reddit.',
+      '6 temas base conectados en todo el estudio: Diurno, Papel, Obsidian, Pizarra, Bosque y Medianoche.',
+      'Ajuste de texto estilo Word («Plasmar en el texto») extendido a formas e iconos (Cuadrado, Estrecho, Arriba/abajo, Detrás, Delante).',
+      '44 nuevas plantillas profesionales y limpias (sin exceso de degradados) editables directamente sobre el lienzo con formas integradas.',
+    ],
+    changes: [
+      {
+        category: 'improved',
+        module: 'Helper UI y @/',
+        title: 'Interfaz limpia de estudio y comandos @/',
+        mechanism:
+          'HelperPanel.tsx rediseñado con cabecera minimalista, navegación subrayada y autocompletado HELPER_SLASH_COMMANDS (27 comandos en 5 categorías).',
+        impact:
+          'Menor ruido visual y acceso inmediato por teclado a acciones de texto, diseño, capas y llamada.',
+        whyForYou:
+          'Así trabajas mucho más rápido sin perder espacio en pantalla.',
+      },
+      {
+        category: 'added',
+        module: 'Modo Llamada y Voz',
+        title: 'Llamada en vivo con voz natural Gemini TTS',
+        mechanism:
+          'CompanionCallOverlay.tsx + ruta /api/helper/tts con gemini-3.8-flash-lite-tts y gemini-3.8-flash-tts (voces Zephyr, Kore, Puck, Charon, Fenrir) y respaldo SpeechSynthesis.',
+        impact:
+          'Voces mucho más naturales y expresivas para conversar mientras ves los cambios en la hoja.',
+      },
+      {
+        category: 'added',
+        module: 'IA en el Lienzo',
+        title: 'Operaciones animadas sobre elementos/grupos y escritura humana',
+        mechanism:
+          'applyHelperElementOpsAnimated en App.tsx (move, resize, rotate, group, ungroup, setStyle, setWrapMode, addShape, addTextBox) + injectTypoAtHtmlEnd en htmlTypewriter.ts.',
+        impact:
+          'La IA ya no solo cambia texto: mueve, agrupa y acomoda piezas suavemente mientras ves el proceso.',
+      },
+      {
+        category: 'added',
+        module: 'Temas Base',
+        title: '6 temas base completos conectados',
+        mechanism:
+          'BASE_THEMES y resolveBaseThemeMeta en themeHarmony.ts conectados a SettingsView.tsx y App.tsx (Diurno, Papel, Obsidian, Pizarra, Bosque, Medianoche).',
+        impact:
+          'Cada tema ajusta coherentemente fondo, paneles, tarjetas y bordes mientras las hojas siguen en blanco puro.',
+      },
+      {
+        category: 'added',
+        module: 'Plantillas y Ajuste Word',
+        title: '44 nuevas plantillas limpias y ajuste de texto para formas e iconos',
+        mechanism:
+          'src/lib/templatesPack85.ts integrado en projectTemplates.ts + getElementWrapMode extendido en richTextRenderer.ts, PageSheetRenderer.tsx, EditorCanvas.tsx, ContextMenu.tsx y PropertiesPanel.tsx.',
+        impact:
+          'Documentos profesionales sin exceso de degradados que aprovechan texto directo en lienzo y formas ajustadas al flujo.',
+      },
+      {
+        category: 'improved',
+        module: 'Wiki de Actualizaciones',
+        title: 'Selector en cascada y fichas tipo Wiki con votos',
+        mechanism:
+          'ChangelogModal.tsx actualizado con selector de Etapa Mayor → Sub-versión, tabla estructurada de cambios y VoteRail vertical con Firebase.',
+        impact:
+          'Explorar cada versión y sub-versión es ordenado y mantiene la votación de la comunidad.',
+      },
+    ],
+    architectureNotes: [
+      'Se mantiene DB_VERSION = 4 en IndexedDB para preservar intactos todos los documentos y assets locales.',
+      'El motor de voz natural (/api/helper/tts) usa Gemini 3.8 TTS (v1beta) en servidor con respaldo automático a SpeechSynthesis del navegador.',
+      'El ajuste de texto estilo Word se unificó mediante getElementWrapMode en richTextRenderer.ts, PageSheetRenderer.tsx, EditorCanvas.tsx, ContextMenu.tsx y PropertiesPanel.tsx.',
+    ],
+  },
+  {
     version: '8.5.0',
     codename: 'Compañero IA con voz, comentarios flotantes, assets globales y formato .layco',
     date: '25 dic 2026',
-    status: 'Actual',
+    status: 'Estable',
     creatorNote:
       'Quería que Print App se sintiera como trabajar con un amigo que está ahí contigo: revisa tu página, opina, deja comentarios al margen, habla en español o inglés (voz femenina o masculina) y te ayuda a retocar zonas concretas de una imagen. Además ordené las plantillas por secciones (incluyendo GDD, Character Design Sheet y Moodboard), separé assets del documento y assets globales, creé el formato propio .layco, mejoré grupos/capas superiores y añadí el tirador oscuro para redondear esquinas al instante.',
     summary:

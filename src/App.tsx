@@ -37,7 +37,70 @@ import {
 } from './components/ContextMenu';
 import { buildCompositeTextPreset } from './lib/textTemplates';
 import { NewProjectTemplateModal } from './components/NewProjectTemplateModal';
-import type { CardTemplateMeta } from './types/print';
+import { ProjectTypeChooser, type ProjectHubMode } from './components/ProjectTypeChooser';
+import { ScreenplayEditor } from './components/ScreenplayEditor';
+import {
+  createDefaultScreenplayDocument,
+  createScreenplayBlock,
+  renameCharacterAcrossBlocks,
+  renumberScenesSequentially,
+  syncCharactersFromBlocks,
+} from './lib/screenplayEngine';
+import { PresentationEditorHeader } from './components/PresentationEditorHeader';
+import { PresentationRibbon, type PresentationTool } from './components/PresentationRibbon';
+import { SlidePanel } from './components/SlidePanel';
+import { PresentationCanvasStage } from './components/PresentationCanvasStage';
+import { MotionTimelineDock } from './components/MotionTimelineDock';
+import {
+  AnimationsGalleryModal,
+  TransitionsGalleryModal,
+} from './components/PresentationGalleries';
+import type { PreviewControllerState } from './components/PresentationObjectInspector';
+import { PresentationPlayer } from './components/PresentationPlayer';
+import { ExportPresentationModal } from './components/ExportPresentationModal';
+import { AiPresentationModal } from './components/AiPresentationModal';
+import {
+  computeSlideDurationMs,
+  createAnimationFromPreset,
+  duplicateSlidePreservingMotionKeys,
+  MOTION_PRESETS,
+  SLIDE_16_9_MM,
+  SLIDE_THEME_PALETTES,
+} from './lib/motionEngine';
+import {
+  applyTextStylePatch,
+  replacePlainTextPreservingStyle,
+} from './lib/presentationTextHelpers';
+import {
+  createDefaultDataFlowStore,
+} from './lib/dataFlowEngine';
+import {
+  buildComparisonSlideFromDataset,
+  DEFAULT_GHOST_FRAME_CONFIG,
+  matchesCustomShortcut,
+  propagateLayerSync,
+} from './lib/motionEcosystemEngine';
+import { DataFlowStudioModal } from './components/DataFlowStudioModal';
+import { WarpStudioModal } from './components/WarpStudioOverlay';
+import {
+  GhostFrameSettingsModal,
+  LayerSyncModal,
+  SceneFlowModal,
+  SnapMotionModal,
+} from './components/EcosystemPanels';
+import {
+  normalizePresentationPrefs,
+  PresentationSettingsModal,
+} from './components/PresentationSettingsModal';
+import type {
+  CardTemplateMeta,
+  PresentationEditorPrefs,
+  PresentationSettings,
+  SceneFlowCategory,
+  ScreenplayDocument,
+  ScreenplayElementType,
+  ScreenplayViewMode,
+} from './types/print';
 import { EditorCanvas } from './components/EditorCanvas';
 import type { AlignAction } from './components/EditorToolbar';
 import { FindReplaceModal } from './components/FindReplaceModal';
@@ -55,6 +118,7 @@ import {
   type HelperPanelSection,
 } from './components/HelperPanel';
 import { CompanionQuickWidget } from './components/CompanionQuickWidget';
+import { CompanionCallOverlay } from './components/CompanionCallOverlay';
 import { ImageAiModifierModal } from './components/ImageAiModifierModal';
 import { PrintAppBrandLogo } from './components/icons/PrintAppIcons';
 import { LeftStudioPanel } from './components/LeftStudioPanel';
@@ -68,6 +132,7 @@ import { ScannerModal, type ScannerCommitOptions } from './components/ScannerMod
 import { deriveThemeVars } from './lib/themeHarmony';
 import {
   countVisibleHtmlChars,
+  injectTypoAtHtmlEnd,
   sliceHtmlByVisibleChars,
 } from './lib/htmlTypewriter';
 import { CHANGELOG_KNOWLEDGE_SUMMARY } from './lib/changelogWikiData';
@@ -77,17 +142,19 @@ import {
   PAGE_NUMBER_FORMAT_OPTIONS,
   normalizeHeaderFooterSettings,
 } from './lib/headerFooterUtils';
-import type {
-  HelperChatMessage,
-  HelperChatMode,
-  HelperHeaderFooterPatch,
-  HelperPagePatch,
-  HelperPendingEdit,
-  HelperSelectionContext,
-  HelperStylePatch,
-  HelperSummaryCommentDto,
-  HelperVisionLayerDto,
-  HelperWebSource,
+import {
+  HELPER_SLASH_COMMANDS,
+  type HelperChatMessage,
+  type HelperChatMode,
+  type HelperElementOp,
+  type HelperHeaderFooterPatch,
+  type HelperPagePatch,
+  type HelperPendingEdit,
+  type HelperSelectionContext,
+  type HelperStylePatch,
+  type HelperSummaryCommentDto,
+  type HelperVisionLayerDto,
+  type HelperWebSource,
 } from './lib/helperTypes';
 import { speakCompanionText, stopCompanionSpeech } from './lib/voiceCompanion';
 import {
@@ -118,6 +185,7 @@ import {
   loadSettings,
   saveCustomAsset,
   saveCustomTemplate,
+  saveImageAsset,
   savePrintJob,
   saveProject,
   saveProjectVersion,
@@ -179,6 +247,7 @@ import {
   isLineLikeShape,
   isMarcoShape,
   SHAPE_CATALOG,
+  VECTOR_ICONS,
 } from './lib/vectorLibrary';
 import {
   isDrawingElement,
@@ -199,6 +268,7 @@ import {
   type ImageWrapMode,
   type LeftPanelTab,
   type MarginsMm,
+  type MotionPreset,
   type PageDocument,
   type PageDrawingElement,
   type PageElement,
@@ -344,6 +414,46 @@ export default function App() {
     gridType: '3x3' | '6x1';
   }>({ open: false, gridType: '3x3' });
   const [newProjectModalOpen, setNewProjectModalOpen] = useState(false);
+  const [newProjectStep, setNewProjectStep] = useState<'chooser' | 'document'>('chooser');
+  const [newProjectHubMode, setNewProjectHubMode] = useState<ProjectHubMode>('select');
+  const [docModalInitialSection, setDocModalInitialSection] = useState<'templates' | 'blank' | 'custom'>('templates');
+  const [presPlaybackMs, setPresPlaybackMs] = useState<number | null>(null);
+  const [presSelectedElId, setPresSelectedElId] = useState<string | null>(null);
+  const [presTransitionOpen, setPresTransitionOpen] = useState(false);
+  const [presAnimGalleryOpen, setPresAnimGalleryOpen] = useState(false);
+  const [presExportOpen, setPresExportOpen] = useState(false);
+  const [presAiOpen, setPresAiOpen] = useState(false);
+  const [presActiveTool, setPresActiveTool] = useState<PresentationTool>('select');
+  const [presBucketColor, setPresBucketColor] = useState<string>('#2563EB');
+  const [presPreviewPreset, setPresPreviewPreset] = useState<import('./types/print').MotionPreset | null>(null);
+  const [presPreview, setPresPreview] = useState<PreviewControllerState>({
+    active: false,
+    playing: false,
+    scope: 'element',
+    targetElementId: null,
+    timeMs: 0,
+    durationMs: 1200,
+    loop: false,
+    speed: 1,
+  });
+  const [presCopiedSlides, setPresCopiedSlides] = useState<PageDocument[]>([]);
+  const [presDataFlowModal, setPresDataFlowModal] = useState<{ open: boolean; tab: 'variables' | 'tables' | 'lab' }>({ open: false, tab: 'variables' });
+  const [presWarpTarget, setPresWarpTarget] = useState<PageImageElement | null>(null);
+  const [presGhostSettingsOpen, setPresGhostSettingsOpen] = useState(false);
+  const [presSnapMotionOpen, setPresSnapMotionOpen] = useState(false);
+  const [presLayerSyncOpen, setPresLayerSyncOpen] = useState(false);
+  const [presSceneFlowOpen, setPresSceneFlowOpen] = useState(false);
+  const [presSettingsModal, setPresSettingsModal] = useState<{
+    open: boolean;
+    tab: 'interfaz' | 'navegacion' | 'edicion' | 'animacion' | 'presentacion';
+  }>({ open: false, tab: 'navegacion' });
+  const presImageInputRef = useRef<HTMLInputElement | null>(null);
+  const presSvgInputRef = useRef<HTMLInputElement | null>(null);
+  const [presentingState, setPresentingState] = useState<{
+    open: boolean;
+    startIndex: number;
+    presenterMode: boolean;
+  }>({ open: false, startIndex: 0, presenterMode: false });
   const [idCardModalState, setIdCardModalState] = useState<{
     open: boolean;
     mode: 'create' | 'edit-single' | 'edit-all';
@@ -368,6 +478,7 @@ export default function App() {
   const [projectVersions, setProjectVersions] = useState<
     ProjectVersionSnapshot[]
   >([]);
+  const [screenplayActiveBlockId, setScreenplayActiveBlockId] = useState<string | null>(null);
 
   // Helper AI Studio State
   const [helperOpen, setHelperOpen] = useState(false);
@@ -392,6 +503,9 @@ export default function App() {
     '¿Qué mejorarías visualmente?',
   ]);
   const [isAiSpeaking, setIsAiSpeaking] = useState(false);
+  const [callModeOpen, setCallModeOpen] = useState(false);
+  const [callActionLabel, setCallActionLabel] = useState<string | null>(null);
+  const helperTypoStateRef = useRef<{ editId: string; stage: number; atChar: number } | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const globalFileInputRef = useRef<HTMLInputElement | null>(null);
@@ -456,6 +570,7 @@ export default function App() {
 
     const vars = deriveThemeVars({
       isDark,
+      baseTheme: settings.baseTheme,
       accentColor: settings.accentColor || '#6D28D9',
       accentGradientTo: settings.accentGradientTo || '#7C3AED',
       accentType: settings.accentType === 'gradient' ? 'gradient' : 'solid',
@@ -514,6 +629,7 @@ export default function App() {
     root.style.setProperty('--layco-wobble-deg', `${(3.2 * strength).toFixed(2)}deg`);
   }, [
     settings.themeMode,
+    settings.baseTheme,
     settings.accentType,
     settings.accentColor,
     settings.accentGradientTo,
@@ -602,6 +718,94 @@ export default function App() {
     []
   );
 
+  const presPrefs = useMemo(
+    () => normalizePresentationPrefs(settings.presentationPrefs),
+    [settings.presentationPrefs]
+  );
+
+  const updatePresPrefs = useCallback(
+    (patch: Partial<PresentationEditorPrefs>) => {
+      const next = normalizePresentationPrefs({ ...settings.presentationPrefs, ...patch });
+      if (patch.timelineVisible === false) {
+        setPresPlaybackMs(null);
+      }
+      void updateAndPersistSettings({ ...settings, presentationPrefs: next });
+    },
+    [settings, updateAndPersistSettings]
+  );
+
+  // Safe customizable Presentation Editor shortcuts (never hijack text inputs)
+  useEffect(() => {
+    if (view !== 'editor' || !currentProject || currentProject.projectType !== 'presentation' || presentingState.open) {
+      return;
+    }
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)) {
+        return;
+      }
+      const ghostShortcut = currentProject.presentationSettings?.ghostFrame?.shortcut || presPrefs.shortcuts.ghostFrame || 'Shift+O';
+      if (matchesCustomShortcut(e, ghostShortcut)) {
+        e.preventDefault();
+        commitProjectChange((prev) => {
+          const gf = { ...DEFAULT_GHOST_FRAME_CONFIG, ...(prev.presentationSettings?.ghostFrame ?? {}) };
+          return {
+            ...prev,
+            presentationSettings: {
+              ...(prev.presentationSettings ?? { fps: 30, aspectRatio: '16:9' }),
+              ghostFrame: { ...gf, enabled: !gf.enabled },
+            },
+          };
+        });
+        return;
+      }
+      if (matchesCustomShortcut(e, presPrefs.shortcuts.panTool)) {
+        e.preventDefault();
+        setPresActiveTool((t) => (t === 'hand' ? 'select' : 'hand'));
+        return;
+      }
+      if (!e.ctrlKey && !e.metaKey && !e.altKey) {
+        const k = e.key.toLowerCase();
+        if (k === 'v') { setPresActiveTool('select'); return; }
+        if (k === 'l') { setPresActiveTool('lasso'); return; }
+        if (k === 'p') { setPresActiveTool('pen'); return; }
+        if (k === 'g') { setPresActiveTool('bucket'); return; }
+        if (k === 't') { setPresActiveTool('text'); return; }
+        if (k === 'z') { setPresActiveTool('zoom'); return; }
+      }
+      if (matchesCustomShortcut(e, presPrefs.shortcuts.prevSlide)) {
+        e.preventDefault();
+        const idx = currentProject.pages.findIndex((p) => p.id === currentProject.activePageId);
+        if (idx > 0) {
+          commitProjectChange((prev) => ({ ...prev, activePageId: prev.pages[idx - 1].id }), false);
+        }
+        return;
+      }
+      if (matchesCustomShortcut(e, presPrefs.shortcuts.nextSlide)) {
+        e.preventDefault();
+        const idx = currentProject.pages.findIndex((p) => p.id === currentProject.activePageId);
+        if (idx >= 0 && idx < currentProject.pages.length - 1) {
+          commitProjectChange((prev) => ({ ...prev, activePageId: prev.pages[idx + 1].id }), false);
+        }
+        return;
+      }
+      if (matchesCustomShortcut(e, presPrefs.shortcuts.firstSlide)) {
+        e.preventDefault();
+        if (currentProject.pages[0]) {
+          commitProjectChange((prev) => ({ ...prev, activePageId: prev.pages[0].id }), false);
+        }
+        return;
+      }
+      if (matchesCustomShortcut(e, presPrefs.shortcuts.lastSlide)) {
+        e.preventDefault();
+        const last = currentProject.pages[currentProject.pages.length - 1];
+        if (last) commitProjectChange((prev) => ({ ...prev, activePageId: last.id }), false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [view, currentProject, presentingState.open, presPrefs.shortcuts]);
+
   // Auto-save active project to IndexedDB whenever currentProject changes
   useEffect(() => {
     if (!currentProject) return;
@@ -654,6 +858,114 @@ export default function App() {
     const idx = currentProject.pages.findIndex((p) => p.id === activePage.id);
     return idx >= 0 ? idx : 0;
   }, [currentProject, activePage]);
+
+  const presSelectedEl = useMemo(() => {
+    if (!activePage || !presSelectedElId) return null;
+    return activePage.elements.find((e) => e.id === presSelectedElId) ?? null;
+  }, [activePage, presSelectedElId]);
+
+  const stopPresPreview = useCallback(() => {
+    setPresPreviewPreset(null);
+    setPresPreview((prev) => ({
+      ...prev,
+      active: false,
+      playing: false,
+      timeMs: 0,
+    }));
+  }, []);
+
+  const startPresPreview = useCallback(
+    (scope: 'element' | 'slide', targetId?: string) => {
+      if (!activePage) return;
+      setPresPreviewPreset(null);
+      if (scope === 'element') {
+        const tid = targetId ?? presSelectedElId;
+        const el = activePage.elements.find((e) => e.id === tid);
+        if (!tid || !el) return;
+        const anims = el.animations ?? [];
+        const endMs =
+          anims.length > 0
+            ? Math.max(...anims.map((a) => a.startMs + (a.delayMs ?? 0) + a.durationMs))
+            : 1000;
+        setPresPreview((prev) => ({
+          ...prev,
+          active: true,
+          playing: true,
+          scope: 'element',
+          targetElementId: tid,
+          timeMs: 0,
+          durationMs: Math.max(400, endMs),
+        }));
+      } else {
+        const endMs = computeSlideDurationMs(activePage);
+        setPresPreview((prev) => ({
+          ...prev,
+          active: true,
+          playing: true,
+          scope: 'slide',
+          targetElementId: null,
+          timeMs: 0,
+          durationMs: Math.max(800, endMs),
+        }));
+      }
+    },
+    [activePage, presSelectedElId]
+  );
+
+  const startPresetPreview = useCallback(
+    (preset: MotionPreset) => {
+      if (!presSelectedElId) return;
+      setPresPreviewPreset(preset);
+      setPresPreview((prev) => ({
+        ...prev,
+        active: true,
+        playing: true,
+        scope: 'preset',
+        targetElementId: presSelectedElId,
+        timeMs: 0,
+        durationMs: Math.max(350, preset.durationMs),
+      }));
+    },
+    [presSelectedElId]
+  );
+
+  useEffect(() => {
+    if (!presPreview.active || !presPreview.playing) return;
+    let rafId = 0;
+    let lastTs = performance.now();
+    const tick = (now: number) => {
+      const dt = (now - lastTs) * (presPreview.speed || 1);
+      lastTs = now;
+      let shouldContinue = true;
+      setPresPreview((prev) => {
+        if (!prev.active || !prev.playing) {
+          shouldContinue = false;
+          return prev;
+        }
+        const nextTime = prev.timeMs + dt;
+        if (nextTime >= prev.durationMs) {
+          if (prev.loop) {
+            return { ...prev, timeMs: 0 };
+          }
+          shouldContinue = false;
+          if (prev.scope === 'preset') {
+            window.setTimeout(() => setPresPreviewPreset(null), 0);
+          }
+          return { ...prev, active: false, playing: false, timeMs: 0 };
+        }
+        return { ...prev, timeMs: nextTime };
+      });
+      if (shouldContinue) {
+        rafId = requestAnimationFrame(tick);
+      }
+    };
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, [presPreview.active, presPreview.playing, presPreview.speed, presPreview.loop]);
+
+  useEffect(() => {
+    stopPresPreview();
+  }, [activePage?.id, view, stopPresPreview]);
 
   const selectedElements = useMemo(() => {
     if (!activePage) return [];
@@ -921,6 +1233,7 @@ export default function App() {
       name: options.name,
       clientName: options.clientName,
       unit: options.savedTemplate?.unit ?? settings.defaultUnit,
+      projectType: 'document',
       cvQuestionnaireData: options.cvQuestionnaireData,
       headerFooter: options.savedTemplate?.headerFooter
         ? { ...options.savedTemplate.headerFooter }
@@ -985,6 +1298,9 @@ export default function App() {
     }
     resetProjectHistory(found);
     setSelectedElementIds([]);
+    setPresSelectedElId(null);
+    setPresPlaybackMs(null);
+    setScreenplayActiveBlockId(found.screenplay?.blocks[0]?.id ?? null);
     setDrawingTool('select');
     setView('editor');
   };
@@ -1004,6 +1320,7 @@ export default function App() {
       name: `${orig.name} (Copia)`,
       pages: clonedPages,
       activePageId: clonedPages[0]?.id ?? '',
+      screenplay: orig.screenplay ? structuredClone(orig.screenplay) : undefined,
       createdAt: now,
       updatedAt: now,
     };
@@ -3723,9 +4040,10 @@ export default function App() {
     async (elementId: string, mode: ImageWrapMode) => {
       if (!activePage) return;
       const target = activePage.elements.find((e) => e.id === elementId);
-      if (!target || !isImageElement(target)) return;
+      if (!target) return;
 
-      if (mode === 'inline') {
+      // Images support inline insertion into rich text HTML
+      if (mode === 'inline' && isImageElement(target)) {
         const asset = assets.find((a) => a.id === target.assetId);
         let imgUrl = '';
         if (asset) {
@@ -3774,19 +4092,24 @@ export default function App() {
       }
 
       handleUpdateSingleElement(elementId, (el) => {
-        if (!isImageElement(el)) return el;
-        return {
-          ...el,
-          wrapMode: mode,
-          anchorMode:
-            mode === 'behind' || mode === 'in-front'
-              ? el.anchorMode === 'inline' || !el.anchorMode
-                ? 'fixed-page'
-                : el.anchorMode
-              : el.anchorMode === 'inline' || !el.anchorMode
-                ? 'move-with-text'
-                : el.anchorMode,
-        };
+        if (isImageElement(el)) {
+          return {
+            ...el,
+            wrapMode: mode,
+            anchorMode:
+              mode === 'behind' || mode === 'in-front'
+                ? el.anchorMode === 'inline' || !el.anchorMode
+                  ? 'fixed-page'
+                  : el.anchorMode
+                : el.anchorMode === 'inline' || !el.anchorMode
+                  ? 'move-with-text'
+                  : el.anchorMode,
+          };
+        }
+        if (isShapeElement(el) || isIconElement(el)) {
+          return { ...el, wrapMode: mode };
+        }
+        return el;
       });
     },
     [
@@ -3846,6 +4169,9 @@ export default function App() {
           })}`,
         createdAt: Date.now(),
         pages: JSON.parse(JSON.stringify(currentProject.pages)),
+        screenplay: currentProject.screenplay
+          ? structuredClone(currentProject.screenplay)
+          : undefined,
       };
       await saveProjectVersion(currentProject.id, snap);
       const updated = await listProjectVersions(currentProject.id);
@@ -3861,11 +4187,18 @@ export default function App() {
       const clonedPages: PageDocument[] = JSON.parse(
         JSON.stringify(snapshot.pages)
       );
+      const clonedScreenplay = snapshot.screenplay
+        ? structuredClone(snapshot.screenplay)
+        : undefined;
       commitProjectChange((prev) => ({
         ...prev,
         pages: clonedPages,
         activePageId: clonedPages[0]?.id ?? prev.activePageId,
+        screenplay: clonedScreenplay ?? prev.screenplay,
       }));
+      if (clonedScreenplay) {
+        setScreenplayActiveBlockId(clonedScreenplay.blocks[0]?.id ?? null);
+      }
       setTextEditingTarget('none');
       setSelectedElementIds([]);
       showToast(`Versión "${snapshot.label}" restaurada.`);
@@ -4888,6 +5221,12 @@ export default function App() {
     const isMultiMenu = contextMenu?.kind === 'multi';
     const targetImageEl =
       target && isImageElement(target) ? target : selectedImageElements[0] ?? null;
+    const targetWrapEl =
+      target && (isImageElement(target) || isShapeElement(target) || isIconElement(target))
+        ? target
+        : selectedElements.find(
+            (el) => isImageElement(el) || isShapeElement(el) || isIconElement(el)
+          ) ?? null;
     setContextMenu(null);
 
     switch (action) {
@@ -5014,19 +5353,19 @@ export default function App() {
         if (targetImageEl) void handleChangeImageWrapMode(targetImageEl.id, 'inline');
         break;
       case 'wrapSquare':
-        if (targetImageEl) void handleChangeImageWrapMode(targetImageEl.id, 'square');
+        if (targetWrapEl) void handleChangeImageWrapMode(targetWrapEl.id, 'square');
         break;
       case 'wrapTight':
-        if (targetImageEl) void handleChangeImageWrapMode(targetImageEl.id, 'tight');
+        if (targetWrapEl) void handleChangeImageWrapMode(targetWrapEl.id, 'tight');
         break;
       case 'wrapTopBottom':
-        if (targetImageEl) void handleChangeImageWrapMode(targetImageEl.id, 'top-bottom');
+        if (targetWrapEl) void handleChangeImageWrapMode(targetWrapEl.id, 'top-bottom');
         break;
       case 'wrapBehind':
-        if (targetImageEl) void handleChangeImageWrapMode(targetImageEl.id, 'behind');
+        if (targetWrapEl) void handleChangeImageWrapMode(targetWrapEl.id, 'behind');
         break;
       case 'wrapInFront':
-        if (targetImageEl) void handleChangeImageWrapMode(targetImageEl.id, 'in-front');
+        if (targetWrapEl) void handleChangeImageWrapMode(targetWrapEl.id, 'in-front');
         break;
       case 'positionFixed':
         if (targetImageEl) {
@@ -5524,11 +5863,38 @@ export default function App() {
           return prev;
         }
         const fullTarget = prev.targetHtml || '';
-        const step = Math.max(2, Math.ceil(prev.totalChars / 72));
-        const nextChars = Math.min(prev.totalChars, prev.revealedChars + step);
-        const partial = sliceHtmlByVisibleChars(fullTarget, nextChars);
+        // Initialize one harmless typo→backspace correction beat for longer edits
+        if (!helperTypoStateRef.current || helperTypoStateRef.current.editId !== prev.id) {
+          helperTypoStateRef.current = {
+            editId: prev.id,
+            stage: prev.totalChars > 35 ? 0 : 99,
+            atChar: Math.floor(prev.totalChars * 0.42),
+          };
+        }
+        const ts = helperTypoStateRef.current;
+        const step = Math.max(2, Math.ceil(prev.totalChars / 62));
+        let nextChars = Math.min(prev.totalChars, prev.revealedChars + step);
+        let partial = sliceHtmlByVisibleChars(fullTarget, nextChars);
+
+        if (ts.stage === 0 && nextChars >= ts.atChar) {
+          ts.stage = 1;
+          partial = injectTypoAtHtmlEnd(sliceHtmlByVisibleChars(fullTarget, ts.atChar), 'xq');
+          nextChars = ts.atChar;
+          setCallActionLabel('Escribiendo en la hoja...');
+        } else if (ts.stage === 1) {
+          ts.stage = 2;
+          partial = injectTypoAtHtmlEnd(sliceHtmlByVisibleChars(fullTarget, ts.atChar), 'x');
+          nextChars = ts.atChar;
+          setCallActionLabel('Corrigiendo detalle...');
+        } else if (ts.stage === 2) {
+          ts.stage = 99;
+          partial = sliceHtmlByVisibleChars(fullTarget, ts.atChar);
+          nextChars = ts.atChar;
+          setCallActionLabel('Escribiendo en la hoja...');
+        }
+
         const composed = composeHelperFinalHtml(prev, partial);
-        const isDone = nextChars >= prev.totalChars;
+        const isDone = nextChars >= prev.totalChars && ts.stage === 99;
         const applyKind =
           prev.targetKind === 'selection'
             ? prev.selectionContainer && prev.selectionContainer !== 'document'
@@ -5549,6 +5915,9 @@ export default function App() {
           composed,
           isDone ? prev.targetStylePatch : undefined
         );
+        if (isDone) {
+          setCallActionLabel(null);
+        }
 
         return {
           ...prev,
@@ -5556,7 +5925,7 @@ export default function App() {
           isAnimating: !isDone,
         };
       });
-    }, 28);
+    }, 32);
 
     return () => window.clearInterval(timer);
   }, [
@@ -5835,16 +6204,284 @@ export default function App() {
     []
   );
 
+  const applyHelperElementOpsAnimated = useCallback(
+    async (ops: HelperElementOp[], targetPageId: string) => {
+      if (!ops.length) return;
+      const sleep = (ms: number) => new Promise((r) => window.setTimeout(r, ms));
+      const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+      const easeOut = (t: number) => 1 - Math.pow(1 - t, 3);
+
+      const resolveTargets = (
+        elements: PageElement[],
+        op: HelperElementOp
+      ): PageElement[] => {
+        if (op.targetIds && op.targetIds.length > 0) {
+          const set = new Set(op.targetIds);
+          return elements.filter((e) => set.has(e.id));
+        }
+        if (op.targetId) {
+          const byId = elements.filter((e) => e.id === op.targetId);
+          if (byId.length > 0) return byId;
+        }
+        if (op.targetName) {
+          const q = op.targetName.toLowerCase();
+          return elements.filter((e) => (e.name || '').toLowerCase().includes(q));
+        }
+        return [];
+      };
+
+      for (const op of ops) {
+        const label = op.label || `Ejecutando: ${op.op}`;
+        setCallActionLabel(label);
+
+        if (op.op === 'move' || op.op === 'resize' || op.op === 'rotate' || op.op === 'centerH' || op.op === 'centerV') {
+          let snapshot: PageElement[] = [];
+          let pageW = 210;
+          let pageH = 297;
+          commitProjectChange((proj) => {
+            const pg = proj.pages.find((p) => p.id === targetPageId);
+            if (pg) {
+              snapshot = pg.elements;
+              pageW = pg.widthMm;
+              pageH = pg.heightMm;
+            }
+            return proj;
+          }, false);
+          const targets = resolveTargets(snapshot, op);
+          if (targets.length === 0) {
+            await sleep(160);
+            continue;
+          }
+          const startMap = new Map(
+            targets.map((t) => [
+              t.id,
+              {
+                cx: t.centerXMm,
+                cy: t.centerYMm,
+                w: t.widthMm,
+                h: t.heightMm,
+                a: t.angle ?? 0,
+              },
+            ])
+          );
+          const steps = 10;
+          for (let s = 1; s <= steps; s++) {
+            const t = easeOut(s / steps);
+            commitProjectChange((proj) => ({
+              ...proj,
+              pages: proj.pages.map((pg) => {
+                if (pg.id !== targetPageId) return pg;
+                return {
+                  ...pg,
+                  elements: pg.elements.map((el) => {
+                    const st = startMap.get(el.id);
+                    if (!st) return el;
+                    const nextCx =
+                      op.op === 'centerH'
+                        ? pageW / 2
+                        : op.centerXMm != null
+                          ? op.centerXMm
+                          : op.deltaXMm != null
+                            ? st.cx + op.deltaXMm
+                            : st.cx;
+                    const nextCy =
+                      op.op === 'centerV'
+                        ? pageH / 2
+                        : op.centerYMm != null
+                          ? op.centerYMm
+                          : op.deltaYMm != null
+                            ? st.cy + op.deltaYMm
+                            : st.cy;
+                    const nextW = op.widthMm != null ? Math.max(4, op.widthMm) : st.w;
+                    const nextH = op.heightMm != null ? Math.max(4, op.heightMm) : st.h;
+                    const nextA = op.angle != null ? op.angle : st.a;
+                    return {
+                      ...el,
+                      centerXMm: lerp(st.cx, nextCx, t),
+                      centerYMm: lerp(st.cy, nextCy, t),
+                      widthMm: lerp(st.w, nextW, t),
+                      heightMm: lerp(st.h, nextH, t),
+                      angle: lerp(st.a, nextA, t),
+                    };
+                  }),
+                };
+              }),
+            }), s === steps);
+            await sleep(28);
+          }
+          continue;
+        }
+
+        commitProjectChange((proj) => ({
+          ...proj,
+          pages: proj.pages.map((pg) => {
+            if (pg.id !== targetPageId) return pg;
+            const targets = resolveTargets(pg.elements, op);
+            const targetIdSet = new Set(targets.map((t) => t.id));
+
+            if (op.op === 'group' && targets.length >= 2) {
+              const gid = `grp-${crypto.randomUUID().slice(0, 8)}`;
+              return {
+                ...pg,
+                elements: pg.elements.map((el) =>
+                  targetIdSet.has(el.id) ? { ...el, groupId: gid } : el
+                ),
+              };
+            }
+            if (op.op === 'ungroup' && targets.length > 0) {
+              const groupIds = new Set(targets.map((t) => t.groupId).filter(Boolean));
+              return {
+                ...pg,
+                elements: pg.elements.map((el) =>
+                  targetIdSet.has(el.id) || (el.groupId && groupIds.has(el.groupId))
+                    ? { ...el, groupId: undefined }
+                    : el
+                ),
+              };
+            }
+            if (op.op === 'delete' && targetIdSet.size > 0) {
+              return {
+                ...pg,
+                elements: pg.elements.filter((el) => !targetIdSet.has(el.id)),
+              };
+            }
+            if (op.op === 'duplicate' && targets.length > 0) {
+              const clones = targets.map((t) => ({
+                ...t,
+                id: crypto.randomUUID(),
+                centerXMm: t.centerXMm + 6,
+                centerYMm: t.centerYMm + 6,
+                name: `${t.name || 'Elemento'} copia`,
+              }));
+              return { ...pg, elements: [...pg.elements, ...clones] };
+            }
+            if (op.op === 'bringFront' && targetIdSet.size > 0) {
+              const rest = pg.elements.filter((el) => !targetIdSet.has(el.id));
+              const moved = pg.elements.filter((el) => targetIdSet.has(el.id));
+              return { ...pg, elements: [...rest, ...moved] };
+            }
+            if (op.op === 'sendBack' && targetIdSet.size > 0) {
+              const rest = pg.elements.filter((el) => !targetIdSet.has(el.id));
+              const moved = pg.elements.filter((el) => targetIdSet.has(el.id));
+              return { ...pg, elements: [...moved, ...rest] };
+            }
+            if (op.op === 'setWrapMode' && op.wrapMode && targetIdSet.size > 0) {
+              return {
+                ...pg,
+                elements: pg.elements.map((el) =>
+                  targetIdSet.has(el.id) &&
+                  (isImageElement(el) || isShapeElement(el) || isIconElement(el))
+                    ? { ...el, wrapMode: op.wrapMode }
+                    : el
+                ),
+              };
+            }
+            if (op.op === 'setStyle' && targetIdSet.size > 0) {
+              return {
+                ...pg,
+                elements: pg.elements.map((el) => {
+                  if (!targetIdSet.has(el.id)) return el;
+                  let next = { ...el };
+                  if (op.opacity != null) next.opacity = Math.max(0.05, Math.min(1, op.opacity));
+                  if (isShapeElement(next)) {
+                    next = {
+                      ...next,
+                      fill: op.fillColor
+                        ? { ...next.fill, type: 'solid' as const, color: op.fillColor }
+                        : next.fill,
+                      stroke: op.strokeColor || op.strokeWidthMm != null
+                        ? {
+                            ...next.stroke,
+                            enabled: true,
+                            color: op.strokeColor ?? next.stroke.color,
+                            widthMm: op.strokeWidthMm ?? next.stroke.widthMm,
+                          }
+                        : next.stroke,
+                      cornerRadiusMm: op.cornerRadiusMm ?? next.cornerRadiusMm,
+                    };
+                  } else if (isIconElement(next) && op.fillColor) {
+                    next = {
+                      ...next,
+                      color: op.fillColor,
+                      fill: { type: 'solid' as const, color: op.fillColor, opacity: 1 },
+                    };
+                  } else if (isTextElement(next) && op.fillColor) {
+                    next = { ...next, backgroundColor: op.fillColor };
+                  }
+                  return next;
+                }),
+              };
+            }
+            if (op.op === 'addShape') {
+              const newShape: PageShapeElement = {
+                id: crypto.randomUUID(),
+                kind: 'shape',
+                name: op.label || 'Forma IA',
+                shapeType: (op.shapeType as ShapeKind) || 'rounded-rect',
+                centerXMm: op.centerXMm ?? pg.widthMm / 2,
+                centerYMm: op.centerYMm ?? 60,
+                widthMm: op.widthMm ?? 60,
+                heightMm: op.heightMm ?? 24,
+                angle: op.angle ?? 0,
+                opacity: op.opacity ?? 1,
+                visible: true,
+                fill: { type: 'solid', color: op.fillColor || '#EEF2FF', opacity: 1 },
+                stroke: {
+                  enabled: Boolean(op.strokeColor || op.strokeWidthMm),
+                  color: op.strokeColor || '#6366F1',
+                  widthMm: op.strokeWidthMm ?? 0.4,
+                  style: 'solid',
+                },
+                cornerRadiusMm: op.cornerRadiusMm ?? 3,
+                wrapMode: op.wrapMode ?? 'behind',
+              };
+              return { ...pg, elements: [...pg.elements, newShape] };
+            }
+            if (op.op === 'addTextBox') {
+              const newBox: PageTextElement = {
+                id: crypto.randomUUID(),
+                kind: 'text',
+                name: op.label || 'Texto IA',
+                centerXMm: op.centerXMm ?? pg.widthMm / 2,
+                centerYMm: op.centerYMm ?? 70,
+                widthMm: op.widthMm ?? 90,
+                heightMm: op.heightMm ?? 24,
+                angle: op.angle ?? 0,
+                opacity: op.opacity ?? 1,
+                visible: true,
+                backgroundColor: op.fillColor || 'transparent',
+                paddingMm: 2.5,
+                html: `<p style="font-family:${op.fontFamily || 'Inter, Arial, sans-serif'};font-size:${op.fontSizePt ?? 11}pt;color:${op.color || '#0F172A'};">${(op.text || 'Nuevo texto').replace(/</g, '&lt;')}</p>`,
+              };
+              return { ...pg, elements: [...pg.elements, newBox] };
+            }
+            return pg;
+          }),
+        }));
+        await sleep(220);
+      }
+      setCallActionLabel(null);
+      showToast(`Helper completó ${ops.length} acción${ops.length === 1 ? '' : 'es'} en el lienzo.`);
+    },
+    [commitProjectChange, showToast]
+  );
+
   const handleSendHelperPrompt = useCallback(
     async (
       prompt: string,
       refinement?: { pending: HelperPendingEdit; note: string },
-      modeOverride?: HelperChatMode
+      modeOverride?: HelperChatMode,
+      options?: { isCallMode?: boolean }
     ) => {
       if (!activePage || helperBusy) return;
       const trimmed = (refinement ? refinement.note : prompt).trim();
       if (!trimmed) return;
       const effectiveChatMode = modeOverride ?? helperChatMode;
+
+      // Detect @/... or /... slash command hint
+      const matchedCmd = HELPER_SLASH_COMMANDS.find((c) =>
+        trimmed.toLowerCase().startsWith(c.command.toLowerCase())
+      );
 
       // Auto-commit any prior unfinalized edit if user starts an unrelated prompt
       if (!refinement && helperPendingEdit) {
@@ -5884,21 +6521,68 @@ export default function App() {
           : helperSelectionContext;
 
         const currentHf = normalizeHeaderFooterSettings(currentProject?.headerFooter);
+        const elementsContext = activePage.elements.slice(0, 35).map((el) => ({
+          id: el.id,
+          kind: el.kind,
+          name: el.name,
+          groupId: el.groupId,
+          centerXMm: Math.round(el.centerXMm * 10) / 10,
+          centerYMm: Math.round(el.centerYMm * 10) / 10,
+          widthMm: Math.round(el.widthMm * 10) / 10,
+          heightMm: Math.round(el.heightMm * 10) / 10,
+          angle: el.angle ?? 0,
+          opacity: el.opacity ?? 1,
+          wrapMode:
+            isImageElement(el) || isShapeElement(el) || isIconElement(el)
+              ? el.wrapMode
+              : undefined,
+          textPreview: isTextElement(el)
+            ? htmlToPlainText(el.html).slice(0, 60)
+            : undefined,
+          fillColor: isShapeElement(el) ? el.fill?.color : undefined,
+        }));
+
         const resp = await fetch('/api/helper/chat', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             message: trimmed,
             chatMode: effectiveChatMode,
+            commandHint: matchedCmd?.command,
+            isCallMode: Boolean(options?.isCallMode),
             changelogSummary: CHANGELOG_KNOWLEDGE_SUMMARY,
             selectionContext: activeCtx,
+            elementsContext,
             documentContext: {
+              projectType:
+                currentProject?.projectType === 'presentation'
+                  ? 'presentation'
+                  : currentProject?.projectType === 'screenplay'
+                    ? 'screenplay'
+                    : 'document',
               pageTitle: activePage.title,
-              paperSummary: `${activePage.paperPreset} ${activePage.orientation} (${activePage.widthMm}x${activePage.heightMm}mm)`,
-              documentPlainText: htmlToPlainText(
-                activePage.documentContent?.html ?? ''
-              ).slice(0, 2500),
-              elementCount: activePage.elements.length,
+              paperSummary:
+                currentProject?.projectType === 'presentation'
+                  ? `Presentación 16:9 (${activePage.widthMm}x${activePage.heightMm}mm)`
+                  : currentProject?.projectType === 'screenplay'
+                    ? `Guion (${currentProject.screenplay?.format.paperSize ?? 'Letter'}, ${(currentProject.screenplay?.blocks ?? []).filter((b) => b.type === 'scene').length} escenas)`
+                    : `${activePage.paperPreset} ${activePage.orientation} (${activePage.widthMm}x${activePage.heightMm}mm)`,
+              documentPlainText:
+                currentProject?.projectType === 'screenplay'
+                  ? (currentProject.screenplay?.blocks ?? [])
+                      .slice(0, 45)
+                      .map((b) => `[${b.type.toUpperCase()} id=${b.id}] ${b.text}`)
+                      .join('\n')
+                      .slice(0, 3500)
+                  : htmlToPlainText(
+                      activePage.documentContent?.html ?? ''
+                    ).slice(0, 2500),
+              activeScreenplayBlockId:
+                currentProject?.projectType === 'screenplay' ? screenplayActiveBlockId : undefined,
+              elementCount:
+                currentProject?.projectType === 'screenplay'
+                  ? currentProject.screenplay?.blocks.length ?? 0
+                  : activePage.elements.length,
               skipPageNumbering: Boolean(activePage.skipPageNumbering),
               customPageNumberOverride: activePage.customPageNumberOverride ?? '',
               uniqueHeader: Boolean(activePage.uniqueHeader),
@@ -5950,9 +6634,44 @@ export default function App() {
           editTarget?: string;
           updatedHtml?: string;
           elementStylePatch?: HelperStylePatch;
+          elementOps?: HelperElementOp[];
           headerFooterPatch?: HelperHeaderFooterPatch;
           pagePatch?: HelperPagePatch;
           webSources?: HelperWebSource[];
+          presentationActions?: Array<{
+            type: string;
+            enabled?: boolean;
+            targetElementId?: string;
+            categoryIndices?: number[];
+            morphMode?: string;
+            name?: string;
+            formula?: string;
+            value?: string;
+            label?: string;
+            body?: string;
+            sceneCategory?: string;
+            presetId?: string;
+            transitionType?: string;
+            durationMs?: number;
+            color?: string;
+            fontFamily?: string;
+            fontSizePt?: number;
+            textAlign?: string;
+            plainText?: string;
+            fillColor?: string;
+            opacity?: number;
+          }>;
+          screenplayActions?: Array<{
+            type: string;
+            afterBlockId?: string;
+            targetBlockId?: string;
+            blockType?: string;
+            text?: string;
+            fromName?: string;
+            toName?: string;
+            viewMode?: string;
+            blocks?: Array<{ type: string; text: string }>;
+          }>;
         };
 
         if (!resp.ok) {
@@ -5975,11 +6694,367 @@ export default function App() {
           webSources: data.webSources,
         };
         setHelperMessages((prev) => [...prev, assistantMsg]);
-        if (settings.aiVoice?.autoSpeak) {
+        if (settings.aiVoice?.autoSpeak || options?.isCallMode) {
           setIsAiSpeaking(true);
           speakCompanionText(replyText, settings.aiVoice ?? DEFAULT_AI_VOICE, {
             onEnd: () => setIsAiSpeaking(false),
             onError: () => setIsAiSpeaking(false),
+          });
+        }
+
+        // Animated canvas element/group operations (move, resize, rotate, group, wrap, add...)
+        if (Array.isArray(data.elementOps) && data.elementOps.length > 0) {
+          void applyHelperElementOpsAnimated(data.elementOps, activePage.id);
+        }
+
+        // v9.0.0 Presentation Ecosystem AI actions (Undo/Redo-able)
+        if (Array.isArray(data.presentationActions) && data.presentationActions.length > 0 && currentProject?.projectType === 'presentation') {
+          commitProjectChange((prev) => {
+            let next = prev;
+            for (const act of data.presentationActions!) {
+              if (act.type === 'toggleGhostFrame') {
+                const gf = { ...DEFAULT_GHOST_FRAME_CONFIG, ...(next.presentationSettings?.ghostFrame ?? {}) };
+                next = {
+                  ...next,
+                  presentationSettings: {
+                    ...(next.presentationSettings ?? { fps: 30, aspectRatio: '16:9' }),
+                    ghostFrame: { ...gf, enabled: act.enabled ?? !gf.enabled },
+                  },
+                };
+              } else if (act.type === 'upsertDataFlowVariable' && act.name) {
+                const store = next.presentationSettings?.dataFlow ?? createDefaultDataFlowStore();
+                const exists = store.variables.find((v) => v.name.toLowerCase() === act.name!.toLowerCase());
+                const nextVars = exists
+                  ? store.variables.map((v) =>
+                      v.id === exists.id
+                        ? { ...v, formula: act.formula ?? v.formula, value: act.value ?? v.value, updatedAt: Date.now() }
+                        : v
+                    )
+                  : [
+                      ...store.variables,
+                      {
+                        id: `var-${crypto.randomUUID().slice(0, 8)}`,
+                        name: act.name,
+                        formula: act.formula,
+                        value: act.value ?? 0,
+                        scope: (act.formula ? 'formula' : 'global') as 'formula' | 'global',
+                        format: 'number' as const,
+                        updatedAt: Date.now(),
+                      },
+                    ];
+                next = {
+                  ...next,
+                  presentationSettings: {
+                    ...(next.presentationSettings ?? { fps: 30, aspectRatio: '16:9' }),
+                    dataFlow: { ...store, variables: nextVars },
+                  },
+                };
+              } else if (act.type === 'focusChartCategories' && Array.isArray(act.categoryIndices)) {
+                next = {
+                  ...next,
+                  pages: next.pages.map((p) =>
+                    p.id !== activePage.id
+                      ? p
+                      : {
+                          ...p,
+                          elements: p.elements.map((el) =>
+                            el.kind === 'chart' && (!act.targetElementId || el.id === act.targetElementId)
+                              ? {
+                                  ...el,
+                                  focusPoint: {
+                                    enabled: act.categoryIndices!.length > 0,
+                                    items: act.categoryIndices!.slice(0, 3).map((ci, idx) => ({
+                                      categoryIndex: ci,
+                                      intensity: 1,
+                                      separationPx: 14,
+                                      scale: 1.07,
+                                      glow: true,
+                                      showPercent: true,
+                                      revealOrder: idx + 1,
+                                    })),
+                                    restOpacity: 0.35,
+                                    progressiveReveal: false,
+                                    durationMs: 420,
+                                  },
+                                }
+                              : el
+                          ),
+                        }
+                  ),
+                };
+              } else if (act.type === 'setMorphData') {
+                next = {
+                  ...next,
+                  pages: next.pages.map((p) =>
+                    p.id !== activePage.id
+                      ? p
+                      : {
+                          ...p,
+                          elements: p.elements.map((el) =>
+                            el.kind === 'chart' && (!act.targetElementId || el.id === act.targetElementId)
+                              ? {
+                                  ...el,
+                                  morphData: {
+                                    enabled: act.enabled ?? true,
+                                    mode: (act.morphMode as 'smooth' | 'cinematic' | 'shift' | 'transform' | 'direct') || 'smooth',
+                                    trigger: 'onSlideEnter' as const,
+                                    durationMs: 700,
+                                  },
+                                }
+                              : el
+                          ),
+                        }
+                  ),
+                };
+              } else if (act.type === 'addSmartCallout') {
+                const targetId = act.targetElementId || presSelectedElId || activePage.elements[0]?.id;
+                if (targetId) {
+                  next = {
+                    ...next,
+                    pages: next.pages.map((p) =>
+                      p.id !== activePage.id
+                        ? p
+                        : {
+                            ...p,
+                            elements: p.elements.map((el) =>
+                              el.id === targetId
+                                ? {
+                                    ...el,
+                                    smartCallout: {
+                                      enabled: true,
+                                      targetElementId: targetId,
+                                      label: act.label || 'Nota IA',
+                                      body: act.body || '',
+                                      connectorStyle: 'curved',
+                                      accentColor: '#2563EB',
+                                      showArrow: true,
+                                      autoAvoid: true,
+                                      offsetXMm: 54,
+                                      offsetYMm: -32,
+                                    },
+                                  }
+                                : el
+                            ),
+                          }
+                    ),
+                  };
+                }
+              } else if (act.type === 'createScene') {
+                const scenes = next.presentationSettings?.scenes ?? [];
+                next = {
+                  ...next,
+                  presentationSettings: {
+                    ...(next.presentationSettings ?? { fps: 30, aspectRatio: '16:9' }),
+                    scenes: [
+                      ...scenes,
+                      {
+                        id: `sc-${crypto.randomUUID().slice(0, 8)}`,
+                        name: act.name || 'Escena IA',
+                        category: (act.sceneCategory as SceneFlowCategory) || 'development',
+                        color: '#2563EB',
+                        slideIds: [activePage.id],
+                      },
+                    ],
+                  },
+                };
+              } else if (act.type === 'generateComparisonSlide') {
+                const store = next.presentationSettings?.dataFlow ?? createDefaultDataFlowStore();
+                const ds = store.datasets[0];
+                if (ds) {
+                  const cmp = buildComparisonSlideFromDataset(next, ds);
+                  next = { ...next, pages: [...next.pages, cmp], activePageId: cmp.id };
+                }
+              } else if (act.type === 'updateElementProps') {
+                // Normal property edits NEVER overwrite or remove animations!
+                const targetId = act.targetElementId || presSelectedElId;
+                if (targetId) {
+                  next = {
+                    ...next,
+                    pages: next.pages.map((p) =>
+                      p.id !== activePage.id
+                        ? p
+                        : {
+                            ...p,
+                            elements: p.elements.map((el) => {
+                              if (el.id !== targetId) return el;
+                              let updated = { ...el } as PageElement;
+                              if (act.opacity !== undefined) updated.opacity = Math.max(0.05, Math.min(1, act.opacity));
+                              if (updated.kind === 'text') {
+                                let nextHtml = updated.html;
+                                if (act.plainText !== undefined) nextHtml = replacePlainTextPreservingStyle(nextHtml, act.plainText);
+                                nextHtml = applyTextStylePatch(nextHtml, {
+                                  color: act.color,
+                                  fontFamily: act.fontFamily,
+                                  fontSizePt: act.fontSizePt,
+                                  textAlign: act.textAlign as 'left' | 'center' | 'right' | 'justify' | undefined,
+                                });
+                                updated = { ...updated, html: nextHtml, ...(act.fillColor ? { backgroundColor: act.fillColor } : {}) };
+                              } else if (updated.kind === 'shape' && act.fillColor) {
+                                updated = { ...updated, fill: { ...updated.fill, type: 'solid' as const, color: act.fillColor } };
+                              } else if (updated.kind === 'icon' && (act.color || act.fillColor)) {
+                                const c = act.color || act.fillColor || '#2563EB';
+                                updated = { ...updated, color: c, fill: { type: 'solid' as const, color: c } };
+                              }
+                              return updated;
+                            }),
+                          }
+                    ),
+                  };
+                }
+              } else if (act.type === 'addAnimation') {
+                const targetId = act.targetElementId || presSelectedElId;
+                const preset = MOTION_PRESETS.find((p) => p.id === act.presetId) || MOTION_PRESETS[0];
+                if (targetId && preset) {
+                  const newAnim = createAnimationFromPreset(preset, 0);
+                  if (act.durationMs) newAnim.durationMs = Math.max(80, act.durationMs);
+                  next = {
+                    ...next,
+                    pages: next.pages.map((p) =>
+                      p.id !== activePage.id
+                        ? p
+                        : {
+                            ...p,
+                            elements: p.elements.map((el) =>
+                              el.id === targetId ? { ...el, animations: [...(el.animations ?? []), newAnim] } : el
+                            ),
+                          }
+                    ),
+                  };
+                }
+              } else if (act.type === 'removeAnimations') {
+                const targetId = act.targetElementId || presSelectedElId;
+                if (targetId) {
+                  next = {
+                    ...next,
+                    pages: next.pages.map((p) =>
+                      p.id !== activePage.id
+                        ? p
+                        : {
+                            ...p,
+                            elements: p.elements.map((el) =>
+                              el.id === targetId ? { ...el, animations: [] } : el
+                            ),
+                          }
+                    ),
+                  };
+                }
+              } else if (act.type === 'setTransition' && act.transitionType) {
+                next = {
+                  ...next,
+                  pages: next.pages.map((p) =>
+                    p.id === activePage.id
+                      ? {
+                          ...p,
+                          transition: {
+                            ...(p.transition ?? { durationMs: 550, easing: { name: 'expoOut' }, advanceOnClick: true }),
+                            type: act.transitionType as import('./types/print').TransitionType,
+                            durationMs: act.durationMs ?? p.transition?.durationMs ?? 550,
+                          },
+                        }
+                      : p
+                  ),
+                };
+              } else if (act.type === 'previewAnimation') {
+                const targetId = act.targetElementId || presSelectedElId;
+                const targetEl = activePage.elements.find((e) => e.id === targetId);
+                if (targetId && targetEl && (targetEl.animations?.length ?? 0) > 0) {
+                  const endMs = Math.max(...targetEl.animations!.map((a) => a.startMs + (a.delayMs ?? 0) + a.durationMs));
+                  window.setTimeout(() => {
+                    setPresPreview({
+                      active: true,
+                      playing: true,
+                      scope: 'element',
+                      targetElementId: targetId,
+                      timeMs: 0,
+                      durationMs: Math.max(400, endMs),
+                      loop: false,
+                      speed: 1,
+                    });
+                  }, 50);
+                }
+              }
+            }
+            return next;
+          });
+        }
+
+        // Screenplay Studio AI Actions (Undo/Redo-able)
+        if (
+          Array.isArray(data.screenplayActions) &&
+          data.screenplayActions.length > 0 &&
+          currentProject?.projectType === 'screenplay'
+        ) {
+          commitProjectChange((prev) => {
+            let sp = prev.screenplay ?? createDefaultScreenplayDocument(prev.name);
+            const validTypes = new Set<ScreenplayElementType>([
+              'scene',
+              'action',
+              'character',
+              'dialogue',
+              'parenthetical',
+              'transition',
+              'shot',
+              'act',
+              'note',
+            ]);
+            for (const act of data.screenplayActions!) {
+              if (act.type === 'insertBlocks' && Array.isArray(act.blocks) && act.blocks.length > 0) {
+                const newBlocks = act.blocks
+                  .filter((b) => validTypes.has(b.type as ScreenplayElementType))
+                  .map((b) => createScreenplayBlock(b.type as ScreenplayElementType, b.text || ''));
+                if (newBlocks.length > 0) {
+                  const anchorId = act.afterBlockId || screenplayActiveBlockId;
+                  const idx = anchorId ? sp.blocks.findIndex((b) => b.id === anchorId) : -1;
+                  const insertAt = idx >= 0 ? idx + 1 : sp.blocks.length;
+                  const merged = [
+                    ...sp.blocks.slice(0, insertAt),
+                    ...newBlocks,
+                    ...sp.blocks.slice(insertAt),
+                  ];
+                  sp = {
+                    ...sp,
+                    blocks: renumberScenesSequentially(merged),
+                    characters: syncCharactersFromBlocks(merged, sp.characters),
+                  };
+                }
+              } else if (act.type === 'updateBlock' && act.targetBlockId) {
+                const updatedBlocks = sp.blocks.map((b) => {
+                  if (b.id !== act.targetBlockId) return b;
+                  const nextType =
+                    act.blockType && validTypes.has(act.blockType as ScreenplayElementType)
+                      ? (act.blockType as ScreenplayElementType)
+                      : b.type;
+                  return {
+                    ...b,
+                    type: nextType,
+                    text: act.text ?? b.text,
+                    updatedAt: Date.now(),
+                  };
+                });
+                sp = {
+                  ...sp,
+                  blocks: renumberScenesSequentially(updatedBlocks),
+                  characters: syncCharactersFromBlocks(updatedBlocks, sp.characters),
+                };
+              } else if (act.type === 'renameCharacter' && act.fromName && act.toName) {
+                sp = renameCharacterAcrossBlocks(sp, act.fromName, act.toName);
+              } else if (act.type === 'setSceneNote' && act.targetBlockId && act.text !== undefined) {
+                sp = {
+                  ...sp,
+                  sceneNotes: {
+                    ...sp.sceneNotes,
+                    [act.targetBlockId]: {
+                      sceneBlockId: act.targetBlockId,
+                      note: act.text,
+                      status: 'revision',
+                    },
+                  },
+                };
+              } else if (act.type === 'setViewMode' && act.viewMode) {
+                sp = { ...sp, viewMode: act.viewMode as ScreenplayViewMode };
+              }
+            }
+            return { ...prev, screenplay: sp };
           });
         }
 
@@ -6306,7 +7381,12 @@ export default function App() {
       helperMessages,
       helperPendingEdit,
       helperSelectionContext,
+      applyHelperElementOpsAnimated,
       htmlToPlainText,
+      settings.aiCompanionMemory,
+      settings.aiPermissions?.allowWebSearch,
+      settings.aiPermissions?.capturePageSnapshots,
+      settings.aiVoice,
     ]
   );
 
@@ -6898,8 +7978,42 @@ export default function App() {
         }}
       />
 
-      {/* EDITOR HEADER (Removed from Dashboard/Queue/Settings; duplicated global nav bar removed) */}
-      {view === 'editor' && currentProject && (
+      {/* DEDICATED PRESENTATION EDITOR HEADER (Zero Document print/PDF controls) */}
+      {view === 'editor' && currentProject && currentProject.projectType === 'presentation' && (
+        <PresentationEditorHeader
+          project={currentProject}
+          projects={projects}
+          saveState={saveState}
+          canUndo={historyPast.length > 0}
+          canRedo={historyFuture.length > 0}
+          onGoHome={() => {
+            setDashboardInitialSection('inicio');
+            setView('projects');
+          }}
+          onSwitchProject={handleOpenProject}
+          onRenameProject={(name) =>
+            commitProjectChange((prev) => ({ ...prev, name }), false)
+          }
+          onUndo={handleUndo}
+          onRedo={handleRedo}
+          onSaveAsTemplate={() => void handleConvertProjectToTemplate()}
+          onOpenExport={() => setPresExportOpen(true)}
+          onStartPresentation={() =>
+            setPresentingState({
+              open: true,
+              startIndex: Math.max(0, activePageIndex),
+              presenterMode: false,
+            })
+          }
+          onOpenHelp={() => setHelpOpen(true)}
+        />
+      )}
+
+      {/* DEDICATED DOCUMENT EDITOR HEADER (Zero Presentation/Screenplay controls) */}
+      {view === 'editor' &&
+        currentProject &&
+        currentProject.projectType !== 'presentation' &&
+        currentProject.projectType !== 'screenplay' && (
         <header
           data-no-context-menu="true"
           className="h-12 layco-header-grad border-b px-3.5 flex items-center justify-between gap-3 shrink-0 select-none"
@@ -6933,6 +8047,7 @@ export default function App() {
                   >
                     {projects.map((proj) => (
                       <option key={proj.id} value={proj.id}>
+                        {proj.projectType === 'presentation' ? '[Pres] ' : '[Doc] '}
                         {proj.name}
                       </option>
                     ))}
@@ -7169,10 +8284,1113 @@ export default function App() {
           globalAssets={assets.filter((a) => !a.scope || a.scope === 'global')}
           onUploadGlobalAssets={() => globalFileInputRef.current?.click()}
           onDeleteGlobalAsset={(id) => void handleDeleteGlobalImageAsset(id)}
+          onOpenNewProjectHub={(hubMode) => {
+            setNewProjectHubMode(hubMode);
+            setNewProjectStep('chooser');
+            setNewProjectModalOpen(true);
+          }}
         />
       )}
 
-      {view === 'editor' && currentProject && activePage && (
+      {view === 'editor' && currentProject && activePage && currentProject.projectType === 'presentation' && (
+        <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
+          <input
+            ref={presImageInputRef}
+            type="file"
+            accept="image/*"
+            className="hidden"
+            onChange={async (e) => {
+              const file = e.target.files?.[0];
+              e.target.value = '';
+              if (!file) return;
+              try {
+                const dims = await new Promise<{ w: number; h: number }>((resolve) => {
+                  const url = URL.createObjectURL(file);
+                  const img = new Image();
+                  img.onload = () => {
+                    resolve({ w: img.naturalWidth || 800, h: img.naturalHeight || 600 });
+                    URL.revokeObjectURL(url);
+                  };
+                  img.onerror = () => {
+                    resolve({ w: 800, h: 600 });
+                    URL.revokeObjectURL(url);
+                  };
+                  img.src = url;
+                });
+                const assetId = crypto.randomUUID();
+                await saveImageAsset({
+                  id: assetId,
+                  name: file.name,
+                  mimeType: file.type || 'image/png',
+                  sizeBytes: file.size,
+                  widthPx: dims.w,
+                  heightPx: dims.h,
+                  blob: file,
+                  createdAt: Date.now(),
+                  scope: 'document',
+                  projectId: currentProject.id,
+                });
+                const aspect = dims.w / Math.max(1, dims.h);
+                const wMm = Math.min(180, Math.max(60, 110 * Math.min(1.8, aspect)));
+                const hMm = wMm / Math.max(0.25, aspect);
+                const newId = crypto.randomUUID();
+                commitProjectChange((prev) => ({
+                  ...prev,
+                  pages: prev.pages.map((p) =>
+                    p.id === activePage.id
+                      ? {
+                          ...p,
+                          elements: [
+                            ...p.elements,
+                            {
+                              id: newId,
+                              kind: 'image' as const,
+                              name: file.name.replace(/\.[^.]+$/, '') || 'Imagen',
+                              assetId,
+                              naturalWidthPx: dims.w,
+                              naturalHeightPx: dims.h,
+                              lockAspectRatio: true,
+                              centerXMm: p.widthMm / 2,
+                              centerYMm: p.heightMm / 2,
+                              widthMm: Math.round(wMm),
+                              heightMm: Math.round(hMm),
+                              angle: 0,
+                              opacity: 1,
+                              visible: true,
+                            },
+                          ],
+                        }
+                      : p
+                  ),
+                }));
+                setPresSelectedElId(newId);
+                showToast('Imagen añadida a la diapositiva.');
+              } catch {
+                showToast('No se pudo cargar la imagen.');
+              }
+            }}
+          />
+          <input
+            ref={presSvgInputRef}
+            type="file"
+            accept=".svg,image/svg+xml"
+            className="hidden"
+            onChange={async (e) => {
+              const file = e.target.files?.[0];
+              e.target.value = '';
+              if (!file) return;
+              try {
+                const dims = await new Promise<{ w: number; h: number }>((resolve) => {
+                  const url = URL.createObjectURL(file);
+                  const img = new Image();
+                  img.onload = () => {
+                    resolve({ w: img.naturalWidth || 400, h: img.naturalHeight || 400 });
+                    URL.revokeObjectURL(url);
+                  };
+                  img.onerror = () => {
+                    resolve({ w: 400, h: 400 });
+                    URL.revokeObjectURL(url);
+                  };
+                  img.src = url;
+                });
+                const assetId = crypto.randomUUID();
+                await saveImageAsset({
+                  id: assetId,
+                  name: file.name,
+                  mimeType: file.type || 'image/svg+xml',
+                  sizeBytes: file.size,
+                  widthPx: dims.w,
+                  heightPx: dims.h,
+                  blob: file,
+                  createdAt: Date.now(),
+                  scope: 'document',
+                  projectId: currentProject.id,
+                });
+                const aspect = dims.w / Math.max(1, dims.h);
+                const wMm = Math.min(140, Math.max(42, 72 * Math.min(1.6, aspect)));
+                const hMm = wMm / Math.max(0.25, aspect);
+                const newId = crypto.randomUUID();
+                commitProjectChange((prev) => ({
+                  ...prev,
+                  pages: prev.pages.map((p) =>
+                    p.id === activePage.id
+                      ? {
+                          ...p,
+                          elements: [
+                            ...p.elements,
+                            {
+                              id: newId,
+                              kind: 'image' as const,
+                              name: file.name.replace(/\.[^.]+$/, '') || 'Gráfico SVG',
+                              assetId,
+                              naturalWidthPx: dims.w,
+                              naturalHeightPx: dims.h,
+                              lockAspectRatio: true,
+                              centerXMm: p.widthMm / 2,
+                              centerYMm: p.heightMm / 2,
+                              widthMm: Math.round(wMm),
+                              heightMm: Math.round(hMm),
+                              angle: 0,
+                              opacity: 1,
+                              visible: true,
+                            },
+                          ],
+                        }
+                      : p
+                  ),
+                }));
+                setPresSelectedElId(newId);
+                showToast('Gráfico SVG añadido a la diapositiva.');
+              } catch {
+                showToast('No se pudo importar el archivo SVG.');
+              }
+            }}
+          />
+          <PresentationRibbon
+            activeSlide={activePage}
+            prefs={presPrefs}
+            selectedElement={presSelectedEl}
+            activeTool={presActiveTool}
+            ghostFrameEnabled={Boolean(currentProject.presentationSettings?.ghostFrame?.enabled)}
+            bucketColor={presBucketColor}
+            onChangeBucketColor={setPresBucketColor}
+            onChangeTool={setPresActiveTool}
+            onUpdatePrefs={updatePresPrefs}
+            onUpdateSlide={(patch) => {
+              commitProjectChange((prev) => ({
+                ...prev,
+                pages: prev.pages.map((p) => (p.id === activePage.id ? { ...p, ...patch } : p)),
+              }));
+            }}
+            onUpdateElement={(id, patch) => {
+              commitProjectChange((prev) => {
+                const updated = {
+                  ...prev,
+                  pages: prev.pages.map((p) =>
+                    p.id === activePage.id
+                      ? {
+                          ...p,
+                          elements: p.elements.map((el) =>
+                            el.id === id ? ({ ...el, ...patch } as typeof el) : el
+                          ),
+                        }
+                      : p
+                  ),
+                };
+                return propagateLayerSync(updated, activePage.id, id);
+              });
+            }}
+            onToggleGhostFrame={() => {
+              commitProjectChange((prev) => {
+                const gf = { ...DEFAULT_GHOST_FRAME_CONFIG, ...(prev.presentationSettings?.ghostFrame ?? {}) };
+                return {
+                  ...prev,
+                  presentationSettings: {
+                    ...(prev.presentationSettings ?? { fps: 30, aspectRatio: '16:9' }),
+                    ghostFrame: { ...gf, enabled: !gf.enabled },
+                  },
+                };
+              });
+            }}
+            onOpenGhostFrameSettings={() => setPresGhostSettingsOpen(true)}
+            onInsertImage={() => presImageInputRef.current?.click()}
+            onInsertSvg={() => presSvgInputRef.current?.click()}
+            onSaveAsTemplate={() => void handleConvertProjectToTemplate()}
+            onOpenDataFlow={(tab = 'variables') => setPresDataFlowModal({ open: true, tab })}
+            onOpenSnapMotion={() => setPresSnapMotionOpen(true)}
+            onOpenLayerSync={() => setPresLayerSyncOpen(true)}
+            onOpenSceneFlow={() => setPresSceneFlowOpen(true)}
+            onOpenSettingsModal={(tab = 'navegacion') => setPresSettingsModal({ open: true, tab })}
+            onAddSlide={() => {
+              const pal = currentProject.presentationSettings?.palette ?? SLIDE_THEME_PALETTES[0];
+              const newSlide: PageDocument = {
+                id: crypto.randomUUID(),
+                title: `Diapositiva ${currentProject.pages.length + 1}`,
+                selectedForPrint: true,
+                paperPreset: 'Personalizado',
+                orientation: 'horizontal',
+                widthMm: activePage.widthMm || SLIDE_16_9_MM.widthMm,
+                heightMm: activePage.heightMm || SLIDE_16_9_MM.heightMm,
+                marginsMm: { top: 10, right: 10, bottom: 10, left: 10 },
+                spacingMm: 4,
+                backgroundFill: { type: 'solid', color: pal.background },
+                elements: [
+                  {
+                    id: crypto.randomUUID(),
+                    motionKey: 'hero-title',
+                    kind: 'text',
+                    name: 'Título',
+                    centerXMm: 169,
+                    centerYMm: 38,
+                    widthMm: 290,
+                    heightMm: 22,
+                    angle: 0,
+                    opacity: 1,
+                    visible: true,
+                    paddingMm: 0,
+                    html: `<p style="margin:0;font-family:${pal.displayFont};font-size:28pt;font-weight:800;color:${pal.ink};">Nuevo título</p>`,
+                  },
+                ],
+                transition: currentProject.presentationSettings?.defaultTransition ?? {
+                  type: 'morph',
+                  durationMs: 650,
+                  easing: { name: 'expoOut' },
+                  advanceOnClick: true,
+                },
+                durationSec: 5,
+              };
+              commitProjectChange((prev) => ({
+                ...prev,
+                pages: [...prev.pages, newSlide],
+                activePageId: newSlide.id,
+              }));
+              setPresSelectedElId(null);
+              setPresPlaybackMs(null);
+            }}
+            onDuplicateSelected={() => {
+              if (!presSelectedElId) return;
+              const src = activePage.elements.find((e) => e.id === presSelectedElId);
+              if (!src) return;
+              const clone: PageElement = {
+                ...src,
+                id: crypto.randomUUID(),
+                name: `${src.name} (copia)`,
+                centerXMm: src.centerXMm + 8,
+                centerYMm: src.centerYMm + 8,
+              };
+              commitProjectChange((prev) => ({
+                ...prev,
+                pages: prev.pages.map((p) =>
+                  p.id === activePage.id ? { ...p, elements: [...p.elements, clone] } : p
+                ),
+              }));
+              setPresSelectedElId(clone.id);
+              showToast('Objeto duplicado.');
+            }}
+            onDeleteSelected={() => {
+              if (!presSelectedElId) return;
+              commitProjectChange((prev) => ({
+                ...prev,
+                pages: prev.pages.map((p) =>
+                  p.id === activePage.id
+                    ? { ...p, elements: p.elements.filter((el) => el.id !== presSelectedElId) }
+                    : p
+                ),
+              }));
+              setPresSelectedElId(null);
+            }}
+            onInsertText={() => {
+              const pal = currentProject.presentationSettings?.palette ?? SLIDE_THEME_PALETTES[0];
+              const newId = crypto.randomUUID();
+              stopPresPreview();
+              setPresPlaybackMs(null);
+              commitProjectChange((prev) => ({
+                ...prev,
+                pages: prev.pages.map((p) =>
+                  p.id === activePage.id
+                    ? {
+                        ...p,
+                        elements: [
+                          ...p.elements,
+                          {
+                            id: newId,
+                            kind: 'text' as const,
+                            name: 'Cuadro de texto',
+                            centerXMm: p.widthMm / 2,
+                            centerYMm: p.heightMm / 2,
+                            widthMm: 120,
+                            heightMm: 24,
+                            angle: 0,
+                            opacity: 1,
+                            visible: true,
+                            paddingMm: 1,
+                            html: `<p style="margin:0;font-family:${pal.bodyFont.replace(/"/g, "'")};font-size:15pt;color:${pal.ink};">Doble clic para editar este texto</p>`,
+                          },
+                        ],
+                      }
+                    : p
+                ),
+              }));
+              setPresSelectedElId(newId);
+            }}
+            onInsertShape={(shapeType) => {
+              const pal = currentProject.presentationSettings?.palette ?? SLIDE_THEME_PALETTES[0];
+              const mapped: ShapeKind =
+                shapeType === 'rectangle'
+                  ? 'rect'
+                  : shapeType === 'arrow-right'
+                    ? 'arrow'
+                    : (shapeType ?? 'rounded-rect');
+              const isLine = mapped === 'line';
+              const isCircle = mapped === 'ellipse';
+              const isArrow = mapped === 'arrow';
+              const newId = crypto.randomUUID();
+              commitProjectChange((prev) => ({
+                ...prev,
+                pages: prev.pages.map((p) =>
+                  p.id === activePage.id
+                    ? {
+                        ...p,
+                        elements: [
+                          ...p.elements,
+                          {
+                            id: newId,
+                            kind: 'shape' as const,
+                            name: isLine ? 'Línea' : isArrow ? 'Flecha' : isCircle ? 'Elipse' : 'Forma',
+                            shapeType: mapped,
+                            centerXMm: p.widthMm / 2,
+                            centerYMm: p.heightMm / 2,
+                            widthMm: isLine ? 110 : isCircle ? 58 : isArrow ? 84 : 86,
+                            heightMm: isLine ? 6 : isCircle ? 58 : isArrow ? 28 : 46,
+                            angle: 0,
+                            opacity: 1,
+                            visible: true,
+                            cornerRadiusMm: mapped === 'rounded-rect' ? 4 : 0,
+                            fill: isLine
+                              ? { type: 'none' as const, color: 'transparent' }
+                              : { type: 'solid' as const, color: pal.accent },
+                            stroke: {
+                              enabled: isLine,
+                              color: pal.accent,
+                              widthMm: isLine ? 1.2 : 0,
+                              style: 'solid' as const,
+                            },
+                          },
+                        ],
+                      }
+                    : p
+                ),
+              }));
+              setPresSelectedElId(newId);
+            }}
+            onInsertIcon={(iconKey) => {
+              const pal = currentProject.presentationSettings?.palette ?? SLIDE_THEME_PALETTES[0];
+              const meta = VECTOR_ICONS.find((ic) => ic.key === iconKey);
+              const newId = crypto.randomUUID();
+              commitProjectChange((prev) => ({
+                ...prev,
+                pages: prev.pages.map((p) =>
+                  p.id === activePage.id
+                    ? {
+                        ...p,
+                        elements: [
+                          ...p.elements,
+                          {
+                            id: newId,
+                            kind: 'icon' as const,
+                            name: meta?.label ?? 'Icono',
+                            iconKind: 'svg' as const,
+                            iconKey,
+                            color: pal.accent,
+                            fill: { type: 'solid' as const, color: pal.accent },
+                            centerXMm: p.widthMm / 2,
+                            centerYMm: p.heightMm / 2,
+                            widthMm: 28,
+                            heightMm: 28,
+                            angle: 0,
+                            opacity: 1,
+                            visible: true,
+                            lockAspectRatio: true,
+                          },
+                        ],
+                      }
+                    : p
+                ),
+              }));
+              setPresSelectedElId(newId);
+            }}
+            onInsertTable={() => {
+              const pal = currentProject.presentationSettings?.palette ?? SLIDE_THEME_PALETTES[0];
+              const rows = 3;
+              const cols = 3;
+              const cellW = 54;
+              const cellH = 14;
+              const startX = (activePage.widthMm - cols * cellW) / 2 + cellW / 2;
+              const startY = (activePage.heightMm - rows * cellH) / 2 + cellH / 2;
+              const groupId = crypto.randomUUID();
+              const borderColor = pal.isDark ? '#334155' : '#CBD5E1';
+              const cells: PageTextElement[] = [];
+              for (let r = 0; r < rows; r++) {
+                for (let c = 0; c < cols; c++) {
+                  const isHeader = r === 0;
+                  cells.push({
+                    id: crypto.randomUUID(),
+                    kind: 'text',
+                    groupId,
+                    name: isHeader ? `Encabezado ${c + 1}` : `Celda ${r}.${c + 1}`,
+                    centerXMm: Number((startX + c * cellW).toFixed(2)),
+                    centerYMm: Number((startY + r * cellH).toFixed(2)),
+                    widthMm: cellW,
+                    heightMm: cellH,
+                    angle: 0,
+                    opacity: 1,
+                    visible: true,
+                    backgroundColor: isHeader ? pal.accent : pal.surface,
+                    border: { enabled: true, color: borderColor, widthMm: 0.35, style: 'solid' },
+                    paddingMm: 2,
+                    verticalAlign: 'middle',
+                    html: isHeader
+                      ? `<p style="margin:0;font-family:${pal.bodyFont};font-size:11pt;font-weight:700;color:#FFFFFF;">Columna ${c + 1}</p>`
+                      : `<p style="margin:0;font-family:${pal.bodyFont};font-size:10.5pt;color:${pal.ink};">Dato ${r}.${c + 1}</p>`,
+                  });
+                }
+              }
+              commitProjectChange((prev) => ({
+                ...prev,
+                pages: prev.pages.map((p) =>
+                  p.id === activePage.id ? { ...p, elements: [...p.elements, ...cells] } : p
+                ),
+              }));
+              setPresSelectedElId(cells[0].id);
+              showToast('Tabla editable (3×3) insertada como grupo.');
+            }}
+            onInsertChart={(kind) => {
+              const pal = currentProject.presentationSettings?.palette ?? SLIDE_THEME_PALETTES[0];
+              const newId = crypto.randomUUID();
+              commitProjectChange((prev) => ({
+                ...prev,
+                pages: prev.pages.map((p) =>
+                  p.id === activePage.id
+                    ? {
+                        ...p,
+                        elements: [
+                          ...p.elements,
+                          {
+                            id: newId,
+                            kind: 'chart' as const,
+                            name: `Gráfico ${kind}`,
+                            chartKind: kind,
+                            title: 'Datos comparativos',
+                            labels: ['Q1', 'Q2', 'Q3', 'Q4'],
+                            series: [{ id: 's1', name: 'Serie 1', color: pal.accent, values: [28, 46, 72, 95] }],
+                            showGrid: true,
+                            showValues: true,
+                            backgroundColor: pal.surface,
+                            borderColor: pal.isDark ? '#2A3346' : '#E2E8F0',
+                            cornerRadiusMm: 3,
+                            textColor: pal.ink,
+                            accentColor: pal.accent,
+                            animateProgress: true,
+                            centerXMm: p.widthMm / 2,
+                            centerYMm: p.heightMm / 2 + 12,
+                            widthMm: 168,
+                            heightMm: 90,
+                            angle: 0,
+                            opacity: 1,
+                            visible: true,
+                          },
+                        ],
+                      }
+                    : p
+                ),
+              }));
+              setPresSelectedElId(newId);
+            }}
+            onInsertInfographic={(kind) => {
+              const pal = currentProject.presentationSettings?.palette ?? SLIDE_THEME_PALETTES[0];
+              const newId = crypto.randomUUID();
+              commitProjectChange((prev) => ({
+                ...prev,
+                pages: prev.pages.map((p) =>
+                  p.id === activePage.id
+                    ? {
+                        ...p,
+                        elements: [
+                          ...p.elements,
+                          {
+                            id: newId,
+                            kind: 'infographic' as const,
+                            name: `Infografía ${kind}`,
+                            infographicKind: kind,
+                            title: 'Flujo de trabajo',
+                            items: [
+                              { id: '1', title: 'Idea', subtitle: 'Inicio', value: '01', color: pal.accent },
+                              { id: '2', title: 'Diseño', subtitle: 'Prototipo', value: '02', color: pal.accentAlt },
+                              { id: '3', title: 'Entrega', subtitle: 'Lanzamiento', value: '03', color: pal.accent },
+                            ],
+                            accentColor: pal.accent,
+                            secondaryColor: pal.accentAlt,
+                            textColor: pal.ink,
+                            backgroundColor: pal.surface,
+                            cornerRadiusMm: 3,
+                            centerXMm: p.widthMm / 2,
+                            centerYMm: p.heightMm / 2 + 12,
+                            widthMm: 220,
+                            heightMm: 78,
+                            angle: 0,
+                            opacity: 1,
+                            visible: true,
+                          },
+                        ],
+                      }
+                    : p
+                ),
+              }));
+              setPresSelectedElId(newId);
+            }}
+            onInsertMedia={(mediaKind) => {
+              const newId = crypto.randomUUID();
+              commitProjectChange((prev) => ({
+                ...prev,
+                pages: prev.pages.map((p) =>
+                  p.id === activePage.id
+                    ? {
+                        ...p,
+                        elements: [
+                          ...p.elements,
+                          mediaKind === 'video'
+                            ? {
+                                id: newId,
+                                kind: 'video' as const,
+                                name: 'Clip de vídeo',
+                                title: 'Clip de vídeo (configura URL en propiedades)',
+                                centerXMm: p.widthMm / 2,
+                                centerYMm: p.heightMm / 2,
+                                widthMm: 140,
+                                heightMm: 78,
+                                angle: 0,
+                                opacity: 1,
+                                visible: true,
+                              }
+                            : {
+                                id: newId,
+                                kind: 'audio' as const,
+                                name: 'Pista de audio',
+                                title: 'Audio de fondo',
+                                centerXMm: p.widthMm / 2,
+                                centerYMm: p.heightMm - 32,
+                                widthMm: 96,
+                                heightMm: 18,
+                                angle: 0,
+                                opacity: 1,
+                                visible: true,
+                              },
+                        ],
+                      }
+                    : p
+                ),
+              }));
+              setPresSelectedElId(newId);
+            }}
+            onApplyTheme={(pal) => {
+              commitProjectChange((prev) => ({
+                ...prev,
+                presentationSettings: {
+                  ...(prev.presentationSettings ?? { fps: 30, aspectRatio: '16:9' }),
+                  themeId: pal.id,
+                  palette: pal,
+                },
+                pages: prev.pages.map((p) => ({
+                  ...p,
+                  backgroundFill: { type: 'solid', color: pal.background },
+                })),
+              }));
+              showToast(`Tema aplicado: ${pal.name}`);
+            }}
+            onApplyTransitionPreset={(transition) => {
+              commitProjectChange((prev) => ({
+                ...prev,
+                pages: prev.pages.map((p) =>
+                  p.id === activePage.id ? { ...p, transition } : p
+                ),
+              }));
+              showToast(`Transición aplicada: ${transition.type}`);
+            }}
+            onApplyMotionPreset={(preset) => {
+              if (!presSelectedElId) return;
+              stopPresPreview();
+              const anim = createAnimationFromPreset(preset, presPlaybackMs ?? 0);
+              commitProjectChange((prev) => ({
+                ...prev,
+                pages: prev.pages.map((p) =>
+                  p.id === activePage.id
+                    ? {
+                        ...p,
+                        elements: p.elements.map((el) =>
+                          el.id === presSelectedElId
+                            ? { ...el, animations: [...(el.animations ?? []), anim] }
+                            : el
+                        ),
+                      }
+                    : p
+                ),
+              }));
+              showToast(`Animación «${preset.name}» añadida`);
+            }}
+            onPreviewMotionPreset={startPresetPreview}
+            onOpenTransitionsGallery={() => setPresTransitionOpen(true)}
+            onOpenAnimationsGallery={() => setPresAnimGalleryOpen(true)}
+            onStartPresentation={(fromCurrent, presenterMode) => {
+              setPresentingState({
+                open: true,
+                startIndex: fromCurrent ? Math.max(0, activePageIndex) : 0,
+                presenterMode,
+              });
+            }}
+            onOpenExportModal={() => setPresExportOpen(true)}
+            onOpenAiDeckPrompt={() => setPresAiOpen(true)}
+          />
+
+          <div className="flex-1 flex min-h-0 overflow-hidden">
+            <SlidePanel
+              project={currentProject}
+              activeSlideId={activePage.id}
+              collapsed={!presPrefs.showSlidePanel}
+              onToggleCollapse={() => updatePresPrefs({ showSlidePanel: !presPrefs.showSlidePanel })}
+              onSelectSlide={(id) => {
+                commitProjectChange((prev) => ({ ...prev, activePageId: id }));
+                setPresSelectedElId(null);
+                setPresPlaybackMs(null);
+              }}
+              onAddSlide={(layoutId) => {
+                const pal = currentProject.presentationSettings?.palette ?? SLIDE_THEME_PALETTES[0];
+                const newSlide: PageDocument = {
+                  id: crypto.randomUUID(),
+                  title: `Diapositiva ${currentProject.pages.length + 1}`,
+                  selectedForPrint: true,
+                  paperPreset: 'Personalizado',
+                  orientation: 'horizontal',
+                  widthMm: activePage.widthMm || SLIDE_16_9_MM.widthMm,
+                  heightMm: activePage.heightMm || SLIDE_16_9_MM.heightMm,
+                  marginsMm: { top: 10, right: 10, bottom: 10, left: 10 },
+                  spacingMm: 4,
+                  backgroundFill: { type: 'solid', color: pal.background },
+                  layoutId: layoutId ?? 'title-content',
+                  elements: layoutId === 'blank' ? [] : [
+                    {
+                      id: crypto.randomUUID(),
+                      motionKey: 'hero-title',
+                      kind: 'text',
+                      name: 'Título',
+                      centerXMm: 169,
+                      centerYMm: 44,
+                      widthMm: 290,
+                      heightMm: 24,
+                      angle: 0,
+                      opacity: 1,
+                      visible: true,
+                      paddingMm: 0,
+                      html: `<p style="margin:0;font-family:${pal.displayFont};font-size:30pt;font-weight:800;color:${pal.ink};">Título de diapositiva</p>`,
+                    },
+                  ],
+                  transition: { type: 'morph', durationMs: 650, easing: { name: 'expoOut' }, advanceOnClick: true },
+                  durationSec: 5,
+                };
+                commitProjectChange((prev) => ({
+                  ...prev,
+                  pages: [...prev.pages, newSlide],
+                  activePageId: newSlide.id,
+                }));
+              }}
+              onDuplicateSlide={(id) => {
+                const source = currentProject.pages.find((p) => p.id === id);
+                if (!source) return;
+                const copy = duplicateSlidePreservingMotionKeys(source);
+                commitProjectChange((prev) => {
+                  const idx = prev.pages.findIndex((p) => p.id === id);
+                  const next = [...prev.pages];
+                  next.splice(idx + 1, 0, copy);
+                  return { ...prev, pages: next, activePageId: copy.id };
+                });
+                showToast('Diapositiva duplicada.');
+              }}
+              onDeleteSlides={(ids) => {
+                if (currentProject.pages.length <= ids.length) return;
+                const idSet = new Set(ids);
+                commitProjectChange((prev) => {
+                  const next = prev.pages.filter((p) => !idSet.has(p.id));
+                  if (next.length === 0) return prev;
+                  return {
+                    ...prev,
+                    pages: next,
+                    activePageId: idSet.has(prev.activePageId) ? next[0].id : prev.activePageId,
+                  };
+                });
+              }}
+              onReorderSlides={(movingIds, targetIndex) => {
+                commitProjectChange((prev) => {
+                  const movingSet = new Set(movingIds);
+                  const moving = prev.pages.filter((p) => movingSet.has(p.id));
+                  if (moving.length === 0) return prev;
+                  const removedBefore = prev.pages.slice(0, targetIndex).filter((p) => movingSet.has(p.id)).length;
+                  const rest = prev.pages.filter((p) => !movingSet.has(p.id));
+                  const insertAt = Math.max(0, Math.min(rest.length, targetIndex - removedBefore));
+                  rest.splice(insertAt, 0, ...moving);
+                  return { ...prev, pages: rest };
+                });
+              }}
+              onCopySlides={(ids) => {
+                const copied = currentProject.pages.filter((p) => ids.includes(p.id));
+                if (copied.length > 0) {
+                  setPresCopiedSlides(copied);
+                  showToast(`${copied.length} diapositiva(s) copiada(s).`);
+                }
+              }}
+              onPasteSlides={() => {
+                if (presCopiedSlides.length === 0) return;
+                const clones = presCopiedSlides.map((s) => duplicateSlidePreservingMotionKeys(s));
+                commitProjectChange((prev) => ({
+                  ...prev,
+                  pages: [...prev.pages, ...clones],
+                  activePageId: clones[0].id,
+                }));
+                showToast(`${clones.length} diapositiva(s) pegada(s).`);
+              }}
+              hasCopiedSlides={presCopiedSlides.length > 0}
+              onToggleHideSlide={(id) => {
+                commitProjectChange((prev) => ({
+                  ...prev,
+                  pages: prev.pages.map((p) => (p.id === id ? { ...p, hidden: !p.hidden } : p)),
+                }));
+              }}
+              onAddSection={(name) => {
+                const sec = { id: crypto.randomUUID(), name, collapsed: false };
+                commitProjectChange((prev) => ({
+                  ...prev,
+                  presentationSettings: {
+                    ...(prev.presentationSettings ?? { fps: 30, aspectRatio: '16:9' }),
+                    sections: [...(prev.presentationSettings?.sections ?? []), sec],
+                  },
+                }));
+              }}
+              onToggleSection={(sectionId) => {
+                commitProjectChange((prev) => ({
+                  ...prev,
+                  presentationSettings: {
+                    ...(prev.presentationSettings ?? { fps: 30, aspectRatio: '16:9' }),
+                    sections: (prev.presentationSettings?.sections ?? []).map((s) =>
+                      s.id === sectionId ? { ...s, collapsed: !s.collapsed } : s
+                    ),
+                  },
+                }));
+              }}
+              onOpenTransitionPanel={() => setPresTransitionOpen(true)}
+            />
+
+            <PresentationCanvasStage
+              project={currentProject}
+              slide={activePage}
+              prefs={presPrefs}
+              selectedElementId={presSelectedElId}
+              playbackTimeMs={presPlaybackMs}
+              activeTool={presActiveTool}
+              bucketColor={presBucketColor}
+              previewPreset={presPreviewPreset}
+              previewState={presPreview}
+              onStartPreview={startPresPreview}
+              onTogglePausePreview={() =>
+                setPresPreview((prev) => ({
+                  ...prev,
+                  active: prev.active || true,
+                  playing: !prev.playing,
+                }))
+              }
+              onStopPreview={stopPresPreview}
+              onRestartPreview={() =>
+                setPresPreview((prev) => ({
+                  ...prev,
+                  active: true,
+                  playing: true,
+                  timeMs: 0,
+                }))
+              }
+              onToggleLoopPreview={() =>
+                setPresPreview((prev) => ({ ...prev, loop: !prev.loop }))
+              }
+              onChangePreviewSpeed={(speed) =>
+                setPresPreview((prev) => ({ ...prev, speed }))
+              }
+              onSeekPreview={(ms) =>
+                setPresPreview((prev) => ({
+                  ...prev,
+                  active: true,
+                  playing: false,
+                  timeMs: Math.max(0, Math.min(prev.durationMs, ms)),
+                }))
+              }
+              onChangeTool={setPresActiveTool}
+              onUpdatePrefs={updatePresPrefs}
+              onSelectElement={setPresSelectedElId}
+              onUpdateSlide={(patch) => {
+                commitProjectChange((prev) => ({
+                  ...prev,
+                  pages: prev.pages.map((p) => (p.id === activePage.id ? { ...p, ...patch } : p)),
+                }));
+              }}
+              onUpdateElement={(id, patch) => {
+                commitProjectChange((prev) => {
+                  const updated = {
+                    ...prev,
+                    pages: prev.pages.map((p) =>
+                      p.id === activePage.id
+                        ? {
+                            ...p,
+                            elements: p.elements.map((el) =>
+                              el.id === id ? ({ ...el, ...patch } as typeof el) : el
+                            ),
+                          }
+                        : p
+                    ),
+                  };
+                  return propagateLayerSync(updated, activePage.id, id);
+                });
+              }}
+              onUpdateElementsBatch={(updates) => {
+                const map = new Map(updates.map((u) => [u.id, u.patch]));
+                commitProjectChange((prev) => ({
+                  ...prev,
+                  pages: prev.pages.map((p) =>
+                    p.id === activePage.id
+                      ? {
+                          ...p,
+                          elements: p.elements.map((el) => {
+                            const patch = map.get(el.id);
+                            return patch ? ({ ...el, ...patch } as typeof el) : el;
+                          }),
+                        }
+                      : p
+                  ),
+                }));
+              }}
+              onDuplicateElements={(ids) => {
+                commitProjectChange((prev) => {
+                  const clones: PageElement[] = [];
+                  for (const id of ids) {
+                    const src = activePage.elements.find((e) => e.id === id);
+                    if (src) {
+                      clones.push({
+                        ...src,
+                        id: crypto.randomUUID(),
+                        name: `${src.name} (copia)`,
+                        centerXMm: src.centerXMm + 8,
+                        centerYMm: src.centerYMm + 8,
+                      });
+                    }
+                  }
+                  if (clones.length === 0) return prev;
+                  return {
+                    ...prev,
+                    pages: prev.pages.map((p) =>
+                      p.id === activePage.id ? { ...p, elements: [...p.elements, ...clones] } : p
+                    ),
+                  };
+                });
+              }}
+              onDeleteElements={(ids) => {
+                const set = new Set(ids);
+                commitProjectChange((prev) => ({
+                  ...prev,
+                  pages: prev.pages.map((p) =>
+                    p.id === activePage.id
+                      ? { ...p, elements: p.elements.filter((el) => !set.has(el.id)) }
+                      : p
+                  ),
+                }));
+                if (presSelectedElId && set.has(presSelectedElId)) setPresSelectedElId(null);
+              }}
+              onInsertElementAt={(el) => {
+                commitProjectChange((prev) => ({
+                  ...prev,
+                  pages: prev.pages.map((p) =>
+                    p.id === activePage.id ? { ...p, elements: [...p.elements, el] } : p
+                  ),
+                }));
+              }}
+              onNavigateSlideDelta={(delta) => {
+                const idx = currentProject.pages.findIndex((p) => p.id === activePage.id);
+                const target = Math.max(0, Math.min(currentProject.pages.length - 1, idx + delta));
+                if (target !== idx) {
+                  commitProjectChange((prev) => ({ ...prev, activePageId: prev.pages[target].id }), false);
+                }
+              }}
+              onToggleGhostFrame={() => {
+                commitProjectChange((prev) => {
+                  const gf = { ...DEFAULT_GHOST_FRAME_CONFIG, ...(prev.presentationSettings?.ghostFrame ?? {}) };
+                  return {
+                    ...prev,
+                    presentationSettings: {
+                      ...(prev.presentationSettings ?? { fps: 30, aspectRatio: '16:9' }),
+                      ghostFrame: { ...gf, enabled: !gf.enabled },
+                    },
+                  };
+                });
+              }}
+              onOpenGhostFrameSettings={() => setPresGhostSettingsOpen(true)}
+              onOpenDataFlow={(tab = 'variables') => setPresDataFlowModal({ open: true, tab })}
+              onOpenWarpStudio={(img) => setPresWarpTarget(img)}
+              onOpenLayerSync={() => setPresLayerSyncOpen(true)}
+              onOpenSnapMotion={() => setPresSnapMotionOpen(true)}
+              onOpenTransitionsGallery={() => setPresTransitionOpen(true)}
+              onOpenAnimationsGallery={() => setPresAnimGalleryOpen(true)}
+              onOpenTimeline={() => updatePresPrefs({ timelineVisible: true })}
+              onToast={showToast}
+            />
+          </div>
+
+          {presPrefs.timelineVisible && (
+            <MotionTimelineDock
+              slide={activePage}
+              selectedElementId={presSelectedElId}
+              fps={presPrefs.fps}
+              currentTimeMs={presPlaybackMs}
+              onChangeTimeMs={setPresPlaybackMs}
+              onChangeFps={(fps) => {
+                commitProjectChange((prev) => ({
+                  ...prev,
+                  presentationSettings: {
+                    ...(prev.presentationSettings ?? { fps: 30, aspectRatio: '16:9' }),
+                    fps,
+                  },
+                }));
+              }}
+              onSelectElement={setPresSelectedElId}
+              onUpdateElementAnimations={(elementId, animations) => {
+                commitProjectChange((prev) => ({
+                  ...prev,
+                  pages: prev.pages.map((p) =>
+                    p.id === activePage.id
+                      ? {
+                          ...p,
+                          elements: p.elements.map((el) =>
+                            el.id === elementId ? { ...el, animations } : el
+                          ),
+                        }
+                      : p
+                  ),
+                }));
+              }}
+            />
+          )}
+        </div>
+      )}
+
+      {view === 'editor' && currentProject && currentProject.projectType === 'screenplay' && (
+        <ScreenplayEditor
+          project={currentProject}
+          projects={projects}
+          saveState={saveState}
+          canUndo={historyPast.length > 0}
+          canRedo={historyFuture.length > 0}
+          versions={projectVersions}
+          onGoHome={() => {
+            setDashboardInitialSection('inicio');
+            setView('projects');
+          }}
+          onSwitchProject={handleOpenProject}
+          onUndo={handleUndo}
+          onRedo={handleRedo}
+          onCommitProject={commitProjectChange}
+          onSaveVersionSnapshot={(label) => handleSaveVersionSnapshot(label)}
+          onCreateImportedProject={async (title, importedDoc) => {
+            const now = Date.now();
+            const page = createDefaultPage(1);
+            const spProj: PrintProject = {
+              id: crypto.randomUUID(),
+              name: title,
+              unit: settings.defaultUnit,
+              projectType: 'screenplay',
+              screenplay: importedDoc,
+              pages: [page],
+              activePageId: page.id,
+              createdAt: now,
+              updatedAt: now,
+              lastAutoSavedAt: now,
+            };
+            await saveProject(spProj);
+            setProjects((prev) => [spProj, ...prev]);
+            resetProjectHistory(spProj);
+            setView('editor');
+            showToast(`Guion «${spProj.name}» importado como proyecto.`);
+          }}
+          onExportBackup={() => void handleExportProjectBackup(currentProject.id)}
+          onNewScript={() => {
+            setNewProjectHubMode('select');
+            setNewProjectStep('chooser');
+            setNewProjectModalOpen(true);
+          }}
+          onOpenHelper={() => setHelperOpen((v) => !v)}
+          onOpenHelp={() => setHelpOpen(true)}
+          onNotify={showToast}
+          onActiveBlockChange={setScreenplayActiveBlockId}
+          helperSlot={
+            helperOpen && activePage ? (
+              <HelperPanel
+                open={helperOpen}
+                section={helperSection}
+                onChangeSection={(sec) => {
+                  setHelperSection(sec);
+                  setHelperChatMode(
+                    sec === 'fonts'
+                      ? 'fonts'
+                      : sec === 'audio'
+                        ? 'audio'
+                        : sec === 'vision'
+                          ? 'vision'
+                          : helperChatMode === 'edit'
+                            ? 'edit'
+                            : 'general'
+                  );
+                }}
+                chatMode={helperChatMode}
+                onChangeChatMode={setHelperChatMode}
+                onClose={() => setHelperOpen(false)}
+                accentColor={settings.accentColor}
+                project={currentProject}
+                page={activePage}
+                selectionContext={helperSelectionContext}
+                messages={helperMessages}
+                busy={helperBusy}
+                pendingEdit={helperPendingEdit}
+                onSendChatPrompt={(p) => handleSendHelperPrompt(p)}
+                onAcceleratePendingEdit={handleHelperAccelerate}
+                onFinalizePendingEdit={handleHelperFinalize}
+                onDiscardPendingEdit={handleHelperDiscard}
+                onApplyFontRecommendation={handleHelperApplyFontRecommendation}
+                onInsertTranscription={handleHelperInsertTranscription}
+                onApplyVisionLayers={handleHelperApplyVisionLayers}
+                onOpenReviewModal={() => setHelperReviewOpen(true)}
+                pageComments={activePage.comments ?? []}
+                onAddCommentFromSummary={(item: HelperSummaryCommentDto) =>
+                  handleAddCommentOnActivePage({
+                    quote: item.quote,
+                    text: item.comment,
+                    author: 'ai',
+                    kind: item.type,
+                    actionLabel: item.actionLabel,
+                  })
+                }
+                onAddManualComment={(quote, text) =>
+                  handleAddCommentOnActivePage({
+                    quote,
+                    text,
+                    author: 'user',
+                    kind: 'note',
+                  })
+                }
+                onSelectCommentOnPage={(cid) => setActiveCommentId(cid)}
+                onReplyComment={handleReplyComment}
+                onAskAiCommentOpinion={handleAskAiCommentOpinion}
+                onToggleCommentResolved={handleToggleCommentResolved}
+                onDeleteComment={handleDeleteComment}
+                onSaveSummaryCache={handleSaveSummaryCache}
+                onOpenAiPermissions={() => {
+                  setSettingsInitialTab('ia');
+                  setView('settings');
+                }}
+                onOpenCallMode={() => setCallModeOpen(true)}
+                voiceConfig={{ ...DEFAULT_AI_VOICE, ...(settings.aiVoice || {}) }}
+                aiPermissions={{ ...DEFAULT_AI_PERMISSIONS, ...(settings.aiPermissions || {}) }}
+              />
+            ) : undefined
+          }
+        />
+      )}
+
+      {view === 'editor' &&
+        currentProject &&
+        activePage &&
+        currentProject.projectType !== 'presentation' &&
+        currentProject.projectType !== 'screenplay' && (
         <div className="flex-1 flex flex-col min-h-0">
           <RibbonToolbar
             activeTab={ribbonTab}
@@ -7736,6 +9954,7 @@ export default function App() {
                   setSettingsInitialTab('ia');
                   setView('settings');
                 }}
+                onOpenCallMode={() => setCallModeOpen(true)}
                 voiceConfig={{ ...DEFAULT_AI_VOICE, ...(settings.aiVoice || {}) }}
                 aiPermissions={{ ...DEFAULT_AI_PERMISSIONS, ...(settings.aiPermissions || {}) }}
               />
@@ -8051,6 +10270,38 @@ export default function App() {
             setIsAiSpeaking(false);
           }}
           onTriggerCheckNow={() => void handleTriggerProactiveCheck()}
+        />
+      )}
+
+      {/* Live Voice Call Mode with Helper Companion (v8.10.2) */}
+      {view === 'editor' && currentProject && activePage && (
+        <CompanionCallOverlay
+          open={callModeOpen}
+          onClose={() => {
+            stopCompanionSpeech();
+            setIsAiSpeaking(false);
+            setCallModeOpen(false);
+          }}
+          accentColor={settings.accentColor}
+          voiceConfig={{ ...DEFAULT_AI_VOICE, ...(settings.aiVoice || {}) }}
+          onChangeVoiceConfig={(patch) => {
+            const cur = { ...DEFAULT_AI_VOICE, ...(settings.aiVoice || {}) };
+            void updateAndPersistSettings({
+              ...settings,
+              aiVoice: { ...cur, ...patch },
+            });
+          }}
+          busy={helperBusy}
+          isSpeaking={isAiSpeaking}
+          activeActionLabel={callActionLabel}
+          lastAssistantMessage={
+            [...helperMessages].reverse().find((m) => m.role === 'assistant')?.text
+          }
+          onSendCallMessage={async (text) => {
+            await handleSendHelperPrompt(text, undefined, 'companion', {
+              isCallMode: true,
+            });
+          }}
         />
       )}
 
@@ -8411,33 +10662,432 @@ export default function App() {
         />
       )}
 
-      {/* New Project Template Selector Modal */}
-      {newProjectModalOpen && (
+      {/* Unified Project Creation & Template Hub (Documento / Presentación / Explorar todo) */}
+      {newProjectModalOpen && newProjectStep === 'chooser' && (
+        <ProjectTypeChooser
+          initialMode={newProjectHubMode}
+          projectCount={projects.length}
+          onChooseDocumentStudio={(sec) => {
+            setDocModalInitialSection(sec);
+            setNewProjectStep('document');
+          }}
+          onCreateBlankDocument={() => {
+            setNewProjectModalOpen(false);
+            setNewProjectStep('chooser');
+            void handleCreateProject({
+              name: `Documento ${projects.length + 1}`,
+              preset: 'A4',
+              orientation: 'vertical',
+              templateId: 'blank',
+            });
+          }}
+          onCreateDocumentTemplate={(tpl, customName) => {
+            setNewProjectModalOpen(false);
+            setNewProjectStep('chooser');
+            void handleCreateProject({
+              name: customName || `${tpl.name} — ${projects.length + 1}`,
+              preset: tpl.paperPreset,
+              orientation: tpl.orientation,
+              templateId: tpl.id,
+            });
+          }}
+          onCreatePresentation={async (opts: {
+            name: string;
+            slides: PageDocument[];
+            presentationSettings: PresentationSettings;
+          }) => {
+            const now = Date.now();
+            const presProject: PrintProject = {
+              id: crypto.randomUUID(),
+              name: opts.name,
+              unit: settings.defaultUnit,
+              projectType: 'presentation',
+              presentationSettings: opts.presentationSettings,
+              pages: opts.slides,
+              activePageId: opts.slides[0].id,
+              createdAt: now,
+              updatedAt: now,
+              lastAutoSavedAt: now,
+            };
+            await saveProject(presProject);
+            setProjects((prev) => [presProject, ...prev]);
+            resetProjectHistory(presProject);
+            setNewProjectModalOpen(false);
+            setNewProjectStep('chooser');
+            setPresSelectedElId(null);
+            setPresPlaybackMs(null);
+            setView('editor');
+            showToast(`Presentación «${presProject.name}» creada.`);
+          }}
+          onCreateScreenplay={async (opts: {
+            name: string;
+            screenplay: ScreenplayDocument;
+          }) => {
+            const now = Date.now();
+            const backingPage = createDefaultPage(1);
+            const spProject: PrintProject = {
+              id: crypto.randomUUID(),
+              name: opts.name,
+              unit: settings.defaultUnit,
+              projectType: 'screenplay',
+              screenplay: opts.screenplay,
+              pages: [backingPage],
+              activePageId: backingPage.id,
+              createdAt: now,
+              updatedAt: now,
+              lastAutoSavedAt: now,
+            };
+            await saveProject(spProject);
+            setProjects((prev) => [spProject, ...prev]);
+            resetProjectHistory(spProject);
+            setNewProjectModalOpen(false);
+            setNewProjectStep('chooser');
+            setScreenplayActiveBlockId(opts.screenplay.blocks[0]?.id ?? null);
+            setView('editor');
+            showToast(`Guion «${spProject.name}» creado.`);
+          }}
+          onClose={() => {
+            setNewProjectModalOpen(false);
+            setNewProjectStep('chooser');
+          }}
+        />
+      )}
+
+      {/* New Document Template Selector Modal */}
+      {newProjectModalOpen && newProjectStep === 'document' && (
         <NewProjectTemplateModal
+          initialSection={docModalInitialSection}
           projects={projects}
           savedTemplates={savedTemplates}
+          onBackToChooser={() => {
+            setNewProjectHubMode('select');
+            setNewProjectStep('chooser');
+          }}
           onDeleteSavedTemplate={async (id) => {
             await deleteCustomTemplate(id);
             setSavedTemplates((prev) => prev.filter((t) => t.id !== id));
           }}
           onCreate={(options) => {
             setNewProjectModalOpen(false);
+            setNewProjectStep('chooser');
             void handleCreateProject(options);
           }}
           onOpenProject={(projectId) => {
             setNewProjectModalOpen(false);
+            setNewProjectStep('chooser');
             handleOpenProject(projectId);
           }}
           onImportDocumentFiles={(files) => {
             setNewProjectModalOpen(false);
+            setNewProjectStep('chooser');
             void handleImportDocumentFiles(files, { forceNewProject: true });
           }}
           onImportBackupFile={(file) => {
             setNewProjectModalOpen(false);
+            setNewProjectStep('chooser');
             void handleImportBackupFile(file);
           }}
-          onClose={() => setNewProjectModalOpen(false)}
+          onClose={() => {
+            setNewProjectModalOpen(false);
+            setNewProjectStep('chooser');
+          }}
         />
+      )}
+
+      {/* v9.0.0 Presentation Modals & Fullscreen Player */}
+      {presTransitionOpen && currentProject && activePage && (
+        <TransitionsGalleryModal
+          currentTransition={activePage.transition}
+          slideCount={currentProject.pages.length}
+          onApplyToCurrent={(transition) => {
+            commitProjectChange((prev) => ({
+              ...prev,
+              pages: prev.pages.map((p) =>
+                p.id === activePage.id ? { ...p, transition } : p
+              ),
+            }));
+            showToast('Transición aplicada a esta diapositiva.');
+          }}
+          onApplyToAll={(transition) => {
+            commitProjectChange((prev) => ({
+              ...prev,
+              pages: prev.pages.map((p) => ({ ...p, transition })),
+            }));
+            showToast('Transición aplicada a todas las diapositivas.');
+          }}
+          onClose={() => setPresTransitionOpen(false)}
+        />
+      )}
+
+      {presAnimGalleryOpen && currentProject && activePage && (
+        <AnimationsGalleryModal
+          hasSelectedElement={Boolean(presSelectedElId)}
+          onPreviewPreset={startPresetPreview}
+          onStopPreview={stopPresPreview}
+          onApplyPreset={(preset) => {
+            if (!presSelectedElId) return;
+            const anim = createAnimationFromPreset(preset, presPlaybackMs ?? 0);
+            commitProjectChange((prev) => ({
+              ...prev,
+              pages: prev.pages.map((p) =>
+                p.id === activePage.id
+                  ? {
+                      ...p,
+                      elements: p.elements.map((el) =>
+                        el.id === presSelectedElId
+                          ? { ...el, animations: [...(el.animations ?? []), anim] }
+                          : el
+                      ),
+                    }
+                  : p
+              ),
+            }));
+            showToast(`Animación «${preset.name}» aplicada.`);
+          }}
+          onClose={() => {
+            stopPresPreview();
+            setPresAnimGalleryOpen(false);
+          }}
+        />
+      )}
+
+      {presExportOpen && currentProject && (
+        <ExportPresentationModal
+          project={currentProject}
+          onPrintSlides={() => {
+            setResumeJobContext(null);
+            setPrintCenterPageIds(undefined);
+            setView('print');
+          }}
+          onClose={() => setPresExportOpen(false)}
+        />
+      )}
+
+      {presAiOpen && currentProject && (
+        <AiPresentationModal
+          onGenerated={(title, slides, palette) => {
+            commitProjectChange((prev) => ({
+              ...prev,
+              name: title || prev.name,
+              presentationSettings: {
+                ...(prev.presentationSettings ?? { fps: 30, aspectRatio: '16:9' }),
+                themeId: palette.id,
+                palette,
+              },
+              pages: slides,
+              activePageId: slides[0].id,
+            }));
+            setPresSelectedElId(null);
+            setPresPlaybackMs(null);
+            showToast(`Presentación IA creada con ${slides.length} diapositivas.`);
+          }}
+          onClose={() => setPresAiOpen(false)}
+        />
+      )}
+
+      {presentingState.open && currentProject && (
+        <PresentationPlayer
+          project={currentProject}
+          startIndex={presentingState.startIndex}
+          initialPresenterMode={presentingState.presenterMode}
+          onClose={() => setPresentingState({ open: false, startIndex: 0, presenterMode: false })}
+        />
+      )}
+
+      {/* v9.0.0 Ecosystem & Centralized Settings Modals */}
+      {currentProject && activePage && (
+        <>
+          <DataFlowStudioModal
+            open={presDataFlowModal.open}
+            initialTab={presDataFlowModal.tab}
+            project={currentProject}
+            activeSlideId={activePage.id}
+            onClose={() => setPresDataFlowModal((prev) => ({ ...prev, open: false }))}
+            onUpdateStore={(nextStore) =>
+              commitProjectChange((prev) => ({
+                ...prev,
+                presentationSettings: {
+                  ...(prev.presentationSettings ?? { fps: 30, aspectRatio: '16:9' }),
+                  dataFlow: nextStore,
+                },
+              }))
+            }
+            onInsertComparisonSlide={(slide) =>
+              commitProjectChange((prev) => ({
+                ...prev,
+                pages: [...prev.pages, slide],
+                activePageId: slide.id,
+              }))
+            }
+            onToast={showToast}
+          />
+
+          {presWarpTarget && (
+            <WarpStudioModal
+              element={presWarpTarget}
+              onApply={(warp) => {
+                commitProjectChange((prev) => ({
+                  ...prev,
+                  pages: prev.pages.map((p) =>
+                    p.id === activePage.id
+                      ? {
+                          ...p,
+                          elements: p.elements.map((el) =>
+                            el.id === presWarpTarget.id ? { ...el, warp } : el
+                          ),
+                        }
+                      : p
+                  ),
+                }));
+                showToast('Deformación WarpStudio aplicada.');
+              }}
+              onDisable={() => {
+                commitProjectChange((prev) => ({
+                  ...prev,
+                  pages: prev.pages.map((p) =>
+                    p.id === activePage.id
+                      ? {
+                          ...p,
+                          elements: p.elements.map((el) =>
+                            el.id === presWarpTarget.id ? { ...el, warp: undefined } : el
+                          ),
+                        }
+                      : p
+                  ),
+                }));
+                showToast('WarpStudio desactivado (imagen original restaurada).');
+              }}
+              onClose={() => setPresWarpTarget(null)}
+            />
+          )}
+
+          <GhostFrameSettingsModal
+            open={presGhostSettingsOpen}
+            config={currentProject.presentationSettings?.ghostFrame ?? DEFAULT_GHOST_FRAME_CONFIG}
+            onChange={(ghostFrame) =>
+              commitProjectChange((prev) => ({
+                ...prev,
+                presentationSettings: {
+                  ...(prev.presentationSettings ?? { fps: 30, aspectRatio: '16:9' }),
+                  ghostFrame,
+                },
+              }))
+            }
+            onClose={() => setPresGhostSettingsOpen(false)}
+          />
+
+          <SnapMotionModal
+            open={presSnapMotionOpen}
+            customPresets={currentProject.presentationSettings?.snapMotionPresets ?? []}
+            hasSelectedElement={Boolean(presSelectedElId)}
+            selectedAnimationsCount={
+              activePage.elements.find((e) => e.id === presSelectedElId)?.animations?.length ?? 0
+            }
+            onApplyPreset={(preset) => {
+              if (!presSelectedElId) return;
+              const newAnims = preset.animations.map((a) => ({
+                ...a,
+                id: crypto.randomUUID(),
+              }));
+              commitProjectChange((prev) => ({
+                ...prev,
+                pages: prev.pages.map((p) =>
+                  p.id === activePage.id
+                    ? {
+                        ...p,
+                        elements: p.elements.map((el) =>
+                          el.id === presSelectedElId
+                            ? { ...el, animations: [...(el.animations ?? []), ...newAnims] }
+                            : el
+                        ),
+                      }
+                    : p
+                ),
+              }));
+              showToast(`Preset SnapMotion «${preset.name}» aplicado.`);
+              setPresSnapMotionOpen(false);
+            }}
+            onSaveSelectedAsPreset={(name, category) => {
+              const target = activePage.elements.find((e) => e.id === presSelectedElId);
+              if (!target || !target.animations?.length) return;
+              const preset = {
+                id: `snap-${crypto.randomUUID().slice(0, 8)}`,
+                name,
+                category,
+                animations: target.animations.map(({ id: _id, ...rest }) => rest),
+                durationMs: Math.max(...target.animations.map((a) => a.startMs + a.durationMs)),
+                builtIn: false,
+              };
+              commitProjectChange((prev) => ({
+                ...prev,
+                presentationSettings: {
+                  ...(prev.presentationSettings ?? { fps: 30, aspectRatio: '16:9' }),
+                  snapMotionPresets: [...(prev.presentationSettings?.snapMotionPresets ?? []), preset],
+                },
+              }));
+              showToast(`Preset «${name}» guardado en SnapMotion.`);
+            }}
+            onUpdateCustomPresets={(snapMotionPresets) =>
+              commitProjectChange((prev) => ({
+                ...prev,
+                presentationSettings: {
+                  ...(prev.presentationSettings ?? { fps: 30, aspectRatio: '16:9' }),
+                  snapMotionPresets,
+                },
+              }))
+            }
+            onClose={() => setPresSnapMotionOpen(false)}
+          />
+
+          <LayerSyncModal
+            open={presLayerSyncOpen}
+            project={currentProject}
+            activeSlideId={activePage.id}
+            selectedElementId={presSelectedElId}
+            onUpdateGroups={(layerSyncGroups) =>
+              commitProjectChange((prev) => ({
+                ...prev,
+                presentationSettings: {
+                  ...(prev.presentationSettings ?? { fps: 30, aspectRatio: '16:9' }),
+                  layerSyncGroups,
+                },
+              }))
+            }
+            onClose={() => setPresLayerSyncOpen(false)}
+          />
+
+          <SceneFlowModal
+            open={presSceneFlowOpen}
+            project={currentProject}
+            onUpdateScenes={(scenes) =>
+              commitProjectChange((prev) => ({
+                ...prev,
+                presentationSettings: {
+                  ...(prev.presentationSettings ?? { fps: 30, aspectRatio: '16:9' }),
+                  scenes,
+                },
+              }))
+            }
+            onApplySharedBg={(slideIds, color) => {
+              const idSet = new Set(slideIds);
+              commitProjectChange((prev) => ({
+                ...prev,
+                pages: prev.pages.map((p) =>
+                  idSet.has(p.id) ? { ...p, backgroundFill: { type: 'solid', color } } : p
+                ),
+              }));
+            }}
+            onClose={() => setPresSceneFlowOpen(false)}
+          />
+
+          <PresentationSettingsModal
+            open={presSettingsModal.open}
+            initialTab={presSettingsModal.tab}
+            prefs={presPrefs}
+            onChange={(next) => void updateAndPersistSettings({ ...settings, presentationPrefs: next })}
+            onClose={() => setPresSettingsModal((prev) => ({ ...prev, open: false }))}
+          />
+        </>
       )}
 
       {/* ID Card CR80 Creator & Editor Modal */}
@@ -8517,7 +11167,13 @@ export default function App() {
 
             const cardW = 85.6;
             const cardH = 53.98;
-            const cx = activePage.widthMm / 2;
+            const pairGap = Math.max(6, Math.min(12, activePage.widthMm - cardW * 2 - 16));
+            const pairW = cardW * 2 + pairGap;
+            const frontX = backAssetId
+              ? (activePage.widthMm - pairW) / 2 + cardW / 2
+              : activePage.widthMm / 2;
+            const backX = frontX + cardW + pairGap;
+            const topY = backAssetId ? 26 + cardH / 2 : activePage.heightMm / 2;
             const newElements: PageElement[] = [
               {
                 id: crypto.randomUUID(),
@@ -8527,8 +11183,8 @@ export default function App() {
                 naturalWidthPx: 1027,
                 naturalHeightPx: 648,
                 lockAspectRatio: true,
-                centerXMm: cx,
-                centerYMm: backAssetId ? 85 : activePage.heightMm / 2,
+                centerXMm: frontX,
+                centerYMm: topY,
                 widthMm: cardW,
                 heightMm: cardH,
                 cornerRadiusMm: 3.18,
@@ -8551,8 +11207,8 @@ export default function App() {
                 naturalWidthPx: 1027,
                 naturalHeightPx: 648,
                 lockAspectRatio: true,
-                centerXMm: cx,
-                centerYMm: 160,
+                centerXMm: backX,
+                centerYMm: topY,
                 widthMm: cardW,
                 heightMm: cardH,
                 cornerRadiusMm: 3.18,

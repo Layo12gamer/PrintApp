@@ -43,7 +43,13 @@ import {
   exportFullWorkspaceBackup,
   importFullWorkspaceBackup,
 } from '../lib/db';
-import { speakCompanionText, stopCompanionSpeech } from '../lib/voiceCompanion';
+import {
+  GEMINI_TTS_VOICES,
+  pickDefaultGeminiVoice,
+  speakCompanionText,
+  stopCompanionSpeech,
+} from '../lib/voiceCompanion';
+import { BASE_THEMES, resolveBaseThemeMeta } from '../lib/themeHarmony';
 import {
   buildCvBaseFileName,
   clearCvRepositoryFolder,
@@ -70,6 +76,7 @@ import type {
   CursorContrast,
   CursorSize,
   CursorVisualStyle,
+  GeminiTtsVoiceName,
   PaperOrientation,
   PaperPresetId,
   PricingCalculatorConfig,
@@ -330,7 +337,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const restoreInputRef = useRef<HTMLInputElement | null>(null);
-  const [appVersion, setAppVersion] = useState('8.5.0 (Web)');
+  const [appVersion, setAppVersion] = useState('9.0.0 (Web)');
   const [release, setRelease] = useState<LatestRelease | null>(null);
   const [recentReleases, setRecentReleases] = useState<LatestRelease[]>([]);
   const [installerSizeBytes, setInstallerSizeBytes] = useState<number>(0);
@@ -704,105 +711,94 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 <section className="layco-card-grad border rounded-2xl p-5 space-y-4">
                   <div>
                     <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
-                      Modo visual del estudio
+                      Temas base del estudio ({BASE_THEMES.length})
                     </h3>
                     <p className="text-xs text-slate-600 dark:text-[#B9ADD6] mt-0.5">
-                      Cambia entre <strong>Diurno (Daylight)</strong> y <strong>Obsidian</strong>. Las hojas imprimibles siempre permanecen en blanco puro.
+                      Elige la atmósfera principal de la interfaz. Las hojas imprimibles siempre permanecen en blanco puro.
                     </p>
                   </div>
 
-                  <div className="grid sm:grid-cols-2 gap-3.5">
-                    {/* Daylight / Diurno Card */}
-                    <button
-                      type="button"
-                      data-layco-tilt=""
-                      onClick={() => void handleUpdate({ themeMode: 'light' })}
-                      className={`rounded-2xl border p-3.5 text-left transition-all cursor-pointer ${
-                        !isDarkMode
-                          ? 'border-[var(--layco-accent)] ring-2 ring-[var(--layco-accent-ring)] shadow-md'
-                          : 'border-[var(--layco-neutral-border)] hover:border-slate-400 dark:hover:border-zinc-500'
-                      }`}
-                    >
-                      <div
-                        className="h-20 rounded-xl border border-slate-200 p-2.5 flex flex-col justify-between mb-3"
-                        style={{
-                          background:
-                            'linear-gradient(145deg, #FFFFFF 0%, #EEF1F9 52%, #EAE2FA 100%)',
-                        }}
-                      >
-                        <div className="flex items-center justify-between">
-                          <div className="h-2.5 w-16 rounded-full bg-slate-300" />
+                  <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                    {BASE_THEMES.map((theme) => {
+                      const activeMeta = resolveBaseThemeMeta(
+                        settings.baseTheme,
+                        settings.themeMode
+                      );
+                      const isActive = activeMeta.id === theme.id;
+                      return (
+                        <button
+                          key={theme.id}
+                          type="button"
+                          onClick={() =>
+                            void handleUpdate({
+                              baseTheme: theme.id,
+                              themeMode: theme.isDark ? 'dark' : 'light',
+                              bgGradientFrom: theme.bgFrom,
+                              bgGradientTo: theme.bgTo,
+                              bgGradientPreset: 'custom',
+                            })
+                          }
+                          className={`rounded-xl border p-3 text-left transition-colors cursor-pointer ${
+                            isActive
+                              ? 'border-[var(--layco-accent)] ring-1 ring-[var(--layco-accent-ring)] bg-[var(--layco-accent-soft)]'
+                              : 'border-[var(--layco-border)] hover:border-slate-400 dark:hover:border-zinc-500'
+                          }`}
+                        >
                           <div
-                            className="h-2.5 w-7 rounded-full"
-                            style={{ background: 'var(--layco-accent-bg)' }}
-                          />
-                        </div>
-                        <div className="flex gap-1.5">
-                          <div className="flex-1 h-7 rounded-md bg-white border border-slate-200 shadow-xs" />
-                          <div className="w-10 h-7 rounded-md bg-slate-100 border border-slate-200" />
-                        </div>
-                      </div>
-                      <div className="flex items-center justify-between">
-                        <span className="inline-flex items-center gap-2 text-xs font-bold text-slate-900 dark:text-white">
-                          <Sun className="w-4 h-4 text-amber-500" />
-                          Diurno (Daylight)
-                        </span>
-                        {!isDarkMode && (
-                          <span className="px-2 py-0.5 rounded-full layco-pill-active text-[10px] font-semibold">
-                            Activo
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-[11px] text-slate-500 dark:text-[#A99DC9] mt-1">
-                        Luminoso, limpio y con un toque ambiental suave y distinguible.
-                      </p>
-                    </button>
-
-                    {/* Obsidian Card */}
-                    <button
-                      type="button"
-                      data-layco-tilt=""
-                      onClick={() => void handleUpdate({ themeMode: 'dark' })}
-                      className={`rounded-2xl border p-3.5 text-left transition-all cursor-pointer ${
-                        isDarkMode
-                          ? 'border-[var(--layco-accent)] ring-2 ring-[var(--layco-accent-ring)] shadow-md'
-                          : 'border-[var(--layco-neutral-border)] hover:border-slate-400 dark:hover:border-zinc-500'
-                      }`}
-                    >
-                      <div
-                        className="h-20 rounded-xl border border-[#3B2863] p-2.5 flex flex-col justify-between mb-3"
-                        style={{
-                          background:
-                            'radial-gradient(120px 60px at 18% 0%, rgba(124,58,237,0.45), transparent), linear-gradient(145deg, #07050D 0%, #140B29 55%, #2B1258 100%)',
-                        }}
-                      >
-                        <div className="flex items-center justify-between">
-                          <div className="h-2.5 w-16 rounded-full bg-[#4A3B6B]" />
-                          <div
-                            className="h-2.5 w-7 rounded-full"
-                            style={{ background: 'var(--layco-accent-bg)' }}
-                          />
-                        </div>
-                        <div className="flex gap-1.5">
-                          <div className="flex-1 h-7 rounded-md bg-[#120D22] border border-[#352654]" />
-                          <div className="w-10 h-7 rounded-md bg-[#0A0614] border border-[#2C2047]" />
-                        </div>
-                      </div>
-                      <div className="flex items-center justify-between">
-                        <span className="inline-flex items-center gap-2 text-xs font-bold text-slate-900 dark:text-white">
-                          <Moon className="w-4 h-4 layco-accent-text" />
-                          Obsidian
-                        </span>
-                        {isDarkMode && (
-                          <span className="px-2 py-0.5 rounded-full layco-pill-active text-[10px] font-semibold">
-                            Activo
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-[11px] text-slate-500 dark:text-[#A99DC9] mt-1">
-                        Negro y morado profundo de serie, totalmente personalizable abajo.
-                      </p>
-                    </button>
+                            className="h-14 rounded-lg border p-2 flex flex-col justify-between mb-2.5"
+                            style={{
+                              backgroundColor: theme.swatchBg,
+                              borderColor: theme.borderHex,
+                            }}
+                          >
+                            <div className="flex items-center justify-between">
+                              <div
+                                className="h-2 w-12 rounded-sm"
+                                style={{ backgroundColor: theme.borderHex }}
+                              />
+                              <div
+                                className="h-2 w-5 rounded-sm"
+                                style={{ backgroundColor: theme.swatchAccent }}
+                              />
+                            </div>
+                            <div className="flex gap-1.5">
+                              <div
+                                className="flex-1 h-5 rounded-sm border"
+                                style={{
+                                  backgroundColor: theme.swatchSurface,
+                                  borderColor: theme.borderHex,
+                                }}
+                              />
+                              <div
+                                className="w-7 h-5 rounded-sm border"
+                                style={{
+                                  backgroundColor: theme.panelBase,
+                                  borderColor: theme.borderHex,
+                                }}
+                              />
+                            </div>
+                          </div>
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-900 dark:text-white">
+                              {theme.isDark ? (
+                                <Moon className="w-3.5 h-3.5" style={{ color: theme.swatchAccent }} />
+                              ) : (
+                                <Sun className="w-3.5 h-3.5 text-amber-500" />
+                              )}
+                              {theme.label}
+                            </span>
+                            {isActive && (
+                              <span className="text-[10px] font-semibold layco-accent-text">
+                                Activo
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-[10.5px] text-slate-500 dark:text-zinc-400 mt-1 leading-snug">
+                            {theme.description}
+                          </p>
+                        </button>
+                      );
+                    })}
                   </div>
                 </section>
 
@@ -2366,7 +2362,27 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       </button>
                     </div>
                   </div>
-                  <div className="grid sm:grid-cols-3 gap-3">
+                  <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                    <label className="space-y-1">
+                      <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">
+                        Motor de voz
+                      </span>
+                      <select
+                        value={aiVoice.ttsEngine ?? 'gemini'}
+                        onChange={(e) =>
+                          void handleUpdate({
+                            aiVoice: {
+                              ...aiVoice,
+                              ttsEngine: e.target.value as 'gemini' | 'browser',
+                            },
+                          })
+                        }
+                        className="w-full h-9 px-2.5 rounded-xl border border-[var(--layco-border)] bg-white dark:bg-[#11111A] text-xs"
+                      >
+                        <option value="gemini">Natural (Gemini TTS)</option>
+                        <option value="browser">Local del navegador</option>
+                      </select>
+                    </label>
                     <label className="space-y-1">
                       <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">
                         Idioma
@@ -2386,19 +2402,31 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     </label>
                     <label className="space-y-1">
                       <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">
-                        Tipo de voz
+                        Voz / Persona
                       </span>
                       <select
-                        value={aiVoice.gender}
-                        onChange={(e) =>
-                          void handleUpdate({
-                            aiVoice: { ...aiVoice, gender: e.target.value as 'female' | 'male' },
-                          })
+                        value={
+                          aiVoice.ttsVoiceName ||
+                          pickDefaultGeminiVoice(aiVoice.gender)
                         }
+                        onChange={(e) => {
+                          const v = e.target.value as GeminiTtsVoiceName;
+                          const found = GEMINI_TTS_VOICES.find((x) => x.id === v);
+                          void handleUpdate({
+                            aiVoice: {
+                              ...aiVoice,
+                              ttsVoiceName: v,
+                              gender: found ? found.gender : aiVoice.gender,
+                            },
+                          });
+                        }}
                         className="w-full h-9 px-2.5 rounded-xl border border-[var(--layco-border)] bg-white dark:bg-[#11111A] text-xs"
                       >
-                        <option value="female">Femenina</option>
-                        <option value="male">Masculina</option>
+                        {GEMINI_TTS_VOICES.map((v) => (
+                          <option key={v.id} value={v.id}>
+                            {v.label} — {v.gender === 'female' ? 'F' : 'M'}
+                          </option>
+                        ))}
                       </select>
                     </label>
                     <label className="space-y-1">
@@ -2420,6 +2448,28 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       />
                     </label>
                   </div>
+                  {(aiVoice.ttsEngine ?? 'gemini') === 'gemini' && (
+                    <label className="flex items-start justify-between gap-3 pt-2 border-t border-[var(--layco-border)] cursor-pointer">
+                      <div>
+                        <span className="text-xs font-medium text-slate-800 dark:text-zinc-200 block">
+                          Modo voz expresiva en llamada
+                        </span>
+                        <span className="text-[11px] text-slate-500 dark:text-zinc-400">
+                          Usa un modelo más natural y conversacional cuando hablas por llamada (puede tardar ~1 segundo más).
+                        </span>
+                      </div>
+                      <input
+                        type="checkbox"
+                        checked={Boolean(aiVoice.ttsExpressive)}
+                        onChange={(e) =>
+                          void handleUpdate({
+                            aiVoice: { ...aiVoice, ttsExpressive: e.target.checked },
+                          })
+                        }
+                        className="w-4 h-4 mt-0.5 accent-[var(--layco-accent)] cursor-pointer shrink-0"
+                      />
+                    </label>
+                  )}
                 </section>
 
                 <section className="layco-card-grad border border-[var(--layco-border)] rounded-2xl p-5 space-y-3">

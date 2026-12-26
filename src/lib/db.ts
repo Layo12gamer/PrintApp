@@ -186,6 +186,9 @@ export const DEFAULT_AI_VOICE: AiVoiceConfig = {
   rate: 1.02,
   autoSpeak: false,
   listenContinuous: false,
+  ttsEngine: 'gemini',
+  ttsVoiceName: 'Zephyr',
+  ttsExpressive: false,
 };
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -202,6 +205,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   gridSizeMm: 10,
   snapToGrid: false,
   themeMode: 'dark',
+  baseTheme: 'obsidian',
   accentType: 'gradient',
   accentColor: '#6D28D9',
   accentGradientTo: '#7C3AED',
@@ -377,21 +381,51 @@ export async function deleteProjectVersion(id: string): Promise<void> {
   return withDb((db) => db.delete('versions', id));
 }
 
+// Safe projectType inference / migration for legacy projects
+export function inferProjectType(project?: Partial<PrintProject> | null): 'document' | 'presentation' | 'screenplay' {
+  if (project?.projectType === 'screenplay' || project?.screenplay) return 'screenplay';
+  if (project?.projectType === 'presentation') return 'presentation';
+  if (project?.projectType === 'document') return 'document';
+  if (project?.presentationSettings) return 'presentation';
+  const pages = project?.pages ?? [];
+  if (
+    pages.length > 0 &&
+    pages.every(
+      (p) =>
+        Boolean(p.speakerNotes) ||
+        Boolean(p.transition) ||
+        Boolean(p.layoutId) ||
+        (Math.abs(p.widthMm - 338.67) < 2 && Math.abs(p.heightMm - 190.5) < 2)
+    )
+  ) {
+    return 'presentation';
+  }
+  return 'document';
+}
+
+export function normalizeLoadedProject(project: PrintProject): PrintProject {
+  const inferred = inferProjectType(project);
+  if (project.projectType === inferred) return project;
+  return { ...project, projectType: inferred };
+}
+
 // Projects
 export async function listProjects(): Promise<PrintProject[]> {
   return withDb(async (db) => {
     const all = await db.getAllFromIndex('projects', 'by-updated');
-    return all.reverse();
+    return all.reverse().map(normalizeLoadedProject);
   });
 }
 
 export async function getProject(id: string): Promise<PrintProject | undefined> {
-  return withDb((db) => db.get('projects', id));
+  const found = await withDb((db) => db.get('projects', id));
+  return found ? normalizeLoadedProject(found) : undefined;
 }
 
 export async function saveProject(project: PrintProject): Promise<void> {
+  const normalized = normalizeLoadedProject(project);
   return withDb(async (db) => {
-    await db.put('projects', project);
+    await db.put('projects', normalized);
   });
 }
 
@@ -625,7 +659,7 @@ export async function exportProjectBackup(
   const bundle: ProjectBackupBundle = {
     format: options?.laycoFormat ? 'LAYCO_DOCUMENT' : 'LAYCO_PRINT_APP_BACKUP',
     version: options?.laycoFormat ? 3 : 2,
-    appVersion: '8.5.0',
+    appVersion: '9.0.0',
     exportedAt: Date.now(),
     project,
     assets,
@@ -708,7 +742,7 @@ export async function importProjectBackup(jsonText: string): Promise<PrintProjec
     };
   });
 
-  const restoredProject: PrintProject = {
+  const restoredProject: PrintProject = normalizeLoadedProject({
     ...parsed.project,
     id: newProjectId,
     name: `${parsed.project.name} (Importado)`,
@@ -716,7 +750,7 @@ export async function importProjectBackup(jsonText: string): Promise<PrintProjec
     activePageId: remappedPages[0]?.id ?? '',
     updatedAt: now,
     lastAutoSavedAt: now,
-  };
+  });
 
   await saveProject(restoredProject);
   return restoredProject;

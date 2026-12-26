@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   ArrowRight,
   BookmarkPlus,
+  Clapperboard,
   Copy,
   Download,
   FileClock,
@@ -21,6 +22,7 @@ import {
   Moon,
   Play,
   Plus,
+  Presentation,
   Printer,
   Save,
   ScanLine,
@@ -172,6 +174,7 @@ interface ProjectsDashboardProps {
   globalAssets?: ImageAsset[];
   onUploadGlobalAssets?: () => void;
   onDeleteGlobalAsset?: (id: string) => void;
+  onOpenNewProjectHub?: (mode: 'select' | 'blank' | 'templates') => void;
 }
 
 type HomeSubSection = 'inicio' | 'proyectos' | 'plantillas' | 'cv-repo';
@@ -206,6 +209,7 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
   globalAssets = [],
   onUploadGlobalAssets,
   onDeleteGlobalAsset,
+  onOpenNewProjectHub,
 }) => {
   const [section, setSection] = useState<HomeSubSection>(
     initialSection === 'plantillas' ? 'inicio' : initialSection
@@ -230,6 +234,9 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
     };
   }, [globalAssetsModalOpen, globalAssets]);
   const [searchQuery, setSearchQuery] = useState('');
+  const [projectTypeFilter, setProjectTypeFilter] = useState<
+    'all' | 'document' | 'presentation' | 'screenplay'
+  >('all');
   const [cvSearchQuery, setCvSearchQuery] = useState('');
   const [cvViewMode, setCvViewMode] = useState<'grid' | 'list'>(() => {
     try {
@@ -291,15 +298,34 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
   const pdfImportInputRef = useRef<HTMLInputElement | null>(null);
   const docxImportInputRef = useRef<HTMLInputElement | null>(null);
 
+  const projectCounts = useMemo(() => {
+    const presentations = projects.filter((p) => p.projectType === 'presentation').length;
+    const screenplays = projects.filter(
+      (p) => p.projectType === 'screenplay' || Boolean(p.screenplay)
+    ).length;
+    return {
+      all: projects.length,
+      documents: Math.max(0, projects.length - presentations - screenplays),
+      presentations,
+      screenplays,
+    };
+  }, [projects]);
+
   const filteredProjects = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return projects;
-    return projects.filter(
-      (p) =>
+    return projects.filter((p) => {
+      const isPres = p.projectType === 'presentation';
+      const isSp = p.projectType === 'screenplay' || Boolean(p.screenplay);
+      if (projectTypeFilter === 'presentation' && !isPres) return false;
+      if (projectTypeFilter === 'screenplay' && !isSp) return false;
+      if (projectTypeFilter === 'document' && (isPres || isSp)) return false;
+      if (!q) return true;
+      return (
         p.name.toLowerCase().includes(q) ||
         (p.clientName ?? '').toLowerCase().includes(q)
-    );
-  }, [projects, searchQuery]);
+      );
+    });
+  }, [projects, searchQuery, projectTypeFilter]);
 
   const formatDate = (ts: number) =>
     new Date(ts).toLocaleString('es-MX', {
@@ -347,7 +373,8 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
                   type="button"
                   onClick={() => {
                     if (item.id === 'plantillas') {
-                      setTemplateModalSection('templates');
+                      if (onOpenNewProjectHub) onOpenNewProjectHub('templates');
+                      else setTemplateModalSection('templates');
                     } else {
                       setSection(item.id as HomeSubSection);
                     }
@@ -446,7 +473,7 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
                 <span>Changelog</span>
               </span>
               <span className="px-1.5 py-0.5 rounded-full layco-pill-active font-mono text-[10px]">
-                v8.5.0
+                v9.0.0
               </span>
             </button>
           </nav>
@@ -520,7 +547,7 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
                       Print App
                     </h1>
                     <p className="text-xs text-slate-500 dark:text-zinc-400">
-                      Tu editor documental y centro de impresión
+                      Estudio de Documentos, Presentaciones e Impresión
                     </p>
                   </div>
                 </div>
@@ -537,14 +564,14 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
                     <div className="min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="text-xs font-bold text-slate-900 dark:text-white">
-                          Novedades de la versión 8.5.0
+                          Novedades de la versión 9.0.0
                         </span>
                         <span className="text-[11px] text-slate-500 dark:text-zinc-400">
-                          · Gran actualización IA y diseño
+                          · Presentaciones 16:9, Motion Timeline y plantillas rediseñadas
                         </span>
                       </div>
                       <p className="text-xs text-slate-600 dark:text-zinc-300 mt-0.5 leading-relaxed">
-                        Nuevo compañero IA con voz (ES/EN, femenina y masculina), permisos configurables, búsqueda web, resumen con burbujas de comentario en el margen, modificador de imagen por zona, formato propio .layco, assets globales/locales, plantillas GDD y Character Design Sheet, y barra rápida de redondeo en formas.
+                        Nuevo estudio completo de Presentaciones y Motion Graphics con línea de tiempo, 23 transiciones y Morph real, gráficos e infografías vectoriales, exportación a PPTX/ODP/Beamer/WebM, generación con IA, plantillas editoriales reconstruidas e identidad frente/reverso lado a lado.
                       </p>
                     </div>
                   </div>
@@ -580,22 +607,32 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
                   <div className="flex items-center gap-2.5 flex-wrap pt-1">
                     <button
                       type="button"
-                      onClick={() =>
-                        onCreateProject({
-                          name: `Documento ${projects.length + 1}`,
-                          preset: 'A4',
-                          orientation: 'vertical',
-                          templateId: 'blank',
-                        })
-                      }
+                      onClick={() => {
+                        if (onOpenNewProjectHub) onOpenNewProjectHub('select');
+                        else setTemplateModalSection('templates');
+                      }}
                       className="inline-flex items-center gap-2 h-10 px-5 rounded-xl layco-accent-btn text-xs font-semibold cursor-pointer"
                     >
-                      <FilePlus2 className="w-4 h-4" />
-                      <span>Documento en blanco</span>
+                      <Plus className="w-4 h-4" />
+                      <span>Nuevo proyecto</span>
                     </button>
                     <button
                       type="button"
-                      onClick={() => setTemplateModalSection('templates')}
+                      onClick={() => {
+                        if (onOpenNewProjectHub) onOpenNewProjectHub('blank');
+                        else setTemplateModalSection('blank');
+                      }}
+                      className="inline-flex items-center gap-2 h-10 px-4 rounded-xl layco-neutral-btn text-xs font-semibold cursor-pointer"
+                    >
+                      <FilePlus2 className="w-4 h-4 layco-accent-text" />
+                      <span>Crear en blanco</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (onOpenNewProjectHub) onOpenNewProjectHub('templates');
+                        else setTemplateModalSection('templates');
+                      }}
                       className="inline-flex items-center gap-2 h-10 px-4 rounded-xl layco-neutral-btn text-xs font-semibold layco-accent-text cursor-pointer"
                     >
                       <LayoutGrid className="w-4 h-4" />
@@ -672,22 +709,28 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
                       {[
                         {
-                          title: 'Hoja en blanco',
-                          sub: 'Elige papel y márgenes',
+                          title: 'Crear en blanco',
+                          sub: 'Elige documento o presentación',
                           icon: FilePlus2,
-                          onClick: () => setTemplateModalSection('blank'),
+                          onClick: () => {
+                            if (onOpenNewProjectHub) onOpenNewProjectHub('blank');
+                            else setTemplateModalSection('blank');
+                          },
                         },
                         {
                           title: 'Plantillas listas',
-                          sub: 'CVs, cartas y más',
+                          sub: 'Documentos y diapositivas',
                           icon: LayoutGrid,
-                          onClick: () => setTemplateModalSection('templates'),
+                          onClick: () => {
+                            if (onOpenNewProjectHub) onOpenNewProjectHub('templates');
+                            else setTemplateModalSection('templates');
+                          },
                         },
                         {
                           title: 'Abrir proyecto',
                           sub: `${projects.length} guardados aquí`,
                           icon: FolderOpen,
-                          onClick: () => setTemplateModalSection('projects'),
+                          onClick: () => setSection('proyectos'),
                         },
                       ].map((card) => {
                         const Icon = card.icon;
@@ -1262,12 +1305,40 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
 
                   <button
                     type="button"
-                    onClick={() => setTemplateModalSection('templates')}
+                    onClick={() => {
+                      if (onOpenNewProjectHub) onOpenNewProjectHub('select');
+                      else setTemplateModalSection('templates');
+                    }}
                     className="inline-flex items-center gap-1.5 h-9 px-4 rounded-xl layco-accent-btn text-xs font-semibold whitespace-nowrap cursor-pointer"
                   >
                     <Plus className="w-4 h-4" />
                     <span>Nuevo proyecto</span>
                   </button>
+                </div>
+              </div>
+
+              {/* Project Type Filter Bar */}
+              <div className="flex items-center gap-2 flex-wrap">
+                <div className="inline-flex items-center gap-1 p-1 rounded-lg bg-black/[0.04] dark:bg-white/[0.05]">
+                  {[
+                    { id: 'all' as const, label: 'Todos', count: projectCounts.all },
+                    { id: 'document' as const, label: 'Documentos', count: projectCounts.documents },
+                    { id: 'presentation' as const, label: 'Presentaciones', count: projectCounts.presentations },
+                    { id: 'screenplay' as const, label: 'Guiones', count: projectCounts.screenplays },
+                  ].map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => setProjectTypeFilter(f.id)}
+                      className={`px-3 py-1.5 rounded-md text-xs font-medium whitespace-nowrap cursor-pointer transition-colors tabular-nums ${
+                        projectTypeFilter === f.id
+                          ? 'bg-white dark:bg-[#222230] text-slate-900 dark:text-white shadow-xs'
+                          : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white'
+                      }`}
+                    >
+                      {f.label} ({f.count})
+                    </button>
+                  ))}
                 </div>
               </div>
 
@@ -1285,7 +1356,10 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
                   {projects.length === 0 && (
                     <button
                       type="button"
-                      onClick={() => setTemplateModalSection('templates')}
+                      onClick={() => {
+                        if (onOpenNewProjectHub) onOpenNewProjectHub('select');
+                        else setTemplateModalSection('templates');
+                      }}
                       className="mt-4 inline-flex items-center gap-1.5 h-9 px-4 rounded-xl layco-accent-btn text-xs font-semibold cursor-pointer"
                     >
                       <Plus className="w-4 h-4" />
@@ -1299,11 +1373,17 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
                     ? filteredProjects.slice(0, 6)
                     : filteredProjects
                   ).map((proj) => {
+                    const isPres = proj.projectType === 'presentation';
+                    const isSp = proj.projectType === 'screenplay' || Boolean(proj.screenplay);
                     const firstPage = proj.pages[0];
                     const totalElements = proj.pages.reduce(
                       (acc, p) => acc + p.elements.length,
                       0
                     );
+                    const spScenes = (proj.screenplay?.blocks ?? []).filter(
+                      (b) => b.type === 'scene'
+                    ).length;
+                    const spBlocksCount = proj.screenplay?.blocks?.length ?? 0;
                     return (
                       <div
                         key={proj.id}
@@ -1311,14 +1391,52 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
                       >
                         <div
                           onClick={() => onOpenProject(proj.id)}
-                          className="h-36 bg-[#F5F3FF]/60 dark:bg-[#14141B] border-b border-[#EDE9FE] dark:border-[#252531] flex items-center justify-center p-4 cursor-pointer"
+                          className={`h-36 border-b border-[#EDE9FE] dark:border-[#252531] flex items-center justify-center p-4 cursor-pointer ${
+                            isPres
+                              ? 'bg-[#0F172A]/95 dark:bg-[#0B1020]'
+                              : isSp
+                                ? 'bg-[#1A1612]'
+                                : 'bg-[#F5F3FF]/60 dark:bg-[#14141B]'
+                          }`}
                         >
-                          {firstPage?.thumbnailDataUrl ? (
+                          {isSp ? (
+                            <div className="w-40 h-28 bg-white text-slate-900 rounded-xs shadow-md border border-slate-200 p-2.5 font-mono text-[6.5px] leading-tight overflow-hidden space-y-1">
+                              {(proj.screenplay?.blocks ?? []).slice(0, 4).map((b) => (
+                                <div
+                                  key={b.id}
+                                  className={
+                                    b.type === 'scene'
+                                      ? 'font-bold truncate'
+                                      : b.type === 'character'
+                                        ? 'pl-6 font-bold truncate'
+                                        : b.type === 'dialogue'
+                                          ? 'pl-3 pr-2 line-clamp-2'
+                                          : 'line-clamp-2 text-slate-600'
+                                  }
+                                >
+                                  {b.text}
+                                </div>
+                              ))}
+                            </div>
+                          ) : firstPage?.thumbnailDataUrl ? (
                             <img
                               src={firstPage.thumbnailDataUrl}
                               alt={proj.name}
                               className="max-h-full max-w-full object-contain bg-white shadow-xs border border-slate-200 rounded-xs"
                             />
+                          ) : isPres ? (
+                            <div
+                              className="w-44 aspect-video rounded-sm shadow-md border border-white/15 p-3 flex flex-col justify-between"
+                              style={{
+                                backgroundColor: firstPage?.backgroundFill?.color || '#0F172A',
+                              }}
+                            >
+                              <div className="h-1 w-6 bg-blue-500" />
+                              <div className="space-y-1">
+                                <div className="h-2 w-4/5 rounded-xs bg-white/80" />
+                                <div className="h-1.5 w-3/5 rounded-xs bg-slate-400/60" />
+                              </div>
+                            </div>
                           ) : (
                             <div className="w-20 h-26 bg-white border border-violet-200 shadow-xs rounded-xs flex items-center justify-center text-[11px] text-violet-400 font-medium">
                               {firstPage?.paperPreset ?? 'A4'}
@@ -1328,6 +1446,24 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
 
                         <div className="p-4 flex-1 flex flex-col justify-between gap-3">
                           <div>
+                            <div className="flex items-center gap-1.5 text-[11px] font-semibold mb-1">
+                              {isPres ? (
+                                <span className="inline-flex items-center gap-1 text-blue-600 dark:text-blue-400">
+                                  <Presentation className="w-3.5 h-3.5" />
+                                  Presentación
+                                </span>
+                              ) : isSp ? (
+                                <span className="inline-flex items-center gap-1 text-amber-700 dark:text-amber-300">
+                                  <Clapperboard className="w-3.5 h-3.5" />
+                                  Guion
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center gap-1 text-slate-600 dark:text-zinc-300">
+                                  <FileText className="w-3.5 h-3.5" />
+                                  Documento
+                                </span>
+                              )}
+                            </div>
                             <h3
                               onClick={() => onOpenProject(proj.id)}
                               className="text-sm font-bold text-[#1E1B4B] dark:text-white truncate cursor-pointer hover:text-[var(--layco-accent)]"
@@ -1335,13 +1471,25 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
                               {proj.name}
                             </h3>
                             <p className="text-xs text-slate-500 dark:text-zinc-400 mt-1 font-mono tabular-nums">
-                              {proj.pages.length}{' '}
-                              {proj.pages.length === 1 ? 'página' : 'páginas'} ·{' '}
-                              {totalElements}{' '}
-                              {totalElements === 1 ? 'elemento' : 'elementos'}
-                              {firstPage
-                                ? ` · ${firstPage.paperPreset} (${fromMm(firstPage.widthMm, proj.unit)}×${fromMm(firstPage.heightMm, proj.unit)} ${proj.unit})`
-                                : ''}
+                              {isSp
+                                ? `${spScenes} ${spScenes === 1 ? 'escena' : 'escenas'} · ${spBlocksCount} bloques · ${proj.screenplay?.format.paperSize ?? 'Letter'}`
+                                : `${proj.pages.length} ${
+                                    isPres
+                                      ? proj.pages.length === 1
+                                        ? 'diapositiva'
+                                        : 'diapositivas'
+                                      : proj.pages.length === 1
+                                        ? 'página'
+                                        : 'páginas'
+                                  } · ${totalElements} ${
+                                    totalElements === 1 ? 'elemento' : 'elementos'
+                                  }${
+                                    !isPres && firstPage
+                                      ? ` · ${firstPage.paperPreset} (${fromMm(firstPage.widthMm, proj.unit)}×${fromMm(firstPage.heightMm, proj.unit)} ${proj.unit})`
+                                      : isPres
+                                        ? ' · 16:9'
+                                        : ''
+                                  }`}
                             </p>
                             <p className="text-[11px] text-slate-400 dark:text-zinc-500 mt-1">
                               {proj.clientName ? `${proj.clientName} · ` : ''}
@@ -1353,9 +1501,19 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
                             <button
                               type="button"
                               onClick={() => onOpenProject(proj.id)}
-                              className="h-7 px-3 rounded-lg layco-accent-btn text-xs font-semibold cursor-pointer"
+                              className={`h-7 px-3 rounded-lg text-xs font-semibold cursor-pointer ${
+                                isPres
+                                  ? 'bg-blue-600 hover:bg-blue-700 text-white'
+                                  : isSp
+                                    ? 'bg-amber-600 hover:bg-amber-700 text-white'
+                                    : 'layco-accent-btn'
+                              }`}
                             >
-                              Abrir editor
+                              {isPres
+                                ? 'Abrir presentación'
+                                : isSp
+                                  ? 'Abrir guion'
+                                  : 'Abrir documento'}
                             </button>
 
                             <div className="flex items-center gap-1">

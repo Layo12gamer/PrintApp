@@ -1893,6 +1893,50 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
           primary &&
           (primaryShape || primaryIcon || primaryDrawing) && (
             <>
+              {(primaryShape || primaryIcon) && (
+                <SectionBlock title="Plasmar en el texto (estilo Word)">
+                  <div className="grid grid-cols-3 gap-1">
+                    {(
+                      [
+                        ['square', 'Cuadrado'],
+                        ['tight', 'Estrecho'],
+                        ['top-bottom', 'Arriba/abajo'],
+                        ['behind', 'Detrás'],
+                        ['in-front', 'Delante'],
+                      ] as Array<[ImageWrapMode, string]>
+                    ).map(([mode, label]) => {
+                      const targetEl = primaryShape || primaryIcon;
+                      if (!targetEl) return null;
+                      const active = (targetEl.wrapMode ?? 'in-front') === mode;
+                      return (
+                        <button
+                          key={mode}
+                          type="button"
+                          onClick={() => {
+                            if (onChangeImageWrapMode) {
+                              onChangeImageWrapMode(targetEl.id, mode);
+                            } else {
+                              onUpdateSelectedElement(targetEl.id, (el) =>
+                                isShapeElement(el) || isIconElement(el)
+                                  ? { ...el, wrapMode: mode }
+                                  : el
+                              );
+                            }
+                          }}
+                          className={`h-7 px-1 rounded-lg border text-[10px] font-medium truncate cursor-pointer transition-colors ${
+                            active
+                              ? 'layco-pill-active dark:bg-[var(--layco-accent-soft)] dark:text-white'
+                              : 'border-slate-200 dark:border-slate-700 hover:bg-[#F5F3FF] dark:hover:bg-[#191922]'
+                          }`}
+                        >
+                          {label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </SectionBlock>
+              )}
+
               {primaryShape &&
                 (isCuadroShape(primaryShape.shapeType) ||
                   Boolean(primaryShape.imageFill?.assetId)) && (

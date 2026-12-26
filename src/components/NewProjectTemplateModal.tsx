@@ -1,5 +1,6 @@
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowLeft,
   BookmarkCheck,
   ChevronLeft,
   ChevronRight,
@@ -57,6 +58,7 @@ interface NewProjectTemplateModalProps {
   onOpenProject: (projectId: string) => void;
   onImportDocumentFiles?: (files: File[]) => void;
   onImportBackupFile?: (file: File) => void;
+  onBackToChooser?: () => void;
   onClose: () => void;
 }
 
@@ -137,7 +139,7 @@ function matchesFilterTab(tpl: StarterProjectTemplate, tab: ModalFilterTab): boo
 // Global cache so switching tabs or reopening Templates never recomputes pages
 const starterPreviewPageCache = new Map<string, PageDocument>();
 function getCachedStarterPreviewPage(template: StarterProjectTemplate): PageDocument {
-  const key = `${template.id}:${template.paperPreset}:${template.orientation}`;
+  const key = `${template.id}:${template.paperPreset}:${template.orientation}:v9`;
   const hit = starterPreviewPageCache.get(key);
   if (hit) return hit;
   const pages = buildProjectPagesFromStarterTemplate(template.id, {
@@ -314,6 +316,7 @@ export const NewProjectTemplateModal: React.FC<NewProjectTemplateModalProps> = (
   onOpenProject,
   onImportDocumentFiles,
   onImportBackupFile,
+  onBackToChooser,
   onClose,
 }) => {
   const [section, setSection] = useState<
@@ -590,15 +593,25 @@ export const NewProjectTemplateModal: React.FC<NewProjectTemplateModalProps> = (
         {/* Top Bar Contract (single clean row) */}
         <div className="layco-header-grad px-5 py-3 border-b flex items-center justify-between gap-4 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
+            {onBackToChooser && (
+              <button
+                type="button"
+                onClick={onBackToChooser}
+                title="Volver al selector de tipo de proyecto"
+                className="p-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 text-slate-600 dark:text-zinc-300 cursor-pointer shrink-0"
+              >
+                <ArrowLeft className="w-4 h-4" />
+              </button>
+            )}
             <div className="w-7 h-7 rounded-lg layco-accent-btn flex items-center justify-center shrink-0">
               <LayoutGrid className="w-3.5 h-3.5" />
             </div>
             <div className="min-w-0">
               <h2 className="text-sm font-semibold text-slate-900 dark:text-white leading-none truncate">
-                Nuevo Proyecto y Estudio de Plantillas
+                Nuevo Documento y Estudio de Plantillas
               </h2>
               <p className="text-xs text-slate-500 dark:text-zinc-400 mt-1 truncate">
-                Previsualización real a escala, personalización directa y plantillas reutilizables
+                Hojas paginadas, personalización directa, CVs e impresión precisa
               </p>
             </div>
           </div>

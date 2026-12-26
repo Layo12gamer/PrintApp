@@ -1193,12 +1193,22 @@ export function renderRichHtmlToCanvas(
   return canvas;
 }
 
+export function getElementWrapMode(
+  el: PageDocument['elements'][number]
+): 'inline' | 'square' | 'tight' | 'top-bottom' | 'behind' | 'in-front' {
+  if (el.kind === 'image' || el.kind === 'shape' || el.kind === 'icon') {
+    return el.wrapMode ?? 'in-front';
+  }
+  return 'in-front';
+}
+
 export function extractWrapObstaclesForPage(
   page: PageDocument
 ): TextWrapObstacle[] {
   const obstacles: TextWrapObstacle[] = [];
   for (const el of page.elements) {
-    if (!isImageElement(el) || el.visible === false) continue;
+    if (el.visible === false) continue;
+    if (el.kind !== 'image' && el.kind !== 'shape' && el.kind !== 'icon') continue;
     const mode = el.wrapMode ?? 'in-front';
     if (mode === 'square' || mode === 'tight' || mode === 'top-bottom') {
       obstacles.push({

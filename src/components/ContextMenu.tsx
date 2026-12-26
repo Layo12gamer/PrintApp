@@ -1053,6 +1053,41 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
               </>
             )}
 
+            {(isShapeElement(activeSubject) || isIconElement(activeSubject)) && (
+              <div className="px-3 py-1.5 space-y-1.5 border-b border-slate-100 dark:border-[#1E1E28]">
+                <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-400 block">
+                  Plasmar en el texto
+                </span>
+                <div className="grid grid-cols-3 gap-1">
+                  {(
+                    [
+                      ['square', 'wrapSquare', 'Cuadrado'],
+                      ['tight', 'wrapTight', 'Estrecho'],
+                      ['top-bottom', 'wrapTopBottom', 'Arriba/abajo'],
+                      ['behind', 'wrapBehind', 'Detrás'],
+                      ['in-front', 'wrapInFront', 'Delante'],
+                    ] as Array<[ImageWrapMode, ContextMenuAction, string]>
+                  ).map(([mode, act, label]) => {
+                    const active = (activeSubject.wrapMode ?? 'in-front') === mode;
+                    return (
+                      <button
+                        key={mode}
+                        type="button"
+                        onClick={() => onAction(act)}
+                        className={`h-6 px-1 rounded border text-[9.5px] font-medium truncate cursor-pointer ${
+                          active
+                            ? 'layco-pill-active'
+                            : 'border-slate-200 dark:border-[#252531] hover:bg-[#F5F3FF] dark:hover:bg-[#191922]'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
             {(isShapeElement(activeSubject) || isDrawingElement(activeSubject)) && (
               <>
                 <button

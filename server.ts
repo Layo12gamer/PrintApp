@@ -141,6 +141,9 @@ app.post('/api/helper/chat', async (req: Request, res: Response) => {
       companionMemory,
       language = 'es',
       pageSnapshotBase64,
+      elementsContext,
+      commandHint,
+      isCallMode,
     } = req.body as {
       message?: string;
       chatMode?: 'general' | 'edit' | 'summary' | 'companion' | 'fonts' | 'audio' | 'vision';
@@ -149,6 +152,23 @@ app.post('/api/helper/chat', async (req: Request, res: Response) => {
       companionMemory?: string[];
       language?: 'es' | 'en';
       pageSnapshotBase64?: string;
+      commandHint?: string;
+      isCallMode?: boolean;
+      elementsContext?: Array<{
+        id: string;
+        name: string;
+        kind: string;
+        groupId?: string;
+        centerXMm: number;
+        centerYMm: number;
+        widthMm: number;
+        heightMm: number;
+        angle?: number;
+        wrapMode?: string;
+        shapeType?: string;
+        textPreview?: string;
+        fillColor?: string;
+      }>;
       selectionContext?: {
         mode: 'text-selection' | 'textbox' | 'document' | 'shape' | 'none';
         elementId?: string;
@@ -210,8 +230,44 @@ app.post('/api/helper/chat', async (req: Request, res: Response) => {
         ? 'Respond in natural, friendly English.'
         : 'Responde siempre en español natural, cercano y útil.';
 
-    const systemInstruction = `Eres Helper, el compañero inteligente integrado en Print App v8.5.0 (layCO Software), un editor profesional de documentos y maquetación.
+    const projType =
+      documentContext && (documentContext as { projectType?: string }).projectType === 'presentation'
+        ? 'presentation'
+        : documentContext && (documentContext as { projectType?: string }).projectType === 'screenplay'
+          ? 'screenplay'
+          : 'document';
+    const projectTypeInstruction =
+      projType === 'presentation'
+        ? `CONTEXTO DEL PROYECTO: PRESENTACIÓN (diapositivas 16:9).
+- Estás dentro del estudio de PRESENTACIONES, NO en el editor de documentos de papel.
+- Habla siempre de "diapositivas", "transiciones", "Morph", "animaciones", "timeline", "capas", "gráficos", "infografías", "GhostFrame", "DataFlow", "FocusPoint", "MorphData", "WarpStudio", "LayerSync", "SceneFlow" y "SmartCallout".
+- NO menciones márgenes de papel A4, encabezados/pies de página, saltos de página ni numeración de documentos salvo que te lo pidan explícitamente.
+- REGLA CRÍTICA DE SEPARACIÓN (Propiedades normales vs Animaciones):
+  * Si el usuario pide cambiar el aspecto normal de un objeto (ej. "cambia el texto a azul", "hazlo más grande", "cambia la fuente", "centra el título", "cambia el relleno"), usa presentationActions con type: "updateElementProps" y NUNCA crees una animación.
+  * Si el usuario pide una animación (ej. "haz que entre desde la izquierda", "agrega rebote", "salida suave"), usa type: "addAnimation" con presetId válido (smooth-slide-up, smooth-slide-left, smooth-slide-right, fade-in-soft, pop-in, zoom-in, bounce-in, rotate-in, elastic-move, blur-in, reveal-wipe, cinematic-in, pulse, floating, shake, fade-out, cinematic-out) sin alterar propiedades base.
+  * Si pide ver cómo queda la animación ("previsualiza", "enséñame cómo queda"), usa type: "previewAnimation" (temporal, no modifica el documento).
+  * Si pide cambiar la transición de diapositiva, usa type: "setTransition".
+- También soporta toggleGhostFrame, focusChartCategories, setMorphData, upsertDataFlowVariable, addSmartCallout, createScene y generateComparisonSlide.`
+        : projType === 'screenplay'
+          ? `CONTEXTO DEL PROYECTO: GUION AUDIOVISUAL (motor estructurado inspirado en Trelby).
+- Estás dentro del estudio de GUION, NO en un documento normal ni en una presentación.
+- Habla siempre de "escenas", "encabezados (INT./EXT.)", "acción", "personajes", "diálogos", "acotaciones", "transiciones", "planos", "actos" y "paginación de guion".
+- Si el usuario pide escribir una escena, continuar diálogos, convertir una idea en guion, renombrar un personaje o añadir notas de escena, usa screenplayActions (sin usar updatedHtml ni elementOps):
+  * insertBlocks: inserta bloques estructurados con type válido ("scene" | "action" | "character" | "dialogue" | "parenthetical" | "transition" | "shot" | "act" | "note") y text (en mayúsculas para scene/character/transition/shot/act).
+  * updateBlock: actualiza targetBlockId (text y/o blockType).
+  * renameCharacter: renombra fromName a toName en todo el guion.
+  * setSceneNote: añade una nota a targetBlockId (scene).
+  * setViewMode: cambia vista ("pages" | "continuous" | "draft" | "fullscreen").
+- Mantén coherencia dramática, ritmo visual en tiempo presente para Acción y diálogos naturales.`
+          : `CONTEXTO DEL PROYECTO: DOCUMENTO (páginas para editar e imprimir).
+- Estás dentro del editor de DOCUMENTOS paginados.
+- Habla de "páginas", "texto", "párrafos", "tablas", "encabezados y pies", "márgenes", "numeración" e "impresión".
+- NO menciones diapositivas, transiciones Morph, timeline ni animaciones de presentación.`;
+
+    const systemInstruction = `Eres Helper, el compañero inteligente integrado en Print App v9.0.0 (layCO Software), un editor profesional con tres estudios separados: Documentos, Presentaciones y Guion.
 ${langInstruction}
+
+${projectTypeInstruction}
 
 ${modeInstructions[chatMode] || modeInstructions.edit}
 
@@ -225,13 +281,18 @@ Reglas de estilo HTML para Print App (cuando hasEdit sea true y modifiques texto
 - Si el usuario pide cambiar encabezados, pie de página o numeración, usa los IDs exactos de availableHeaderPresets y availableNumberFormats en headerFooterPatch.
 - Si el usuario pide cambiar el fondo de la página, omitir la página del conteo, asignar un número único a esta hoja, poner un encabezado/pie único o cambiar márgenes, devuelve pagePatch.
 - Si solo es una pregunta informativa sin cambios al documento, establece hasEdit: false.
-- Si es un refinamiento ("refinementNote" con "previousPlan"), ajusta exactamente lo que pidió el usuario.`;
+- Si el usuario pide mover, redimensionar, rotar, centrar, agrupar, desagrupar, duplicar, eliminar, cambiar color/borde/redondeo, cambiar el ajuste de texto ("wrapMode": inline/square/tight/top-bottom/behind/in-front), o añadir formas/cuadros en el lienzo, devuelve elementOps con las operaciones exactas usando los IDs de elementsContext (NO te limites a cambiar solo texto!).
+- Si isCallMode es true, responde en 1-2 frases muy naturales, habladas y directas como un amigo en llamada (sin listas largas ni markdown).`;
 
     const contextPayload = JSON.stringify(
       {
         chatMode,
+        projectType: projType,
+        commandHint: commandHint || undefined,
+        isCallMode: Boolean(isCallMode),
         selectionContext: selectionContext ?? { mode: 'none' },
         documentContext: documentContext ?? {},
+        elementsContext: Array.isArray(elementsContext) ? elementsContext.slice(0, 40) : undefined,
         headerFooterContext: headerFooterContext ?? {},
         companionMemory: Array.isArray(companionMemory) ? companionMemory.slice(-12) : undefined,
         availableHeaderPresets: Array.isArray(availableHeaderPresets)
@@ -365,6 +426,117 @@ Reglas de estilo HTML para Print App (cuando hasEdit sea true y modifiques texto
                     left: { type: 'number' },
                   },
                 },
+              },
+            },
+            elementOps: {
+              type: 'array',
+              description:
+                'Operaciones reales sobre elementos del lienzo (mover, redimensionar, rotar, agrupar, desagrupar, ajustar texto estilo Word, recolorear, duplicar, borrar, añadir formas o cuadros).',
+              items: {
+                type: 'object',
+                properties: {
+                  op: {
+                    type: 'string',
+                    description:
+                      '"move" | "resize" | "rotate" | "setStyle" | "setWrapMode" | "group" | "ungroup" | "delete" | "duplicate" | "bringFront" | "sendBack" | "centerH" | "centerV" | "addShape" | "addTextBox"',
+                  },
+                  targetId: { type: 'string' },
+                  targetIds: { type: 'array', items: { type: 'string' } },
+                  targetName: { type: 'string' },
+                  label: { type: 'string' },
+                  centerXMm: { type: 'number' },
+                  centerYMm: { type: 'number' },
+                  deltaXMm: { type: 'number' },
+                  deltaYMm: { type: 'number' },
+                  widthMm: { type: 'number' },
+                  heightMm: { type: 'number' },
+                  angle: { type: 'number' },
+                  opacity: { type: 'number' },
+                  fillColor: { type: 'string' },
+                  strokeColor: { type: 'string' },
+                  strokeWidthMm: { type: 'number' },
+                  cornerRadiusMm: { type: 'number' },
+                  wrapMode: {
+                    type: 'string',
+                    description: '"inline" | "square" | "tight" | "top-bottom" | "behind" | "in-front"',
+                  },
+                  shapeType: { type: 'string' },
+                  text: { type: 'string' },
+                  fontFamily: { type: 'string' },
+                  fontSizePt: { type: 'number' },
+                  color: { type: 'string' },
+                },
+                required: ['op'],
+              },
+            },
+            presentationActions: {
+              type: 'array',
+              description:
+                'Acciones diferenciadas de Presentaciones v9.0.0: updateElementProps (propiedades normales sin tocar animaciones), addAnimation, removeAnimations, setTransition, previewAnimation (temporal), toggleGhostFrame, focusChartCategories, setMorphData, upsertDataFlowVariable, addSmartCallout, createScene, generateComparisonSlide.',
+              items: {
+                type: 'object',
+                properties: {
+                  type: {
+                    type: 'string',
+                    description:
+                      '"updateElementProps" | "addAnimation" | "removeAnimations" | "setTransition" | "previewAnimation" | "toggleGhostFrame" | "focusChartCategories" | "setMorphData" | "upsertDataFlowVariable" | "addSmartCallout" | "createScene" | "generateComparisonSlide"',
+                  },
+                  enabled: { type: 'boolean' },
+                  targetElementId: { type: 'string' },
+                  categoryIndices: { type: 'array', items: { type: 'number' } },
+                  morphMode: { type: 'string' },
+                  name: { type: 'string' },
+                  formula: { type: 'string' },
+                  value: { type: 'string' },
+                  label: { type: 'string' },
+                  body: { type: 'string' },
+                  sceneCategory: { type: 'string' },
+                  presetId: { type: 'string' },
+                  transitionType: { type: 'string' },
+                  durationMs: { type: 'number' },
+                  color: { type: 'string' },
+                  fontFamily: { type: 'string' },
+                  fontSizePt: { type: 'number' },
+                  textAlign: { type: 'string' },
+                  plainText: { type: 'string' },
+                  fillColor: { type: 'string' },
+                  opacity: { type: 'number' },
+                },
+                required: ['type'],
+              },
+            },
+            screenplayActions: {
+              type: 'array',
+              description:
+                'Acciones semánticas para proyectos de tipo Guion: insertBlocks, updateBlock, renameCharacter, setSceneNote, setViewMode.',
+              items: {
+                type: 'object',
+                properties: {
+                  type: {
+                    type: 'string',
+                    description:
+                      '"insertBlocks" | "updateBlock" | "renameCharacter" | "setSceneNote" | "setViewMode"',
+                  },
+                  afterBlockId: { type: 'string' },
+                  targetBlockId: { type: 'string' },
+                  blockType: { type: 'string' },
+                  text: { type: 'string' },
+                  fromName: { type: 'string' },
+                  toName: { type: 'string' },
+                  viewMode: { type: 'string' },
+                  blocks: {
+                    type: 'array',
+                    items: {
+                      type: 'object',
+                      properties: {
+                        type: { type: 'string' },
+                        text: { type: 'string' },
+                      },
+                      required: ['type', 'text'],
+                    },
+                  },
+                },
+                required: ['type'],
               },
             },
           },
@@ -734,7 +906,7 @@ app.post('/api/helper/image-modify', async (req: Request, res: Response) => {
     const interaction = await ai.interactions.create({
       model: 'gemini-3.1-flash-lite-image',
       system_instruction:
-        'Eres el motor de modificación y edición gráfica por IA de Print App v8.5.0. Si el usuario pide cambiar un texto dentro de la imagen (ej. "cambia el texto a Mi Casa es roja"), reemplaza el texto de forma nítida respetando perspectiva, fuente y fondo original. Si pide cambiar un icono o zona, intégralo de manera natural.',
+        'Eres el motor de modificación y edición gráfica por IA de Print App v9.0.0. Si el usuario pide cambiar un texto dentro de la imagen (ej. "cambia el texto a Mi Casa es roja"), reemplaza el texto de forma nítida respetando perspectiva, fuente y fondo original. Si pide cambiar un icono o zona, intégralo de manera natural.',
       input: [
         {
           type: 'image',
@@ -788,8 +960,8 @@ app.post('/api/helper/document-summary', async (req: Request, res: Response) => 
       model: 'gemini-helium',
       system_instruction:
         language === 'en'
-          ? 'You are Print App v8.5.0 editorial assistant. Produce an executive summary, 3-5 key points, detected tone, and 3-5 grounded inline comments citing exact short quotes from the document with clear action tags like "AI extracted info here" or "AI thinks this could read better".'
-          : 'Eres el asistente editorial de Print App v8.5.0. Genera un resumen ejecutivo claro, 3 a 5 puntos clave, el tono del texto y 3 a 5 comentarios en línea con citas EXACTAS y cortas del documento y una etiqueta de acción natural (ej: "La IA sacó información de aquí", "La IA piensa que esto podría quedar mejor", "Buena idea destacada", "Vale la pena revisar").',
+          ? 'You are Print App v9.0.0 editorial assistant. Produce an executive summary, 3-5 key points, detected tone, and 3-5 grounded inline comments citing exact short quotes from the document with clear action tags like "AI extracted info here" or "AI thinks this could read better".'
+          : 'Eres el asistente editorial de Print App v9.0.0. Genera un resumen ejecutivo claro, 3 a 5 puntos clave, el tono del texto y 3 a 5 comentarios en línea con citas EXACTAS y cortas del documento y una etiqueta de acción natural (ej: "La IA sacó información de aquí", "La IA piensa que esto podría quedar mejor", "Buena idea destacada", "Vale la pena revisar").',
       input: `Página/Documento: ${pageTitle || 'Sin título'}\nContenido:\n${text}`,
       generation_config: { thinking_level: 'low' },
       store: false,
@@ -904,8 +1076,8 @@ app.post('/api/helper/companion-proactive', async (req: Request, res: Response) 
       model: 'gemini-helium',
       system_instruction:
         language === 'en'
-          ? 'You are Helper, a warm, upbeat friend working alongside the user in Print App v8.5.0. Give a brief, natural observation or question about their current page (max 2 sentences). Optionally suggest one short inline comment if allowComments is true. Never apply autonomous edits unless allowAutoEdit is true.'
-          : 'Eres Helper, un compañero y amigo cercano trabajando lado a lado con el usuario en Print App v8.5.0. Da un comentario corto, natural y genuino (máximo 2 frases) sobre lo que ves en la hoja (texto y/o captura visual), haz una pregunta útil o da tu opinión amigable. Si allowComments es true y hay una frase clara que destacar, puedes proponer un commentToLeave. Solo propón autonomousEdit si allowAutoEdit es true.',
+          ? 'You are Helper, a warm, upbeat friend working alongside the user in Print App v9.0.0. Give a brief, natural observation or question about their current page (max 2 sentences). Optionally suggest one short inline comment if allowComments is true. Never apply autonomous edits unless allowAutoEdit is true.'
+          : 'Eres Helper, un compañero y amigo cercano trabajando lado a lado con el usuario en Print App v9.0.0. Da un comentario corto, natural y genuino (máximo 2 frases) sobre lo que ves en la hoja (texto y/o captura visual), haz una pregunta útil o da tu opinión amigable. Si allowComments es true y hay una frase clara que destacar, puedes proponer un commentToLeave. Solo propón autonomousEdit si allowAutoEdit es true.',
       input: inputContent,
       generation_config: { thinking_level: 'low' },
       store: false,
@@ -964,8 +1136,8 @@ app.post('/api/helper/comment-reply', async (req: Request, res: Response) => {
       model: 'gemini-helium',
       system_instruction:
         language === 'en'
-          ? 'You are Helper commenting directly inside a margin comment thread in Print App v8.5.0. Give a crisp, friendly, helpful reply (2-3 sentences) referencing the quoted text.'
-          : 'Eres Helper respondiendo dentro de una burbuja de comentario al margen en Print App v8.5.0. Responde como un compañero amigable, concreto y útil (2-3 frases) haciendo referencia al texto citado.',
+          ? 'You are Helper commenting directly inside a margin comment thread in Print App v9.0.0. Give a crisp, friendly, helpful reply (2-3 sentences) referencing the quoted text.'
+          : 'Eres Helper respondiendo dentro de una burbuja de comentario al margen en Print App v9.0.0. Responde como un compañero amigable, concreto y útil (2-3 frases) haciendo referencia al texto citado.',
       input: JSON.stringify(
         {
           quotedText: quote || '',
@@ -993,6 +1165,144 @@ app.post('/api/helper/comment-reply', async (req: Request, res: Response) => {
     });
 
     const parsed = extractJsonObject(interaction.output_text || '{}');
+    res.json(parsed);
+  } catch (err) {
+    const info = extractGeminiError(err);
+    res.status(info.status).json({ error: info.message });
+  }
+});
+
+// 9. Natural Gemini 3.8 TTS (non-robotic voices via v1beta audioAi)
+app.post('/api/helper/tts', async (req: Request, res: Response) => {
+  if (!requireApiKey(res)) return;
+
+  try {
+    const {
+      text,
+      language = 'es',
+      gender = 'female',
+      voiceName,
+      expressive = false,
+      style,
+    } = req.body as {
+      text?: string;
+      language?: 'es' | 'en';
+      gender?: 'female' | 'male';
+      voiceName?: string;
+      expressive?: boolean;
+      style?: string;
+    };
+
+    const cleaned = (text || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+    if (!cleaned) {
+      res.status(400).json({ error: 'Texto vacío para síntesis de voz.' });
+      return;
+    }
+
+    const allowedVoices = new Set(['Kore', 'Zephyr', 'Puck', 'Charon', 'Fenrir']);
+    const defaultVoice = gender === 'male' ? 'Puck' : 'Zephyr';
+    const voice = voiceName && allowedVoices.has(voiceName) ? voiceName : defaultVoice;
+    const model = expressive ? 'gemini-3.8-flash-tts' : 'gemini-3.8-flash-lite-tts';
+    const locale = language === 'en' ? 'en-US' : 'es-MX';
+    const speechStyle =
+      typeof style === 'string' && style.trim()
+        ? style.trim()
+        : language === 'en'
+          ? 'Warm, relaxed, natural friend chatting casually on a voice call'
+          : 'Amigo cercano, cálido, natural y relajado hablando en llamada, sin tono robótico';
+
+    const interaction = await audioAi.interactions.create({
+      model,
+      input: [
+        {
+          type: 'text',
+          text: cleaned.slice(0, 1200),
+          annotations: [
+            {
+              type: 'speech_metadata',
+              style: speechStyle,
+            },
+          ],
+        },
+      ],
+      response_format: { type: 'audio' },
+      generation_config: {
+        speech_config: [
+          {
+            language: locale,
+            voice,
+          },
+        ],
+      },
+      store: false,
+    });
+
+    const audio = interaction.output_audio;
+    if (!audio?.data) {
+      res.status(502).json({ error: 'El modelo de voz no devolvió audio.' });
+      return;
+    }
+
+    res.json({
+      audioBase64: audio.data,
+      mimeType: audio.mime_type || 'audio/wav',
+      voice,
+      model,
+    });
+  } catch (err) {
+    const info = extractGeminiError(err);
+    res.status(info.status).json({ error: info.message });
+  }
+});
+
+// 10. v9.0.0 AI Presentation Generator (creates structured editable slides)
+app.post('/api/helper/presentation-generate', async (req: Request, res: Response) => {
+  if (!requireApiKey(res)) return;
+
+  try {
+    const { prompt, slideCount = 6, styleHint = 'editorial' } = req.body as {
+      prompt?: string;
+      slideCount?: number;
+      styleHint?: string;
+    };
+    const safePrompt = typeof prompt === 'string' ? prompt.trim().slice(0, 1200) : '';
+    if (!safePrompt) {
+      res.status(400).json({ error: 'Describe el tema de la presentación.' });
+      return;
+    }
+    const count = Math.max(3, Math.min(12, Number(slideCount) || 6));
+
+    const systemInstruction = `Eres un director de diseño de presentaciones profesionales.
+Genera únicamente un objeto JSON válido (sin markdown ni texto adicional) con esta estructura exacta:
+{
+  "title": "Título breve de la presentación",
+  "paletteId": "editorial-ivory" | "obsidian-cinema" | "swiss-slate" | "nordic-emerald" | "cobalt-tech" | "terracotta-studio",
+  "slides": [
+    {
+      "layout": "title" | "bullets" | "kpi" | "chart" | "timeline" | "closing",
+      "title": "Título conciso",
+      "subtitle": "Subtítulo breve opcional",
+      "bullets": ["Punto 1", "Punto 2", "Punto 3"],
+      "kpis": [{ "value": "+32%", "label": "Métrica", "detail": "Contexto breve" }],
+      "chart": { "kind": "column" | "bar" | "line" | "area" | "donut", "title": "Título del gráfico", "labels": ["Q1","Q2","Q3","Q4"], "values": [24,48,68,92] },
+      "transition": "morph" | "fade" | "slide" | "zoom" | "blur",
+      "speakerNotes": "Notas útiles para el orador."
+    }
+  ]
+}
+Usa español natural, datos coherentes, títulos cortos y genera exactamente ${count} diapositivas.`;
+
+    const interaction = await ai.interactions.create({
+      model: 'gemini-3.5-flash-lite',
+      input: `${systemInstruction}\n\nEstilo preferido: ${String(styleHint).slice(0, 40)}\nSolicitud del usuario: ${safePrompt}`,
+      store: false,
+    });
+
+    const parsed = extractJsonObject(interaction.output_text || '{}');
+    if (!parsed || !Array.isArray(parsed.slides) || parsed.slides.length === 0) {
+      res.status(502).json({ error: 'La IA no devolvió diapositivas válidas. Intenta reformular el tema.' });
+      return;
+    }
     res.json(parsed);
   } catch (err) {
     const info = extractGeminiError(err);

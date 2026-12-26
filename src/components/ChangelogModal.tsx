@@ -610,6 +610,7 @@ export const ChangelogModal: React.FC<ChangelogModalProps> = ({ onClose }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>('all');
   const [selectedEra, setSelectedEra] = useState<'all' | WikiMajorEraId>('7-8');
+  const [selectedSubVersion, setSelectedSubVersion] = useState<string>('9.0.0');
   const [activeDemo, setActiveDemo] = useState<WikiDemoId>('cv-gender');
   const [showMatrix, setShowMatrix] = useState(false);
   const labRef = useRef<HTMLDivElement | null>(null);
@@ -706,13 +707,24 @@ export const ChangelogModal: React.FC<ChangelogModalProps> = ({ onClose }) => {
     }, 40);
   };
 
+  const availableSubVersions = useMemo(() => {
+    if (selectedEra === 'all') return WIKI_RELEASES;
+    return WIKI_RELEASES.filter((r) => getReleaseMajorEra(r.version) === selectedEra);
+  }, [selectedEra]);
+
   const filteredEras = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return WIKI_MAJOR_ERAS.filter((era) =>
       selectedEra === 'all' ? true : era.id === selectedEra
     )
       .map((era) => {
-        const releases = WIKI_RELEASES.filter((rel) => getReleaseMajorEra(rel.version) === era.id)
+        const releases = WIKI_RELEASES.filter((rel) => {
+          if (getReleaseMajorEra(rel.version) !== era.id) return false;
+          if (!q && selectedSubVersion !== 'all' && rel.version !== selectedSubVersion) {
+            return false;
+          }
+          return true;
+        })
           .map((rel) => {
             const changes = rel.changes.filter((ch) => {
               if (categoryFilter !== 'all' && ch.category !== categoryFilter) {
@@ -738,7 +750,7 @@ export const ChangelogModal: React.FC<ChangelogModalProps> = ({ onClose }) => {
         return { ...era, releases };
       })
       .filter((e) => e.releases.length > 0);
-  }, [searchQuery, categoryFilter, selectedEra]);
+  }, [searchQuery, categoryFilter, selectedEra, selectedSubVersion]);
 
   const totalKarma = useMemo(() => {
     return LAYO_SOCIAL_POSTS.reduce((acc, p) => {
@@ -770,7 +782,7 @@ export const ChangelogModal: React.FC<ChangelogModalProps> = ({ onClose }) => {
                   Print App · Información y Actualizaciones
                 </h2>
                 <span className="hidden sm:inline text-[11px] font-mono layco-accent-text font-semibold">
-                  · v8.5.0
+                  · v9.0.0
                 </span>
               </div>
               <p className="text-[11px] text-slate-600 dark:text-zinc-400 truncate">
@@ -935,7 +947,7 @@ export const ChangelogModal: React.FC<ChangelogModalProps> = ({ onClose }) => {
                       ? `${CREATOR_PROFILE.name} · ${CREATOR_PROFILE.brand}`
                       : activeTab === 'app'
                         ? 'Print App · Estudio layCO'
-                        : 'Actualizaciones · v8.5.0'}
+                        : 'Actualizaciones · v9.0.0'}
                   </h1>
                   <p className="text-xs sm:text-sm text-white/85 max-w-2xl">
                     {activeTab === 'layo'
@@ -1070,7 +1082,7 @@ export const ChangelogModal: React.FC<ChangelogModalProps> = ({ onClose }) => {
                     Explora el historial completo de mejoras
                   </p>
                   <p className="text-xs text-slate-600 dark:text-zinc-400">
-                    Versión actual: <strong className="text-slate-900 dark:text-white font-mono">v8.5.0</strong> · Todos tus proyectos se guardan localmente en tu equipo.
+                    Versión actual: <strong className="text-slate-900 dark:text-white font-mono">v9.0.0</strong> · Todos tus proyectos se guardan localmente en tu equipo.
                   </p>
                 </div>
                 <button
@@ -1087,45 +1099,115 @@ export const ChangelogModal: React.FC<ChangelogModalProps> = ({ onClose }) => {
           {/* TAB 3: ACTUALIZACIONES (Grouped by Major Version Eras + Interactive Lab) */}
           {activeTab === 'actualizaciones' && (
             <div className="max-w-5xl mx-auto px-5 py-6 pb-12 space-y-5">
-              {/* Major Era Selector Tabs (e.g. 4.0.0 → 5.0.0 in one single unified group!) */}
-              <div className="rounded-2xl layco-card-grad border border-[var(--layco-border)] p-3.5 space-y-3">
+              {/* Cascading Wiki Version Selector: Major Era -> Sub-version */}
+              <div className="rounded-xl bg-white/80 dark:bg-[#111118] border border-[var(--layco-border)] p-4 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="text-xs font-bold text-slate-900 dark:text-white">
-                    Explorar por etapa mayor
+                  <div className="flex items-center gap-2 text-xs font-semibold text-slate-900 dark:text-white">
+                    <BookOpen className="w-4 h-4 layco-accent-text" />
+                    <span>Wiki de versiones</span>
+                    <span className="text-slate-400 dark:text-zinc-600">/</span>
+                    <span className="font-mono text-[11px] layco-accent-text">
+                      {selectedEra === 'all'
+                        ? 'Todas las ramas'
+                        : WIKI_MAJOR_ERAS.find((e) => e.id === selectedEra)?.rangeLabel ?? selectedEra}
+                    </span>
+                    {selectedSubVersion !== 'all' && (
+                      <>
+                        <span className="text-slate-400 dark:text-zinc-600">/</span>
+                        <span className="font-mono text-[11px] text-slate-600 dark:text-zinc-300">
+                          v{selectedSubVersion}
+                        </span>
+                      </>
+                    )}
                   </div>
-                  <div className="text-[11px] text-slate-500 dark:text-zinc-400">
-                    Todas las versiones intermedias reunidas dentro de cada salto
-                  </div>
+                  <span className="text-[11px] text-slate-500 dark:text-zinc-400">
+                    Elige una versión mayor y luego una sub-versión para leer su ficha
+                  </span>
                 </div>
-                <div className="flex items-center gap-1.5 flex-wrap">
+
+                {/* Cascading Dropdown Controls */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <label className="space-y-1">
+                    <span className="text-[10.5px] font-semibold uppercase tracking-wide text-slate-500 dark:text-zinc-400 block">
+                      1. Versión / Etapa mayor
+                    </span>
+                    <select
+                      value={selectedEra}
+                      onChange={(e) => {
+                        const nextEra = e.target.value as 'all' | WikiMajorEraId;
+                        setSelectedEra(nextEra);
+                        const matching =
+                          nextEra === 'all'
+                            ? WIKI_RELEASES
+                            : WIKI_RELEASES.filter((r) => getReleaseMajorEra(r.version) === nextEra);
+                        setSelectedSubVersion(matching[0]?.version ?? 'all');
+                        const eraObj = WIKI_MAJOR_ERAS.find((er) => er.id === nextEra);
+                        if (eraObj?.demoId) setActiveDemo(eraObj.demoId);
+                      }}
+                      className="w-full h-9 px-3 rounded-lg border border-[var(--layco-border)] bg-white dark:bg-[#171722] text-xs font-medium text-slate-900 dark:text-white focus:outline-none focus:border-[var(--layco-accent)]"
+                    >
+                      <option value="all">Todas las etapas ({WIKI_RELEASES.length} versiones)</option>
+                      {WIKI_MAJOR_ERAS.map((era) => {
+                        const count = WIKI_RELEASES.filter(
+                          (r) => getReleaseMajorEra(r.version) === era.id
+                        ).length;
+                        return (
+                          <option key={era.id} value={era.id}>
+                            {era.rangeLabel} — {era.title} ({count})
+                          </option>
+                        );
+                      })}
+                    </select>
+                  </label>
+
+                  <label className="space-y-1">
+                    <span className="text-[10.5px] font-semibold uppercase tracking-wide text-slate-500 dark:text-zinc-400 block">
+                      2. Sub-versión / Publicación
+                    </span>
+                    <select
+                      value={selectedSubVersion}
+                      onChange={(e) => setSelectedSubVersion(e.target.value)}
+                      className="w-full h-9 px-3 rounded-lg border border-[var(--layco-border)] bg-white dark:bg-[#171722] text-xs font-mono text-slate-900 dark:text-white focus:outline-none focus:border-[var(--layco-accent)]"
+                    >
+                      <option value="all">
+                        Ver todas las sub-versiones ({availableSubVersions.length})
+                      </option>
+                      {availableSubVersions.map((rel) => (
+                        <option key={rel.version} value={rel.version}>
+                          v{rel.version} · {rel.codename} ({rel.date})
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+
+                {/* Quick sub-version index chips */}
+                <div className="flex items-center gap-1.5 flex-wrap pt-1 border-t border-[var(--layco-border)]">
                   <button
                     type="button"
-                    onClick={() => setSelectedEra('all')}
-                    className={`h-8 px-3 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
-                      selectedEra === 'all' ? 'layco-accent-btn' : 'layco-neutral-btn'
+                    onClick={() => setSelectedSubVersion('all')}
+                    className={`h-7 px-2.5 rounded-md text-[11px] font-medium transition cursor-pointer ${
+                      selectedSubVersion === 'all'
+                        ? 'layco-pill-active'
+                        : 'text-slate-600 dark:text-zinc-400 hover:bg-black/5 dark:hover:bg-white/5 border border-[var(--layco-border)]'
                     }`}
                   >
-                    Todas las etapas
+                    Todas ({availableSubVersions.length})
                   </button>
-                  {WIKI_MAJOR_ERAS.map((era) => {
-                    const count = WIKI_RELEASES.filter(
-                      (r) => getReleaseMajorEra(r.version) === era.id
-                    ).length;
-                    const active = selectedEra === era.id;
+                  {availableSubVersions.map((rel) => {
+                    const active = selectedSubVersion === rel.version;
                     return (
                       <button
-                        key={era.id}
+                        key={rel.version}
                         type="button"
-                        onClick={() => {
-                          setSelectedEra(era.id);
-                          if (era.demoId) setActiveDemo(era.demoId);
-                        }}
-                        className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
-                          active ? 'layco-accent-btn shadow-xs' : 'layco-neutral-btn'
+                        onClick={() => setSelectedSubVersion(rel.version)}
+                        className={`h-7 px-2.5 rounded-md font-mono text-[11px] transition cursor-pointer ${
+                          active
+                            ? 'layco-accent-btn font-semibold'
+                            : 'text-slate-700 dark:text-zinc-300 border border-[var(--layco-border)] hover:bg-black/5 dark:hover:bg-white/5'
                         }`}
                       >
-                        <span className="font-mono">{era.rangeLabel}</span>
-                        <span className="opacity-70 text-[10.5px] font-normal">({count})</span>
+                        v{rel.version}
                       </button>
                     );
                   })}
@@ -1264,8 +1346,12 @@ export const ChangelogModal: React.FC<ChangelogModalProps> = ({ onClose }) => {
                         {era.releases.map((rel) => {
                           const releaseVoteId = `release-${rel.version.replace(/[^a-zA-Z0-9.-]/g, '-')}`;
                           const baseVotes =
-                            rel.version === '8.5.0'
-                              ? 312
+                            rel.version === '9.0.0'
+                              ? 412
+                              : rel.version === '8.10.2'
+                                ? 364
+                                : rel.version === '8.5.0'
+                                  ? 312
                               : rel.version === '7.5.25'
                                 ? 256
                                 : rel.version === '7.5.20'
@@ -1280,100 +1366,115 @@ export const ChangelogModal: React.FC<ChangelogModalProps> = ({ onClose }) => {
                           return (
                             <article
                               key={rel.version}
-                              className="rounded-2xl layco-card-grad border border-[var(--layco-border)] p-5 sm:p-6 space-y-4"
+                              className="rounded-xl bg-white/85 dark:bg-[#111118] border border-[var(--layco-border)] p-4 sm:p-5 flex gap-3.5 items-start"
                             >
-                              <div className="flex items-start justify-between gap-4 flex-wrap">
-                                <div className="space-y-1.5 max-w-3xl">
+                              {/* Reddit-style left vertical Vote Rail */}
+                              <VoteRail
+                                itemId={releaseVoteId}
+                                seedUpVotes={baseVotes}
+                                counts={voteCounts[releaseVoteId]}
+                                userVote={userVotes[releaseVoteId] ?? 0}
+                                busy={votingItemId === releaseVoteId}
+                                onVote={(id, v) => void handleVote(id, v)}
+                                orientation="vertical"
+                              />
+
+                              {/* Wiki Article Body */}
+                              <div className="flex-1 min-w-0 space-y-3.5">
+                                <header className="space-y-1.5 pb-3 border-b border-[var(--layco-border)]">
                                   <div className="flex items-center gap-2 flex-wrap text-xs">
+                                    <span className="text-[10.5px] font-mono text-slate-400 dark:text-zinc-500">
+                                      r/PrintApp · Wiki
+                                    </span>
+                                    <span aria-hidden="true" className="text-slate-300 dark:text-zinc-700">/</span>
                                     <span className="text-base font-mono font-bold text-slate-900 dark:text-white">
                                       v{rel.version}
                                     </span>
-                                    <span aria-hidden="true" className="text-slate-400 dark:text-zinc-600">·</span>
                                     <span className="font-semibold layco-accent-text">
                                       {rel.codename}
                                     </span>
-                                    <span aria-hidden="true" className="text-slate-400 dark:text-zinc-600">·</span>
                                     <span className="text-[11px] text-slate-500 dark:text-zinc-400 font-mono">
                                       {rel.date}
                                     </span>
                                     {rel.status === 'Actual' && (
-                                      <>
-                                        <span aria-hidden="true" className="text-slate-400 dark:text-zinc-600">·</span>
-                                        <span className="text-[11px] font-semibold layco-accent-text">
-                                          Versión actual
-                                        </span>
-                                      </>
+                                      <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 border border-emerald-500/25">
+                                        Actual
+                                      </span>
                                     )}
                                   </div>
-                                  {rel.creatorNote && (
-                                    <div className="mt-2 rounded-xl border border-[var(--layco-accent-border)] bg-[var(--layco-accent-soft)] px-4 py-3 text-xs sm:text-[13px] text-slate-800 dark:text-zinc-100 leading-relaxed">
-                                      <div className="text-[11px] font-semibold layco-accent-text mb-1">
-                                        Un mensaje directo de Layo
-                                      </div>
-                                      <p className="italic">“{rel.creatorNote}”</p>
-                                    </div>
-                                  )}
-                                  <p className="text-xs sm:text-sm text-slate-600 dark:text-zinc-300 leading-relaxed pt-1">
+                                  <p className="text-xs sm:text-[13px] text-slate-600 dark:text-zinc-300 leading-relaxed">
                                     {rel.summary}
                                   </p>
-                                </div>
+                                </header>
 
-                                <VoteRail
-                                  itemId={releaseVoteId}
-                                  seedUpVotes={baseVotes}
-                                  counts={voteCounts[releaseVoteId]}
-                                  userVote={userVotes[releaseVoteId] ?? 0}
-                                  busy={votingItemId === releaseVoteId}
-                                  onVote={(id, v) => void handleVote(id, v)}
-                                  orientation="horizontal"
-                                />
+                                {rel.creatorNote && (
+                                  <blockquote className="rounded-lg border-l-2 border-[var(--layco-accent)] bg-[var(--layco-accent-soft)] px-3.5 py-2.5 text-xs text-slate-800 dark:text-zinc-100 leading-relaxed">
+                                    <span className="text-[10.5px] font-semibold layco-accent-text block mb-0.5">
+                                      Nota de Layo
+                                    </span>
+                                    “{rel.creatorNote}”
+                                  </blockquote>
+                                )}
+
+                                {/* Wiki Structured Changes Table */}
+                                {rel.changes.length > 0 && (
+                                  <div className="overflow-x-auto rounded-lg border border-[var(--layco-border)]">
+                                    <table className="w-full text-left text-xs">
+                                      <thead className="bg-slate-50 dark:bg-[#171722] text-slate-600 dark:text-zinc-400 border-b border-[var(--layco-border)]">
+                                        <tr>
+                                          <th className="px-3 py-2 font-semibold w-24">Tipo</th>
+                                          <th className="px-3 py-2 font-semibold w-32">Módulo</th>
+                                          <th className="px-3 py-2 font-semibold">Detalle del cambio</th>
+                                        </tr>
+                                      </thead>
+                                      <tbody className="divide-y divide-[var(--layco-border)]">
+                                        {rel.changes.map((ch, idx) => (
+                                          <tr
+                                            key={`${rel.version}-${idx}`}
+                                            className="hover:bg-black/[0.02] dark:hover:bg-white/[0.02]"
+                                          >
+                                            <td className="px-3 py-2.5 align-top">
+                                              <span
+                                                className={`inline-block px-1.5 py-0.5 rounded text-[10px] font-semibold border ${CATEGORY_STYLES[ch.category]}`}
+                                              >
+                                                {CATEGORY_LABELS[ch.category]}
+                                              </span>
+                                            </td>
+                                            <td className="px-3 py-2.5 align-top font-medium text-slate-700 dark:text-zinc-300">
+                                              {ch.module}
+                                            </td>
+                                            <td className="px-3 py-2.5 align-top space-y-1">
+                                              <div className="flex items-start justify-between gap-2">
+                                                <span className="font-semibold text-slate-900 dark:text-white leading-snug">
+                                                  {ch.title}
+                                                </span>
+                                                {ch.demoId && (
+                                                  <button
+                                                    type="button"
+                                                    onClick={() => jumpToDemo(ch.demoId!)}
+                                                    className="inline-flex items-center gap-1 text-[10.5px] font-semibold layco-accent-text hover:underline cursor-pointer shrink-0"
+                                                  >
+                                                    <Play className="w-2.5 h-2.5" />
+                                                    <span>Probar</span>
+                                                  </button>
+                                                )}
+                                              </div>
+                                              <p className="text-[11.5px] text-slate-600 dark:text-zinc-300 leading-relaxed">
+                                                {ch.impact}
+                                              </p>
+                                              {ch.whyForYou && (
+                                                <p className="text-[11px] italic text-slate-500 dark:text-zinc-400">
+                                                  «{ch.whyForYou}»
+                                                </p>
+                                              )}
+                                            </td>
+                                          </tr>
+                                        ))}
+                                      </tbody>
+                                    </table>
+                                  </div>
+                                )}
                               </div>
-
-                              {rel.changes.length > 0 && (
-                                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
-                                  {rel.changes.map((ch, idx) => (
-                                    <div
-                                      key={`${rel.version}-${idx}`}
-                                      className="rounded-xl bg-black/[0.025] dark:bg-black/25 border border-[var(--layco-border)] p-4 flex flex-col justify-between gap-2.5"
-                                    >
-                                      <div className="space-y-2">
-                                        <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-zinc-400">
-                                          <div className="flex items-center gap-2 min-w-0">
-                                            <span
-                                              className={`px-2 py-0.5 rounded-md text-[10px] font-semibold border shrink-0 ${CATEGORY_STYLES[ch.category]}`}
-                                            >
-                                              {CATEGORY_LABELS[ch.category]}
-                                            </span>
-                                            <span aria-hidden="true">·</span>
-                                            <span className="font-medium truncate">{ch.module}</span>
-                                          </div>
-                                          {ch.demoId && (
-                                            <button
-                                              type="button"
-                                              onClick={() => jumpToDemo(ch.demoId!)}
-                                              className="inline-flex items-center gap-1 text-[11px] font-semibold layco-accent-text hover:underline cursor-pointer shrink-0"
-                                            >
-                                              <Play className="w-3 h-3" />
-                                              <span>Probar</span>
-                                            </button>
-                                          )}
-                                        </div>
-                                        <p className="text-xs sm:text-[13px] font-bold text-slate-900 dark:text-white leading-snug">
-                                          {ch.title}
-                                        </p>
-                                        <p className="text-[11.5px] text-slate-700 dark:text-zinc-300 leading-relaxed">
-                                          {ch.whyForYou ? `«${ch.whyForYou}»` : ch.impact}
-                                        </p>
-                                      </div>
-                                      {ch.whyForYou && (
-                                        <p className="text-[11px] text-slate-500 dark:text-zinc-400 leading-relaxed pt-1.5 border-t border-[var(--layco-border)]">
-                                          {ch.impact}
-                                        </p>
-                                      )}
-                                    </div>
-                                  ))}
-                                </div>
-                              )}
                             </article>
                           );
                         })}

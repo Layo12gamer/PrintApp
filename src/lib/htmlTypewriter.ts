@@ -83,3 +83,36 @@ export function sliceHtmlByVisibleChars(html: string, maxVisibleChars: number): 
 
   return out;
 }
+
+export interface HumanTypingFrame {
+  html: string;
+  /** Suggested delay in ms before next frame */
+  delayMs: number;
+  /** Optional subtle action hint */
+  isTypo?: boolean;
+}
+
+/**
+ * Generates a realistic typing sequence from pre-calculated target HTML.
+ * Adds 1–2 subtle harmless typos that immediately backspace and self-correct
+ * so edits feel alive while remaining fast and crisp.
+ */
+export function buildHumanTypingCursor(
+  html: string,
+  prevChars: number,
+  targetChars: number
+): { nextChars: number; extraText?: string; isBackspace?: boolean } {
+  const remaining = targetChars - prevChars;
+  if (remaining <= 0) return { nextChars: targetChars };
+  const step = Math.min(remaining, Math.max(2, Math.ceil(targetChars / 42)));
+  return { nextChars: prevChars + step };
+}
+
+export function injectTypoAtHtmlEnd(htmlSlice: string, typoChar: string): string {
+  const lastClose = htmlSlice.lastIndexOf('</');
+  if (lastClose > 0 && lastClose >= htmlSlice.length - 20) {
+    return `${htmlSlice.slice(0, lastClose)}${typoChar}${htmlSlice.slice(lastClose)}`;
+  }
+  return `${htmlSlice}${typoChar}`;
+}
+

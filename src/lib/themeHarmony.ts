@@ -154,8 +154,142 @@ export interface DerivedThemeCssVars {
   scrollThumb: string;
 }
 
+export type BaseThemePresetId =
+  | 'diurno'
+  | 'obsidian'
+  | 'papel'
+  | 'pizarra'
+  | 'bosque'
+  | 'medianoche';
+
+export interface BaseThemeMeta {
+  id: BaseThemePresetId;
+  label: string;
+  description: string;
+  isDark: boolean;
+  swatchBg: string;
+  swatchSurface: string;
+  swatchAccent: string;
+  bgFrom: string;
+  bgTo: string;
+  panelBase: string;
+  panelBottom: string;
+  cardBase: string;
+  cardBottom: string;
+  borderHex: string;
+}
+
+export const BASE_THEMES: BaseThemeMeta[] = [
+  {
+    id: 'diurno',
+    label: 'Diurno',
+    description: 'Blanco limpio y luminoso para trabajar con luz natural.',
+    isDark: false,
+    swatchBg: '#F4F6FA',
+    swatchSurface: '#FFFFFF',
+    swatchAccent: '#4F46E5',
+    bgFrom: '#F7F8FC',
+    bgTo: '#EAEEF7',
+    panelBase: '#FFFFFF',
+    panelBottom: '#F5F7FB',
+    cardBase: '#FFFFFF',
+    cardBottom: '#FAFBFD',
+    borderHex: '#DFE4EE',
+  },
+  {
+    id: 'papel',
+    label: 'Papel',
+    description: 'Crema editorial cálido, cómodo para lectura e impresión.',
+    isDark: false,
+    swatchBg: '#F5F0E6',
+    swatchSurface: '#FCF9F2',
+    swatchAccent: '#8B5E3C',
+    bgFrom: '#F7F3EA',
+    bgTo: '#EBE2D2',
+    panelBase: '#FCF9F2',
+    panelBottom: '#F3EDE1',
+    cardBase: '#FFFCF6',
+    cardBottom: '#F6F1E6',
+    borderHex: '#DED5C5',
+  },
+  {
+    id: 'obsidian',
+    label: 'Obsidian',
+    description: 'Oscuro profundo con matiz sutil violeta para largas sesiones.',
+    isDark: true,
+    swatchBg: '#09070F',
+    swatchSurface: '#151220',
+    swatchAccent: '#7C3AED',
+    bgFrom: '#07050D',
+    bgTo: '#241242',
+    panelBase: '#12101B',
+    panelBottom: '#0B0912',
+    cardBase: '#161322',
+    cardBottom: '#100D18',
+    borderHex: '#352E4A',
+  },
+  {
+    id: 'pizarra',
+    label: 'Pizarra',
+    description: 'Gris azulado arquitectónico, serio y equilibrado.',
+    isDark: true,
+    swatchBg: '#0F141B',
+    swatchSurface: '#1A222D',
+    swatchAccent: '#3B82F6',
+    bgFrom: '#0E131A',
+    bgTo: '#1A2535',
+    panelBase: '#141B24',
+    panelBottom: '#0F151D',
+    cardBase: '#19222D',
+    cardBottom: '#131A23',
+    borderHex: '#2A384A',
+  },
+  {
+    id: 'bosque',
+    label: 'Bosque',
+    description: 'Verde pino oscuro y sereno con alto descanso visual.',
+    isDark: true,
+    swatchBg: '#0B1411',
+    swatchSurface: '#14221D',
+    swatchAccent: '#10B981',
+    bgFrom: '#09120F',
+    bgTo: '#122A22',
+    panelBase: '#101C18',
+    panelBottom: '#0B1411',
+    cardBase: '#14231E',
+    cardBottom: '#0F1B17',
+    borderHex: '#223B32',
+  },
+  {
+    id: 'medianoche',
+    label: 'Medianoche',
+    description: 'Negro puro tipo OLED con bordes nítidos y cero distracción.',
+    isDark: true,
+    swatchBg: '#030304',
+    swatchSurface: '#111114',
+    swatchAccent: '#E4E4E7',
+    bgFrom: '#020203',
+    bgTo: '#121216',
+    panelBase: '#0A0A0D',
+    panelBottom: '#050507',
+    cardBase: '#101014',
+    cardBottom: '#0B0B0E',
+    borderHex: '#24242B',
+  },
+];
+
+export function resolveBaseThemeMeta(
+  baseTheme?: BaseThemePresetId,
+  themeMode?: 'light' | 'dark'
+): BaseThemeMeta {
+  const found = baseTheme ? BASE_THEMES.find((t) => t.id === baseTheme) : undefined;
+  if (found) return found;
+  return BASE_THEMES.find((t) => t.id === (themeMode === 'dark' ? 'obsidian' : 'diurno'))!;
+}
+
 export function deriveThemeVars(params: {
   isDark: boolean;
+  baseTheme?: BaseThemePresetId;
   accentColor: string;
   accentGradientTo: string;
   accentType: 'solid' | 'gradient';
@@ -168,8 +302,10 @@ export function deriveThemeVars(params: {
   customBgTo?: string;
   bgIntensity: number;
 }): DerivedThemeCssVars {
-  const { isDark, accentType, bgPreset, bgIntensity } = params;
-  const accent = normalizeHex(params.accentColor, '#6D28D9');
+  const { accentType, bgPreset, bgIntensity } = params;
+  const baseMeta = resolveBaseThemeMeta(params.baseTheme, params.isDark ? 'dark' : 'light');
+  const isDark = baseMeta.isDark;
+  const accent = normalizeHex(params.accentColor, baseMeta.swatchAccent);
   const accent2 =
     accentType === 'gradient'
       ? normalizeHex(params.accentGradientTo || accent, accent)
@@ -281,27 +417,33 @@ export function deriveThemeVars(params: {
     ],
   };
 
+  const isDefaultBg =
+    !bgPreset ||
+    bgPreset === (isDark ? 'obsidian-purple' : 'obsidian-purple');
+
   const [bgFrom, bgTo] =
-    (isDark ? presetMapDark : presetMapLight)[bgPreset] ||
-    (isDark ? presetMapDark['obsidian-purple'] : presetMapLight['obsidian-purple']);
+    params.baseTheme && isDefaultBg && bgPreset !== 'custom' && bgPreset !== 'follow-accent'
+      ? [baseMeta.bgFrom, baseMeta.bgTo]
+      : (isDark ? presetMapDark : presetMapLight)[bgPreset] || [baseMeta.bgFrom, baseMeta.bgTo];
 
   // CRITICAL: Derive neutral structural surfaces (panels, cards, buttons, borders)
-  // from the active gradient hue so purple NEVER mixes into yellow/orange/cyan/graphite!
+  // from the active base theme / gradient hue so themes stay crisp and cohesive.
   const bgToHsl = rgbToHsl(hexToRgb(bgTo));
   const surfaceHue = bgToHsl.s < 8 ? accentHsl.h : bgToHsl.h;
-  const surfaceIsNeutral = bgToHsl.s < 10 && isLowSat;
-  const darkSat = surfaceIsNeutral ? 4 : bgToHsl.h >= 12 && bgToHsl.h <= 68 ? 14 : 18;
-  const lightSat = surfaceIsNeutral ? 8 : bgToHsl.h >= 12 && bgToHsl.h <= 68 ? 24 : 20;
+  const surfaceIsNeutral = params.baseTheme === 'medianoche' || (bgToHsl.s < 10 && isLowSat);
+  const darkSat = surfaceIsNeutral ? 3 : bgToHsl.h >= 12 && bgToHsl.h <= 68 ? 14 : 18;
+  const lightSat = params.baseTheme === 'papel' ? 28 : surfaceIsNeutral ? 8 : bgToHsl.h >= 12 && bgToHsl.h <= 68 ? 24 : 20;
 
   if (isDark) {
-    const panelBase = hslToHex({ h: surfaceHue, s: darkSat, l: 9.5 });
-    const panelBottom = hslToHex({ h: surfaceHue, s: Math.min(22, darkSat + 3), l: 6.5 });
-    const cardBase = hslToHex({ h: surfaceHue, s: darkSat, l: 11.5 });
-    const cardBottom = hslToHex({ h: surfaceHue, s: Math.min(20, darkSat + 2), l: 8.5 });
-    const neutralTop = hslToHex({ h: surfaceHue, s: darkSat, l: 16 });
-    const neutralBottom = hslToHex({ h: surfaceHue, s: darkSat, l: 11.5 });
-    const neutralHoverTop = hslToHex({ h: surfaceHue, s: Math.min(26, darkSat + 6), l: 21 });
-    const neutralHoverBottom = hslToHex({ h: surfaceHue, s: darkSat, l: 15 });
+    const useExactBase = Boolean(params.baseTheme && bgPreset !== 'custom' && bgPreset !== 'follow-accent');
+    const panelBase = useExactBase ? baseMeta.panelBase : hslToHex({ h: surfaceHue, s: darkSat, l: 9.5 });
+    const panelBottom = useExactBase ? baseMeta.panelBottom : hslToHex({ h: surfaceHue, s: Math.min(22, darkSat + 3), l: 6.5 });
+    const cardBase = useExactBase ? baseMeta.cardBase : hslToHex({ h: surfaceHue, s: darkSat, l: 11.5 });
+    const cardBottom = useExactBase ? baseMeta.cardBottom : hslToHex({ h: surfaceHue, s: Math.min(20, darkSat + 2), l: 8.5 });
+    const neutralTop = hslToHex({ h: surfaceHue, s: darkSat, l: params.baseTheme === 'medianoche' ? 12 : 16 });
+    const neutralBottom = hslToHex({ h: surfaceHue, s: darkSat, l: params.baseTheme === 'medianoche' ? 8 : 11.5 });
+    const neutralHoverTop = hslToHex({ h: surfaceHue, s: Math.min(26, darkSat + 6), l: params.baseTheme === 'medianoche' ? 16 : 21 });
+    const neutralHoverBottom = hslToHex({ h: surfaceHue, s: darkSat, l: params.baseTheme === 'medianoche' ? 11 : 15 });
     const borderRgb = hslToHex({ h: surfaceHue, s: Math.min(34, darkSat + 16), l: 78 });
     const neutralText = surfaceIsNeutral ? '#F3F4F6' : hslToHex({ h: surfaceHue, s: 22, l: 94 });
     const scrollThumb = hslToHex({ h: surfaceHue, s: Math.min(30, darkSat + 10), l: 26 });
@@ -341,17 +483,18 @@ export function deriveThemeVars(params: {
     };
   }
 
-  // Light (Diurno) harmonious derivation
-  const panelBase = hslToHex({ h: surfaceHue, s: lightSat, l: 99 });
-  const panelBottom = hslToHex({ h: surfaceHue, s: lightSat, l: 95.5 });
-  const cardBase = '#FFFFFF';
-  const cardBottom = hslToHex({ h: surfaceHue, s: lightSat, l: 97.5 });
-  const neutralTop = '#FFFFFF';
-  const neutralBottom = hslToHex({ h: surfaceHue, s: lightSat, l: 95 });
-  const neutralHoverTop = hslToHex({ h: surfaceHue, s: lightSat, l: 98.5 });
-  const neutralHoverBottom = hslToHex({ h: surfaceHue, s: Math.min(34, lightSat + 8), l: 92 });
-  const neutralBorder = hslToHex({ h: surfaceHue, s: Math.min(26, lightSat + 2), l: 84 });
-  const border = hslToHex({ h: surfaceHue, s: Math.min(22, lightSat), l: 87 });
+  // Light (Diurno / Papel) harmonious derivation
+  const useExactLightBase = Boolean(params.baseTheme && bgPreset !== 'custom' && bgPreset !== 'follow-accent');
+  const panelBase = useExactLightBase ? baseMeta.panelBase : hslToHex({ h: surfaceHue, s: lightSat, l: 99 });
+  const panelBottom = useExactLightBase ? baseMeta.panelBottom : hslToHex({ h: surfaceHue, s: lightSat, l: 95.5 });
+  const cardBase = useExactLightBase ? baseMeta.cardBase : '#FFFFFF';
+  const cardBottom = useExactLightBase ? baseMeta.cardBottom : hslToHex({ h: surfaceHue, s: lightSat, l: 97.5 });
+  const neutralTop = useExactLightBase ? baseMeta.cardBase : '#FFFFFF';
+  const neutralBottom = useExactLightBase ? baseMeta.panelBottom : hslToHex({ h: surfaceHue, s: lightSat, l: 95 });
+  const neutralHoverTop = useExactLightBase ? baseMeta.cardBase : hslToHex({ h: surfaceHue, s: lightSat, l: 98.5 });
+  const neutralHoverBottom = useExactLightBase ? baseMeta.bgTo : hslToHex({ h: surfaceHue, s: Math.min(34, lightSat + 8), l: 92 });
+  const neutralBorder = useExactLightBase ? baseMeta.borderHex : hslToHex({ h: surfaceHue, s: Math.min(26, lightSat + 2), l: 84 });
+  const border = useExactLightBase ? baseMeta.borderHex : hslToHex({ h: surfaceHue, s: Math.min(22, lightSat), l: 87 });
   const scrollThumb = hslToHex({ h: surfaceHue, s: Math.min(24, lightSat + 2), l: 78 });
 
   return {

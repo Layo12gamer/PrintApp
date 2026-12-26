@@ -1,3 +1,150 @@
+## 2026-12-26 — Nuevo Tipo de Proyecto GUION (Motor de Screenplay estilo Trelby) y Corrección de Renderizado de Texto en Presentaciones
+
+- **Goal:** (1) Fix the root cause causing text boxes not to render inside the active Presentation slide editor (`PresentationCanvasStage.tsx`) while appearing in previews, and (2) introduce a full third project modality (**Guion / Screenplay**) with a Trelby-inspired semantic screenplay engine, pagination, navigation, analytics, version comparison, templates, specialized import/export, and AI integration without disrupting Documents or Presentations.
+- **Key changes:**
+  1. **Presentation Text Rendering Unification (`src/components/SlideElementVisual.tsx`, `src/components/PresentationCanvasStage.tsx`, `src/components/PageSheetRenderer.tsx`, `src/lib/motionEngine.ts`, `src/lib/presentationTextHelpers.ts`, `src/components/MotionTimelineDock.tsx`):**
+     - Extracted canonical `SlideElementVisual` sharing the exact `96 / 25.4 px/mm` scale and sanitized CSS typography helpers across both the interactive editor stage and previews.
+     - Fixed unescaped double quotes inside inline `font-family` attributes and enforced strict static edit-mode gating (`effectiveTimeMs = null`, clearing playback state when stopping/closing the timeline).
+  2. **Project Modality & Screenplay Data Model (`src/types/print.ts`, `src/lib/db.ts`, `index.html`, `src/components/ProjectTypeChooser.tsx`, `src/components/ProjectsDashboard.tsx`, `src/App.tsx`):**
+     - Extended `ProjectType` to `'document' | 'presentation' | 'screenplay'`, added `ScreenplayDocument` & snapshot `screenplay?: ScreenplayDocument` support in `ProjectVersionSnapshot`, preserved IndexedDB `DB_VERSION = 4` backwards compatibility via `inferProjectType`, and loaded Google Font **Courier Prime** in `index.html`.
+     - Added the **Guion** card, **Guion en blanco** launcher, and `'screenplays'` template filter/gallery in `ProjectTypeChooser.tsx`, plus `'screenplay'` filter tabs, miniature script previews, and badges in `ProjectsDashboard.tsx`.
+  3. **Trelby-Inspired Screenplay Engine, Pagination & Analytics (`src/lib/screenplayEngine.ts`, `src/lib/screenplayPagination.ts`, `src/lib/screenplayAnalytics.ts`, `src/lib/screenplayDiff.ts`):**
+     - Implemented 9 semantic block types (`scene`, `action`, `character`, `dialogue`, `parenthetical`, `transition`, `shot`, `act`, `note`), 8 industry presets (Cine, TV, Cortometraje, Animación, Documental, Videojuego, Publicidad, Personalizado), configurable `Enter`/`Tab` flow, `Ctrl+1..9` shortcuts, automatic `INT.`/`EXT.`/transition/`(` detection, inline autocomplete, and Levenshtein character-spelling inconsistency detection.
+     - Added deterministic Letter/A4 pagination (`1/8` scene length calculation, orphan Scene/Character protection, `(MÁS)`/`(CONT'D)` dialogue splits), full report metrics & charts, structural script checker, and LCS version diff comparator.
+  4. **Screenplay Studio UI, Templates, Specialized I/O & AI (`src/components/Screenplay*.tsx`, `src/lib/screenplayFormats.ts`, `src/lib/screenplayTemplates.ts`, `src/components/HelperPanel.tsx`, `server.ts`):**
+     - Built dedicated Screenplay header, 10-tab ribbon, left navigator (scenes drag-reorder/bookmark/renumber, characters, acts, notes), multi-mode canvas (`pages`, `continuous`, `draft`, `fullscreen`), right contextual inspector, Reports/Checker/Compare modals, Settings/Import/Export modals, and 10 screenplay templates + blank script.
+     - Added FDX / Fountain / TXT import and vector PDF (`pdf-lib`), TXT, Fountain, FDX, RTF, and HTML export, plus screenplay-aware `/api/helper/chat` `screenplayActions` and `HelperPanel` support.
+- **Files added:** `src/components/SlideElementVisual.tsx`, `src/lib/screenplayEngine.ts`, `src/lib/screenplayPagination.ts`, `src/lib/screenplayAnalytics.ts`, `src/lib/screenplayDiff.ts`, `src/lib/screenplayFormats.ts`, `src/lib/screenplayTemplates.ts`, `src/components/ScreenplayEditor.tsx`, `src/components/ScreenplayEditorHeader.tsx`, `src/components/ScreenplayRibbon.tsx`, `src/components/ScreenplayNavSidebar.tsx`, `src/components/ScreenplayCanvas.tsx`, `src/components/ScreenplayInspector.tsx`, `src/components/ScreenplayAnalyticsModals.tsx`, `src/components/ScreenplayIoModals.tsx`.
+- **Files updated:** `index.html`, `src/types/print.ts`, `src/lib/db.ts`, `src/lib/motionEngine.ts`, `src/lib/presentationTextHelpers.ts`, `src/components/PageSheetRenderer.tsx`, `src/components/PresentationCanvasStage.tsx`, `src/components/MotionTimelineDock.tsx`, `src/components/ProjectTypeChooser.tsx`, `src/components/ProjectsDashboard.tsx`, `src/components/HelperPanel.tsx`, `server.ts`, `src/App.tsx`, `docs/PROJECT_CONTEXT.md`, `docs/AI_CHANGELOG.md`.
+- **Fixes verified during build/lint/runtime check:**
+  - `src/components/ScreenplayEditorHeader.tsx`: corrected `PrintAppBrandLogo` import to `./icons/PrintAppIcons` and widened `saveState` union type.
+  - `src/components/ScreenplayEditor.tsx`: widened `saveState` prop and removed duplicate literal keys in `onUpdateSceneNote`.
+  - `src/App.tsx` & `src/components/HelperPanel.tsx`: synced `screenplayActiveBlockId` on project open, restored `snapshot.screenplay` in `handleRestoreVersionSnapshot`, and added screenplay support to Helper summary extraction and empty-chat starter prompts.
+- **Tests run:**
+  - `compile_applet` (`vite build`) and `lint_applet` (`tsc --noEmit`) — passed with zero errors.
+  - Pure-TS Node/tsx runtime check (`npx tsx -e ...`) verifying 10 screenplay templates, blank script creation, deterministic pagination, Fountain round-trip, FDX/RTF/HTML/TXT/PDF (`pdf-lib`, 2441 B) export, audit checker, character rename, and LCS diff — passed cleanly. (`importFdxScreenplay` relies on browser `DOMParser` and should be smoke-tested interactively in browser UI along with FDX upload, Presentation text editing, and Helper screenplay actions.)
+- **Remaining work:** Push and run the Windows GitHub Actions release workflow when publishing a desktop build; interactively smoke-test screenplay typing/FDX import and Presentation text editing in the running browser app.
+
+---
+
+## 2026-12-26 — Separación de Propiedades Normales vs Animación, Controlador de Previsualización Independiente, Herramientas Visuales y Galerías
+
+- **Goal:** Ensure editing normal object/text properties never interferes with animations, keep objects static by default during editing, provide an independent non-destructive Animation Preview controller, add visual selection/drawing tools in the Presentation ribbon/canvas, organize transitions/animations into searchable galleries, and keep Helper AI presentation actions separated by category.
+- **Key changes:**
+  1. **Strict Separation of Normal Properties vs Animation & Layers (`src/components/PresentationObjectInspector.tsx`, `src/lib/presentationTextHelpers.ts`):**
+     - Split the right inspector into 3 clear tabs (**Propiedades**, **Animación**, **Capas**) with a live status banner indicating safe Edit vs Preview mode.
+     - Normal **Propiedades** cover object-specific controls (rich text styling + Find & Replace + container fill/radius, image/WarpStudio, shape solid/gradient/stroke/radius, icon tint, Bézier drawing stroke/fill, chart DataFlow/FocusPoint, infographic items, video/audio, transform/flip/align/group) without creating or mutating animations.
+     - Text helpers normalize style patches, preserve styling on plain-text replacement, and perform HTML-safe Find & Replace (`extractTextStyle`, `applyTextStylePatch`, `replacePlainTextPreservingStyle`, `findAndReplaceInTextHtml`).
+  2. **Independent Non-Destructive Animation Preview (`src/App.tsx`, `src/components/PresentationCanvasStage.tsx`, `src/components/PresentationObjectInspector.tsx`):**
+     - Objects always remain static at base transforms/opacity until explicitly played or scrubbed (`playbackTimeMs`, `previewState`, or temporary `previewPreset`).
+     - Added `requestAnimationFrame` preview loop (`presPreview`) with **Play / Pause / Stop / Restart**, **Loop**, speed selector (`0.5x`–`2x`), scrub timeline, "Reproducir secuencia completa", and automatic cleanup on slide/view switches.
+  3. **Upgraded Ribbon, Visual Canvas Tools & Searchable Galleries (`src/components/PresentationRibbon.tsx`, `src/components/PresentationCanvasStage.tsx`, `src/components/PresentationGalleries.tsx`, `src/App.tsx`):**
+     - Added `Seleccionar (V)`, `Lazo (L)` (`Reemplazar / Añadir / Restar`), `Pluma Bézier (P)` (node drag handles & close shape into centered `VectorPathNode` mm paths), `Cubeta (G)`, `Texto (T)`, `Mano (H)`, and `Zoom (Z)` canvas interactions, plus contextual text bar and Insert popovers (Shapes, SVG Icons, editable 3×3 grouped Tables, Charts, Infographics, Images, SVG upload).
+     - Replaced `TransitionLibraryPanel` dialog mount in `App.tsx` with `TransitionsGalleryModal` and added `AnimationsGalleryModal` with categorized tabs, search, live non-destructive preset preview, and explicit apply.
+  4. **Format-Separated Helper AI Actions (`server.ts`, `src/App.tsx`):**
+     - Extended presentation AI actions (`updateElementProps`, `addAnimation`, `removeAnimations`, `setTransition`, `previewAnimation`) with explicit separation rules so property edits preserve animations.
+- **Files added:** `src/lib/presentationTextHelpers.ts`, `src/components/PresentationGalleries.tsx`, `src/components/PresentationObjectInspector.tsx`.
+- **Files updated:** `src/components/PresentationRibbon.tsx`, `src/components/PresentationCanvasStage.tsx`, `server.ts`, `src/App.tsx`, `docs/PROJECT_CONTEXT.md`, `docs/AI_CHANGELOG.md`.
+- **Fixes verified during typecheck:**
+  - `src/App.tsx`: added `'solid' as const` narrowing in `updateElementProps` AI handler.
+  - `src/components/PresentationCanvasStage.tsx`: normalized committed Bézier pen nodes to center-relative `VectorPathNode` millimeter coordinates (`xMm`, `yMm`, `inXMm`, `inYMm`, `outXMm`, `outYMm`).
+  - `src/components/PresentationGalleries.tsx`: added `keyframe` category badge/label entries to satisfy `Record<AnimationCategory, string>`.
+  - `src/components/PresentationObjectInspector.tsx`: fixed `DataFlowEvaluationResult` import, `NonNullable<PageElement['kind']>` indexing, `prefs.smartGuides`, and `FillStyle.secondaryColor`.
+- **Tests run:** `compile_applet` (`vite build`) and `lint_applet` (`tsc --noEmit`) — both passed with zero errors.
+- **Remaining work:** Push and run the Windows GitHub Actions release workflow when publishing a desktop build; manually smoke-test the presentation tools (lasso, pen, bucket, preview loop, galleries) in the browser UI.
+
+---
+
+## 2026-12-26 — Expansión 9.0.0 (GhostFrame, DataFlow, FocusPoint, MorphData & Ecosistema) + Rediseño Completo de UI/UX del Editor de Presentaciones
+
+- **Goal:** (1) Implement the connected v9.0.0 Presentation Motion & Data ecosystem (11 systems sharing undo/redo, persistence, and Helper AI actions) and (2) completely reorganize the Presentation Editor UI/UX for clarity, unified faithful rendering, direct manipulation, separated Zoom/Pan, and safe navigation/timeline defaults.
+- **Key changes:**
+  1. **11 Connected Presentation Systems (`src/types/print.ts`, `src/lib/dataFlowEngine.ts`, `src/lib/motionEcosystemEngine.ts`, `src/components/EcosystemRenderers.tsx`, `src/components/DataFlowStudioModal.tsx`, `src/components/WarpStudioOverlay.tsx`, `src/components/EcosystemPanels.tsx`, `src/components/ChartInfographicElement.tsx`, `src/components/PageSheetRenderer.tsx`, `server.ts`, `src/App.tsx`):**
+     - **GhostFrame** (onion skin with customizable shortcut default `Shift+O`).
+     - **DataFlow** (safe recursive-descent formula parser with zero `eval`/`new Function`, dependency graph, circular dependency detection, per-slide overrides, CSV/JSZip-XLSX/JSON import, `{{Variable}}` template resolution, chart binding).
+     - **FocusPoint** (up to 3 simultaneous focused chart categories, right-click `"Concentrar (FocusPoint)"`, separation/scale/glow/outline/dimmed rest/percent/note, progressive reveal in Presentation Player).
+     - **MorphData** (continuous chart state interpolation across slides/modes).
+     - **WarpStudio** (non-destructive Canvas 2D triangular mesh warp, 2×2/3×3/4×4 grid, draggable nodes, presets, animated keyframes).
+     - **LayerSync**, **DataMotion**, **SmartCallout**, **SceneFlow**, **SnapMotion** (JSON import/export), and **Visual Data Lab** (delta comparison & 1-click comparison slide generator).
+     - Extended `/api/helper/chat` with `presentationActions` applied via `applyPresentationAiActions` in `src/App.tsx`.
+  2. **Presentation Editor UI/UX Redesign (`src/components/PresentationRibbon.tsx`, `src/components/PresentationCanvasStage.tsx`, `src/components/SlidePanel.tsx`, `src/components/PresentationSettingsModal.tsx`, `src/App.tsx`):**
+     - Consolidated **11-tab ribbon** (`Archivo`, `Inicio`, `Insertar`, `Diseño`, `Transiciones`, `Animaciones`, `Motion`, `Presentación`, `Revisar`, `Vista`, `Configuración`) with uniform Lucide icons (`strokeWidth={1.75}`) and zero duplicate toolbar clutter.
+     - **Unified faithful rendering** inside `PresentationCanvasStage.tsx` reusing exported primitives from `PageSheetRenderer.tsx` (`buildPageBackgroundCss`, `ShapeCanvasVisual`, `DrawingCanvasVisual`, `CroppedImageVisual`), real IndexedDB image blob loading, `VECTOR_ICONS` SVG rendering, `WarpImageView`, `SmartCalloutLayer`, and `ChartElementView`.
+     - **Direct manipulation:** multi-select (`Shift`/`Ctrl`/`Cmd`), group drag, 4-corner resize handles, rotation handle, smart alignment guides, grid/snap, group/ungroup, align/distribute, duplicate, lock/unlock, layer z-order.
+     - **Zoom & Pan separation:** bottom status bar (`-`, editable `%`, `+`, `100%`, `Ajustar`, `Ancho`, Hand/Pan tool + Spacebar & middle-mouse pan).
+     - **Centralized Settings & Safe Defaults (`AppSettings.presentationPrefs`):** `wheelSlideNavEnabled: false` (**mouse wheel does NOT switch slides by default**) and `timelineVisible: false` (**Timeline hidden by default, reserving zero space until opened manually**).
+     - **Upgraded `SlidePanel`:** collapsible filmstrip, smooth Drag & Drop blue insertion line indicator, multi-select group reorder, copy/paste slides, duplicate/hide/delete/sections.
+- **Files added:** `src/lib/dataFlowEngine.ts`, `src/lib/motionEcosystemEngine.ts`, `src/components/EcosystemRenderers.tsx`, `src/components/DataFlowStudioModal.tsx`, `src/components/WarpStudioOverlay.tsx`, `src/components/EcosystemPanels.tsx`, `src/components/PresentationSettingsModal.tsx`.
+- **Files updated:** `src/types/print.ts`, `src/components/ChartInfographicElement.tsx`, `src/components/PageSheetRenderer.tsx`, `src/components/PresentationCanvasStage.tsx`, `src/components/PresentationRibbon.tsx`, `src/components/SlidePanel.tsx`, `src/components/PresentationPlayer.tsx`, `server.ts`, `src/App.tsx`, `docs/PROJECT_CONTEXT.md`, `docs/AI_CHANGELOG.md`.
+- **Fixes verified during build/lint:**
+  - `src/App.tsx`: removed duplicate `PageImageElement` import, switched `putImageAsset` → `saveImageAsset` (`./lib/db`), and narrowed `morphData.trigger` to `'onSlideEnter' as const`.
+  - `src/components/PresentationCanvasStage.tsx`: fixed `VECTOR_ICONS` lookup (`ic.key === el.iconKey`) and SVG stroke rendering (`viewBox`, `paths`) to match `PageSheetRenderer.tsx`.
+  - `src/components/PresentationSettingsModal.tsx`: added optional `strokeWidth?: number` prop to tab icon component type.
+- **Tests run:** `compile_applet` (`vite build`) and `lint_applet` (`tsc --noEmit`) — both passed with zero errors. (Windows Electron NSIS installer build and GitHub Releases updater cycle cannot be executed in this Linux web container.)
+- **Remaining work:** Trigger Windows GitHub Actions release workflow when publishing a desktop build; optionally wire `presPrefs.showProgressBar` / `presPrefs.autoLoopShow` / `presPrefs.advanceOnClick` overrides into `PresentationPlayer` if global defaults are desired beyond per-project settings.
+
+---
+
+## 2026-12-26 — Actualización Intermedia: Separación Completa entre Documentos y Presentaciones
+
+- **Goal:** Establish a clean architectural and UX separation between **Documentos** (paginated editing/printing) and **Presentaciones** (16:9 slides, layers, transitions, Motion Graphics, Timeline) before continuing v9.0.0 feature expansion, while keeping shared services (`db`, assets, AI, undo/redo, settings) DRY and preserving legacy projects safely.
+- **Key changes:**
+  1. **Safe Legacy `projectType` Migration (`src/lib/db.ts`):** Added `inferProjectType` and `normalizeLoadedProject`, wired into `listProjects`, `getProject`, `saveProject`, and `importProjectBackup` so every legacy or imported project reliably resolves to `'document'` or `'presentation'` without breaking existing data (`DB_VERSION = 4`).
+  2. **Unified 3-Way Creation & Template Hub (`src/components/ProjectTypeChooser.tsx`, `src/lib/documentTemplateTaxonomy.ts`):** Upgraded the chooser with **Documento**, **Presentación**, and **Explorar todo** cards, explicit **Crear en blanco** choice (**Documento en blanco** vs **Presentación en blanco**), and a unified/scoped template browser (`Todas las plantillas`, `Documentos`, `Presentaciones`) using the 10 Document categories (`Informes`, `Cartas`, `Currículums`, `Propuestas`, `Trabajos académicos`, `Manuales`, `Documentación`, `Documentos empresariales`, `Facturas y presupuestos`, `Otros documentos`) and Presentation categories. Every card clearly shows `Documento` or `Presentación` and always opens its corresponding editor.
+  3. **Independent Editor Shells & Layers (`src/components/PresentationEditorHeader.tsx`, `src/components/PresentationCanvasStage.tsx`, `src/components/NewProjectTemplateModal.tsx`, `src/App.tsx`):** Split the editor `<header>` so Presentation Studio mounts its dedicated header (`Inicio`, `Presentación`, undo/redo, `A plantilla`, `Exportar`, `Presentar`, zero paper/PDF controls) while Document Studio keeps its dedicated paper/print/PDF header (zero slide/timeline controls). Added a full **Capas** inspector tab (z-order up/down, visibility, lock/unlock, delete) in `PresentationCanvasStage`, and added back-to-chooser navigation + clarified Document-only header in `NewProjectTemplateModal`.
+  4. **Dashboard Separation & Filters (`src/components/ProjectsDashboard.tsx`, `src/App.tsx`):** Routed all creation actions (`Nuevo proyecto`, `Crear en blanco`, `Plantillas`, sidebar `Plantillas`, `Crear primer proyecto`) through the unified hub, added interactive `Todos` / `Documentos` / `Presentaciones` filter tabs with live counts, and updated project cards with clear `Documento`/`Presentación` labels, `páginas` vs `diapositivas` counts, 16:9 slide previews, and `Abrir documento`/`Abrir presentación` CTAs.
+  5. **Format-Aware Helper AI (`src/App.tsx`, `server.ts`):** Passed `projectType` inside `documentContext` to `POST /api/helper/chat` and added explicit format-specific system instructions so Helper AI distinguishes Presentation Studio (slides, transitions, Morph, timeline, layers) from Document Studio (pages, paragraphs, margins, headers/footers, printing).
+- **Files added:** `src/lib/documentTemplateTaxonomy.ts`, `src/components/PresentationEditorHeader.tsx`.
+- **Files updated:** `src/lib/db.ts`, `src/components/ProjectTypeChooser.tsx`, `src/components/PresentationCanvasStage.tsx`, `src/components/NewProjectTemplateModal.tsx`, `src/components/ProjectsDashboard.tsx`, `src/App.tsx`, `server.ts`, `docs/AI_CHANGELOG.md`.
+- **Fixes verified during build/lint:**
+  - `src/components/PresentationEditorHeader.tsx`: included `'idle'` in `saveState` union type.
+  - `src/types/print.ts` & `src/components/PresentationCanvasStage.tsx`: added optional `locked?: boolean` on `BasePageElement` and prevented dragging locked layers.
+- **Tests run:** `compile_applet` (`vite build`) and `lint_applet` (`tsc --noEmit`) — both passed with zero errors.
+
+---
+
+## 2026-12-26 — Print App v9.0.0 (Presentation Studio 16:9, Motion Timeline, Rebuilt Templates & Side-by-Side ID Card Layout)
+
+- **Goal:** Transform Print App into a dual **Presentación** + **Documento** workspace for **v9.0.0**, rebuild `templatesPack85.ts` to CV-grade vector compositions, and change ID card templates/creators so the **front side sits top-left** and the **back side sits beside it top-right**.
+- **Key changes:**
+  1. **Presentation Types & Deterministic Motion Engine (`src/types/print.ts`, `src/lib/motionEngine.ts`):** Added optional backwards-compatible v9.0.0 fields/types (`projectType`, `presentationSettings`, `chart`, `infographic`, `video`, `audio`, `animations`, `motionKey`, `transition`, `speakerNotes`, `markers`) plus 6 slide themes, 15 easing curves + custom cubic-Bézier, 23 transitions, 21 motion presets, Morph pair detection, and deterministic timeline evaluation.
+  2. **Project Type Chooser & 13 Presentation Templates (`src/components/ProjectTypeChooser.tsx`, `src/lib/presentationTemplates.ts`):** Added modern Presentación vs Documento launcher and 13 categorized 16:9 editable templates (5 slides each with Morph keys, charts, transitions, animations, and speaker notes).
+  3. **Presentation Studio Workspace (`src/components/SlidePanel.tsx`, `src/components/PresentationRibbon.tsx`, `src/components/PresentationCanvasStage.tsx`, `src/components/MotionTimelineDock.tsx`, `src/components/TransitionLibraryPanel.tsx`, `src/App.tsx`):** Mounted full slide filmstrip (drag reorder, sections, hide/show, grid sorter), contextual 6-tab ribbon, 16:9 direct-manipulation stage with speaker notes & inspector, expandable Motion Timeline with playhead/FPS/keyframes/curve editor, and categorized transition drawer while preserving the Document editor untouched.
+  4. **Charts, Infographics, Media & Shared Renderer (`src/components/ChartInfographicElement.tsx`, `src/components/PageSheetRenderer.tsx`):** Added editable vector charts (column, bar, line, area, pie, donut, scatter, radar), infographics (process, timeline, pyramid, funnel, comparison, orgchart, kpi-strip, cycle), video/audio elements, and playback evaluation.
+  5. **Presenter Mode, Exporters & AI Deck Generator (`src/components/PresentationPlayer.tsx`, `src/lib/presentationExporters.ts`, `src/components/ExportPresentationModal.tsx`, `src/components/AiPresentationModal.tsx`, `server.ts`):** Added fullscreen slideshow + in-app Presenter View (`BroadcastChannel` sync, no `window.open`/`window.alert`), real `.pptx` (`pptxgenjs`), `.odp`, Beamer `.tex` ZIP, PNG sequence ZIP, and WebM export, plus `POST /api/helper/presentation-generate`.
+  6. **Rebuilt Templates Pack (`src/lib/templatesPack85.ts`, `src/components/NewProjectTemplateModal.tsx`):** Rebuilt 20 multi-element vector compositions across 16 archetypes without empty wrap-box collisions and bumped `starterPreviewPageCache` key to `:v9`.
+  7. **Side-by-Side Top-Row ID Card Layout (`src/lib/projectTemplates.ts`, `src/components/IdPhotoPrintModal.tsx`, `src/App.tsx`):** Updated `id-card-cr80`, `foto-identidad`, `IdPhotoPrintModal` default layout (`'side-by-side'`), and `IdCardCreatorModal` `onFinish` placement so the front card sits top-left and the back card sits top-right.
+  8. **Version Bump to `9.0.0`:** Updated `package.json`, `src/lib/db.ts`, `src/lib/cvRepository.ts`, `src/components/HelpModal.tsx`, `src/components/ProjectsDashboard.tsx`, `src/components/SettingsView.tsx`, `src/components/ChangelogModal.tsx`, `src/lib/changelogWikiData.ts` (added `9.0.0` as `Actual`, demoted `8.10.2` to `Estable`), `server.ts`, `docs/PROJECT_CONTEXT.md`, and `docs/AI_CHANGELOG.md`.
+- **Fixes verified during build/lint:**
+  - `src/lib/presentationExporters.ts`: replaced missing `getAssetBlob` import from `./imageUtils` with `getImageAsset` from `./db` (reading `.blob`).
+  - `src/lib/templatesPack85.ts`: wrapped the 6 `storyboard-grid` section `body` strings as `string[]` arrays.
+- **Tests run:** `compile_applet` (`vite build`) and `lint_applet` (`tsc --noEmit`) — both passed with zero errors. (Windows Electron NSIS installer build and GitHub Releases updater cycle cannot be executed in this Linux web container.)
+- **Remaining work:** Push and run Windows GitHub Actions release workflow to verify the Electron NSIS installer and live auto-updater cycle for `9.0.0`.
+
+---
+
+## 2026-12-26 — Print App v8.10.2 (Helper Redesign, @/ Commands, Call Mode + Gemini TTS, Animated Canvas Ops, 6 Base Themes, Cascading Wiki, Word Wrap for Shapes/Icons & 44 Clean Templates)
+
+- **Goal:** Deliver the complete **v8.10.2** upgrade and unify all version references from `8.5.0` to `8.10.2` (keeping `8.5.0` archived as a previous sub-version inside the Wiki).
+- **Key changes:**
+  1. **Helper UI Redesign & `@/` Command Palette (`src/components/HelperPanel.tsx`, `src/lib/helperTypes.ts`):** Rebuilt Helper with clean single-elevation studio chrome, underline tabs (`Chat`, `Resumen`, `Notas`, `Fuentes`, `Audio`, `Visión`), and keyboard-navigable `@/` autocomplete (`HELPER_SLASH_COMMANDS`, 27 commands in 5 categories).
+  2. **Call Mode & Natural Gemini 3.8 TTS (`src/components/CompanionCallOverlay.tsx`, `src/lib/voiceCompanion.ts`, `server.ts`):** Added live voice call overlay (timer, mute/mic, minimize-to-pill, voice persona picker, transcript) backed by `POST /api/helper/tts` (`gemini-3.8-flash-lite-tts` / optional expressive `gemini-3.8-flash-tts` via `v1beta`, voices `Zephyr`, `Kore`, `Puck`, `Charon`, `Fenrir`) with automatic browser `SpeechSynthesis` fallback.
+  3. **Full Animated AI Canvas & Group Editing + Human Typing (`src/App.tsx`, `src/lib/htmlTypewriter.ts`, `server.ts`):** Extended `/api/helper/chat` with `elementsContext`, `commandHint`, `isCallMode`, and structured `elementOps`. Implemented `applyHelperElementOpsAnimated` (`move`, `resize`, `rotate`, `setStyle`, `setWrapMode`, `group`, `ungroup`, `delete`, `duplicate`, `bringFront`, `sendBack`, `centerH`, `centerV`, `addShape`, `addTextBox`) with smooth interpolation and subtle typo→backspace→correction animation during longer typing edits.
+  4. **6 Cohesive Base Themes (`src/lib/themeHarmony.ts`, `src/components/SettingsView.tsx`, `src/App.tsx`, `src/lib/db.ts`):** Added `diurno`, `papel`, `obsidian`, `pizarra`, `bosque`, and `medianoche` connected to `deriveThemeVars` and Settings, plus Gemini natural voice engine & persona controls.
+  5. **Word-Style Wrapping (`Plasmar en el texto`) for Shapes & Icons (`src/lib/richTextRenderer.ts`, `src/components/PageSheetRenderer.tsx`, `src/components/EditorCanvas.tsx`, `src/components/ContextMenu.tsx`, `src/components/PropertiesPanel.tsx`, `src/App.tsx`):** Generalized `wrapMode` handling via `getElementWrapMode` so shapes and icons support `square`, `tight`, `top-bottom`, `behind`, and `in-front` alongside images.
+  6. **44 New Clean Editorial Templates (`src/lib/templatesPack85.ts`, `src/lib/projectTemplates.ts`):** Added 44 gradient-free, print-ready templates across all sections using direct `documentContent` combined with wrapped shapes (`behind`, `square`, `top-bottom`).
+  7. **Reddit-Meets-Wiki Cascading Changelog (`src/components/ChangelogModal.tsx`, `src/lib/changelogWikiData.ts`):** Added 2-level cascading version picker (Major Era → Sub-version dropdown & chips), vertical Reddit `VoteRail` preserving Firebase Auth/Firestore votes, and structured Wiki table of changes.
+  8. **Version Bump to `8.10.2`:** Updated `package.json`, `src/lib/db.ts`, `src/lib/cvRepository.ts`, `src/components/HelpModal.tsx`, `src/components/ProjectsDashboard.tsx`, `src/components/SettingsView.tsx`, `src/components/ChangelogModal.tsx`, `src/lib/changelogWikiData.ts` (added `8.10.2` as `Actual`, kept `8.5.0` as `Estable`), `server.ts`, `src/App.tsx`, and `docs/PROJECT_CONTEXT.md`.
+- **Fixes verified during build/lint:**
+  - `src/App.tsx`: narrowed `FillStyle.type` with `'solid' as const` inside `applyHelperElementOpsAnimated`.
+  - `src/components/HelperPanel.tsx`: fixed `localFonts.fontsSummary.map(...)`.
+  - `src/lib/changelogWikiData.ts`: added required `architectureNotes` to the `8.10.2` release entry.
+- **Files added:** `src/components/CompanionCallOverlay.tsx`, `src/lib/templatesPack85.ts`.
+- **Tests run:** `compile_applet` (`vite build`) and `lint_applet` (`tsc --noEmit`) — both passed with zero errors. (Windows NSIS installer build, live Gemini TTS audio test in browser, and GitHub Release update cycle were not executed in this environment.)
+- **Remaining work:** Push/build a Windows desktop release in GitHub Actions to verify the Electron NSIS installer and updater cycle for `8.10.2`.
+
+---
+
 ## 2026-12-25 — Print App v8.5.0 (AI Companion & Voice, Inline Comments, AI Image Modifier, Global Assets, Categorized Templates, Canvas/Menu Upgrades & .layco Format)
 
 - **Goal:** Upgrade Print App to **v8.5.0** across AI collaboration, design ergonomics, asset scoping, templates, proprietary backup format, and version/updater presentation:

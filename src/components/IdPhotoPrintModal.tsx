@@ -391,7 +391,7 @@ export const IdPhotoPrintModal: React.FC<IdPhotoPrintModalProps> = ({
   const [back, setBack] = useState<IdSideState>(EMPTY_SIDE);
   const [paperPreset, setPaperPreset] = useState<PaperPresetId>('A4');
   const [scalePercent, setScalePercent] = useState<number>(100);
-  const [layout, setLayout] = useState<'vertical' | 'side-by-side'>('vertical');
+  const [layout, setLayout] = useState<'vertical' | 'side-by-side'>('side-by-side');
   const [pairs, setPairs] = useState<1 | 2 | 4>(1);
   const [showCutLines, setShowCutLines] = useState(true);
   const [showLabels, setShowLabels] = useState(false);
@@ -534,10 +534,9 @@ export const IdPhotoPrintModal: React.FC<IdPhotoPrintModalProps> = ({
     if (layout === 'side-by-side') {
       const effectiveW = cardWMm * 2 + gapX;
       const startX = (w - effectiveW) / 2 + cardWMm / 2;
-      const totalH = pairCount * cardHMm + (pairCount - 1) * gapY;
-      const startY = Math.max(cardHMm / 2 + 12, (h - totalH) / 2 + cardHMm / 2);
+      const startY = cardHMm / 2 + 24;
       for (let i = 0; i < pairCount; i++) {
-        const y = startY + i * (cardHMm + gapY);
+        const y = startY + i * (cardHMm + gapY + 6);
         if (y + cardHMm / 2 > h - 8) break;
         addSideElement('front', startX, y, frontAssetId);
         addSideElement('back', startX + cardWMm + gapX, y, backAssetId);
