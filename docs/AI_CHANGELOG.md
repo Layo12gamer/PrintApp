@@ -1,3 +1,13 @@
+## 2026-12-27 — Evitar capas PNG completamente transparentes en la exportación PDF
+
+- **Hallazgo reproducible:** El archivo de muestra `Documento_7.pdf` (A4, una página) contiene un XObject PNG de 1646 × 2400 px con RGB completamente negro y una máscara soft-mask cuyo alfa es 0 en todos los píxeles. Es una capa totalmente invisible; la fotografía principal es un segundo XObject RGB de 720 × 1442 px y se renderiza correctamente.
+- **Causa probable en el generador:** La dimensión de la primera capa coincide con el área imprimible rasterizada de `documentContent`. El HTML puede ser no vacío pero no producir bloques visibles, dejando un canvas completamente transparente que se estaba incrustando innecesariamente en el PDF.
+- **Cambio:** `src/lib/pdfEngine.ts` ahora inspecciona el canal alfa del canvas del cuerpo del documento y omite su incrustación cuando todos los píxeles son transparentes. Esto elimina la soft-mask vacía detectada en el archivo de muestra.
+- **Límite de verificación:** La inspección confirma la anomalía y la correspondencia probable con el canvas del cuerpo, pero no demuestra que sea la única causa del papel negro. No se ha probado todavía en Windows ni con una impresora física; la rasterización del driver sigue pendiente de verificación.
+- **Próximo paso:** Generar de nuevo el mismo documento y comprobar con `pdfimages -list` que ya no exista la imagen 1646 × 2400 con soft-mask completamente transparente; después imprimirlo desde Print App y desde otro visor para comparar.
+
+---
+
 ## 2026-12-26 — Nuevo Tipo de Proyecto GUION (Motor de Screenplay estilo Trelby) y Corrección de Renderizado de Texto en Presentaciones
 
 - **Goal:** (1) Fix the root cause causing text boxes not to render inside the active Presentation slide editor (`PresentationCanvasStage.tsx`) while appearing in previews, and (2) introduce a full third project modality (**Guion / Screenplay**) with a Trelby-inspired semantic screenplay engine, pagination, navigation, analytics, version comparison, templates, specialized import/export, and AI integration without disrupting Documents or Presentations.
