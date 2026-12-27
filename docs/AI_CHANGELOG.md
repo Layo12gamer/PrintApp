@@ -25,7 +25,23 @@
   - Pure-TS Node/tsx runtime check (`npx tsx -e ...`) verifying 10 screenplay templates, blank script creation, deterministic pagination, Fountain round-trip, FDX/RTF/HTML/TXT/PDF (`pdf-lib`, 2441 B) export, audit checker, character rename, and LCS diff — passed cleanly. (`importFdxScreenplay` relies on browser `DOMParser` and should be smoke-tested interactively in browser UI along with FDX upload, Presentation text editing, and Helper screenplay actions.)
 - **Remaining work:** Push and run the Windows GitHub Actions release workflow when publishing a desktop build; interactively smoke-test screenplay typing/FDX import and Presentation text editing in the running browser app.
 
+# Print App — AI Collaboration Changelog
+
+This is a shared, append-only handoff log for assistants and maintainers. Newest entries go first. Record verified work, not intentions.
+
 ---
+
+## 2026-12-27 — Windows print dialog and physical page-size handling
+
+- **Goal:** Make desktop printing less opaque and prevent the Electron print bridge from forcing an incorrect sheet size on documents with mixed or custom page dimensions.
+- **Files updated:** `electron/main.cjs`, `src/lib/platformAdapter.ts`, `src/components/PrintCenterView.tsx`.
+- **Changes:** Replaced hidden silent printing with a visible PDF print window and the Windows print dialog; removed the arbitrary file-size-based readiness delay; validate the generated PDF header before dispatch; use an exact custom media size only when all selected pages share one physical size; avoid silently falling back to A4 for `Original`/mixed-size jobs; use the printer's default media setting when no single page size is appropriate.
+- **Tests run:** None. The GitHub connector can update repository files but cannot run the Windows desktop app or exercise a physical printer from this session.
+- **Important unverified issue:** The reported black image has not been reproduced or isolated. This change addresses the silent print path and media-size mismatch; it does not claim to fix PNG transparency, PDF rendering, or printer-driver rasterization.
+- **Next:** Run the web typecheck/build, then test a packaged Windows build against the same sample PDF in Print App and a PDF viewer. Verify A4, Letter, Original/custom size, mixed-size pages, color/transparency, and a physical ruler measurement. Capture the generated PDF and printer model/driver details if the black-image issue persists.
+
+---
+
 
 ## 2026-12-26 — Separación de Propiedades Normales vs Animación, Controlador de Previsualización Independiente, Herramientas Visuales y Galerías
 

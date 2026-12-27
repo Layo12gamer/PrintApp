@@ -412,8 +412,11 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({
               collate: config.collate,
               orientation: config.orientation,
               paperFormat: config.paperFormat,
-              pageWidthMm: physicalSheetWMm,
-              pageHeightMm: physicalSheetHMm,
+              // Only force a single physical media size when every selected page
+              // has the same dimensions. Mixed-size PDFs keep their individual page boxes.
+              pageWidthMm: uniformSize ? physicalSheetWMm : undefined,
+              pageHeightMm: uniformSize ? physicalSheetHMm : undefined,
+              uniformPageSize: uniformSize,
               duplex: config.duplex,
               colorMode: config.colorMode,
               quality: config.quality,

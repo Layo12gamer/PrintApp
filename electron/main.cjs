@@ -172,73 +172,100 @@ function configureUpdater() {
 
 async function printPdfSilently(pdfBytes, jobTitle, printOptions = {}) {
   const safeTitle = String(jobTitle || 'Documento')
-    .replace(/[<>:"/\\|?*\x00-\x1F]/g, '_')
+    .replace(/[<>:"/\\\\|?*\\x00-\\x1F]/g, '_')
     .trim()
     .slice(0, 90) || 'Documento';
+  const pdfBuffer = Buffer.from(pdfBytes || []);
+  if (pdfBuffer.length < 8 || pdfBuffer.subarray(0, 5).toString('ascii') !== '%PDF-') {
+    throw new Error('El archivo generado no es un PDF válido. No se enviará a la impresora.');
+  }
+
   const tempDirectory = path.join(os.tmpdir(), 'PrintApp', 'print-jobs');
   await fs.mkdir(tempDirectory, { recursive: true });
   const filePath = path.join(tempDirectory, `${safeTitle}-${Date.now()}.pdf`);
-  await fs.writeFile(filePath, Buffer.from(pdfBytes));
+  await fs.writeFile(filePath, pdfBuffer);
 
+  // Keep the PDF visible and let Windows show its real print dialog. Silent printing
+  // hid paper/scale choices and made it impossible for users to catch driver mismatches.
   const printWindow = new BrowserWindow({
-    show: false,
-    width: 900,
-    height: 1200,
+    show: true,
+    width: 1100,
+    height: 850,
     autoHideMenuBar: true,
-    webPreferences: { plugins: true, contextIsolation: true, nodeIntegration: false, sandbox: true }
+    title: `Imprimir · ${safeTitle}`,
+    parent: mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined,
+    webPreferences: {
+      plugins: true,
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
   });
 
   try {
+    // loadURL resolves after the PDF document has completed its navigation. Avoid
+    // the previous file-size-based timeout, which could print before PDFium was ready.
     await printWindow.loadURL(require('node:url').pathToFileURL(filePath).toString());
-    const settleMs = Math.min(1150, 320 + Math.round((pdfBytes?.length || 0) / 14000));
-    await new Promise(resolve => setTimeout(resolve, settleMs));
 
     const formatDimensionsMicrons = {
       Carta: { width: 215900, height: 279400 },
       A4: { width: 210000, height: 297000 },
       Oficio: { width: 216000, height: 330000 },
       Legal: { width: 215900, height: 355600 },
-      A3: { width: 297000, height: 420000 }
+      A3: { width: 297000, height: 420000 },
     };
 
-    let resolvedPageSize = formatDimensionsMicrons[printOptions.paperFormat] || { width: 210000, height: 297000 };
-    if (
+    const hasExactUniformSize =
+      printOptions.uniformPageSize !== false &&
       typeof printOptions.pageWidthMm === 'number' &&
       typeof printOptions.pageHeightMm === 'number' &&
+      Number.isFinite(printOptions.pageWidthMm) &&
+      Number.isFinite(printOptions.pageHeightMm) &&
       printOptions.pageWidthMm > 10 &&
-      printOptions.pageHeightMm > 10
-    ) {
-      resolvedPageSize = {
-        width: Math.round(printOptions.pageWidthMm * 1000),
-        height: Math.round(printOptions.pageHeightMm * 1000)
-      };
-    } else if (printOptions.orientation === 'horizontal') {
-      resolvedPageSize = {
-        width: Math.max(resolvedPageSize.width, resolvedPageSize.height),
-        height: Math.min(resolvedPageSize.width, resolvedPageSize.height)
-      };
-    }
+      printOptions.pageHeightMm > 10;
+
+    const customPageSize = hasExactUniformSize
+      ? {
+          width: Math.round(printOptions.pageWidthMm * 1000),
+          height: Math.round(printOptions.pageHeightMm * 1000),
+        }
+      : null;
+
+    // For Original/mixed-size documents, do not silently force A4 or the first
+    // page's dimensions onto every page. Let the Windows dialog/printer defaults
+    // handle the job while preserving each PDF page's own MediaBox.
+    const namedPageSize = !customPageSize
+      ? formatDimensionsMicrons[printOptions.paperFormat]
+      : null;
+    const pageSize = customPageSize || namedPageSize || undefined;
 
     const options = {
-      silent: true,
+      silent: false,
       printBackground: true,
       copies: Math.max(1, Math.min(999, Number(printOptions.copies) || 1)),
       collate: printOptions.collate !== false,
-      // Generated PDF pages already carry exact physical width x height orientation.
+      // PDF pages already contain their own orientation and physical page boxes.
       landscape: false,
       margins: { marginType: 'none' },
-      pageSize: resolvedPageSize,
+      ...(pageSize
+        ? { pageSize }
+        : { usePrinterDefaultPageSize: true }),
       scaleFactor: 100,
       color: printOptions.colorMode !== 'grayscale',
-      duplexMode: printOptions.duplex === 'double' ? (printOptions.orientation === 'horizontal' ? 'shortEdge' : 'longEdge') : 'simplex',
-      dpi: { horizontal: printOptions.quality === 'high' ? 300 : printOptions.quality === 'normal' ? 150 : 72,
-             vertical: printOptions.quality === 'high' ? 300 : printOptions.quality === 'normal' ? 150 : 72 }
+      duplexMode:
+        printOptions.duplex === 'double'
+          ? (printOptions.orientation === 'horizontal' ? 'shortEdge' : 'longEdge')
+          : 'simplex',
+      dpi: {
+        horizontal: printOptions.quality === 'high' ? 300 : printOptions.quality === 'normal' ? 150 : 72,
+        vertical: printOptions.quality === 'high' ? 300 : printOptions.quality === 'normal' ? 150 : 72,
+      },
     };
 
     await new Promise((resolve, reject) => {
       printWindow.webContents.print(options, (success, failureReason) => {
         if (success) resolve();
-        else reject(new Error(failureReason || 'Windows no pudo enviar el documento a la impresora predeterminada.'));
+        else reject(new Error(failureReason || 'La impresión fue cancelada o Windows no pudo enviar el documento a la impresora.'));
       });
     });
     return { printed: true };
