@@ -823,6 +823,22 @@ export async function generateProjectPdf(
           );
           const docCanvas = renderPageDocumentBodyToCanvas(pageDoc, docScale);
           if (!docCanvas) return null;
+
+          // Rich-text HTML can be non-empty while producing no drawable blocks
+          // (for example, unsupported/empty markup). Do not embed a full-page
+          // transparent PNG: some Windows print drivers mishandle its soft mask.
+          const docCtx = docCanvas.getContext('2d');
+          if (!docCtx) return null;
+          const alpha = docCtx.getImageData(0, 0, docCanvas.width, docCanvas.height).data;
+          let hasVisiblePixel = false;
+          for (let i = 3; i < alpha.length; i += 4) {
+            if (alpha[i] !== 0) {
+              hasVisiblePixel = true;
+              break;
+            }
+          }
+          if (!hasVisiblePixel) return null;
+
           return {
             bytes: await canvasToPngBytes(docCanvas, grayscale),
             printableW,
