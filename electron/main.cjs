@@ -229,6 +229,7 @@ async function printPdfNatively(pdfBytes, jobTitle, printOptions = {}) {
     const request = {
       pdfPath: filePath,
       printerName: String(printOptions.printerName || '').trim(),
+      orientation: printOptions.orientation === 'horizontal' ? 'horizontal' : 'vertical',
       paperFormat: printOptions.paperFormat || 'Original',
       pageWidthMm: printOptions.pageWidthMm,
       pageHeightMm: printOptions.pageHeightMm,
