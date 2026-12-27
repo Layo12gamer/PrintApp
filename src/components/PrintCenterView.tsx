@@ -382,7 +382,6 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({
       };
 
       setActiveJob(job);
-      await onSavePrintJob(job);
 
       if (config.printerName === 'Guardar como PDF (Print App)') {
         const pdfBytes = await buildCurrentPdfBytes();
@@ -396,6 +395,12 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({
           `${safeName}.pdf`,
           [{ name: 'Documento PDF', extensions: ['pdf'] }]
         );
+        await onSavePrintJob({
+          ...job,
+          status: 'Preparado',
+          updatedAt: Date.now(),
+          notes: 'PDF exportado y guardado desde el Centro de Impresión.',
+        });
         setNotificationToast({
           title: 'PDF generado correctamente',
           message: `Se guardó "${safeName}.pdf" con tu configuración de impresión.`,
@@ -465,6 +470,12 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({
           return;
         }
 
+        await onSavePrintJob({
+          ...job,
+          status: 'Enviado',
+          updatedAt: Date.now(),
+          notes: 'Trabajo enviado al sistema de impresión desde Print App.',
+        });
         setNotificationToast({
           title: 'Trabajo enviado al sistema',
           message: `"${project.name}" preparado (${config.copies} ${config.copies === 1 ? 'copia' : 'copias'}).`,
