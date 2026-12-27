@@ -456,7 +456,7 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({
             ...job,
             status: 'Enviado',
             updatedAt: Date.now(),
-            notes: 'Enviado directamente a la impresora predeterminada de Windows desde la vista previa de Print App.',
+            notes: 'Enviado por el motor nativo PDFium a la cola de Windows: ' + config.printerName + '.',
           });
           onBackToEditor();
           return;
@@ -838,7 +838,7 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({
                   Destino de impresión
                 </span>
                 <span
-                  title="En Windows, Print App envía el documento directamente a la impresora predeterminada sin abrir otro visor."
+                  title="Print App usa su motor nativo PDFium y la cola de impresión de Windows para enviar el trabajo a la impresora seleccionada."
                   className="text-slate-400 hover:text-[#6D28D9]"
                 >
                   <Info className="w-3.5 h-3.5" />
@@ -853,6 +853,9 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({
                     onChange={(e) => setConfig((c) => ({ ...c, printerName: e.target.value }))}
                     className="w-full bg-transparent text-xs font-semibold text-slate-800 dark:text-slate-100 outline-hidden cursor-pointer truncate"
                   >
+                    {(!window.printAppDesktop?.isElectron || installedPrinters.length === 0) && (
+                      <option value="Impresora del sistema (Diálogo SO)">Impresora del sistema</option>
+                    )}
                     {installedPrinters.map((printer) => (
                       <option key={printer.name} value={printer.name}>
                         {printer.name}{printer.isDefault ? ' · Predeterminada' : ''}
