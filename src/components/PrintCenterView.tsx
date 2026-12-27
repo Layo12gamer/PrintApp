@@ -152,6 +152,8 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({
   const [isExporting, setIsExporting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [assetUrls, setAssetUrls] = useState<Record<string, string>>({});
+  const [installedPrinters, setInstalledPrinters] = useState<Array<{ name: string; isDefault: boolean; isValid: boolean; canDuplex: boolean }>>([]);
+  const [printerDiscoveryMessage, setPrinterDiscoveryMessage] = useState<string | null>(null);
 
   const [printerPropsOpen, setPrinterPropsOpen] = useState(false);
   const [docInfoOpen, setDocInfoOpen] = useState(false);
@@ -171,6 +173,30 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({
   useEffect(() => {
     exactZoomRef.current = previewZoom;
   }, [previewZoom]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const bridge = window.printAppDesktop;
+    if (!bridge?.isElectron || typeof bridge.listPrinters !== 'function') return;
+    bridge.listPrinters().then((result) => {
+      if (cancelled) return;
+      const available = (result.printers || []).filter((printer) => printer.isValid);
+      setInstalledPrinters(available);
+      setPrinterDiscoveryMessage(result.ok ? null : (result.message || 'No se pudieron consultar las impresoras de Windows.'));
+      if (available.length > 0) {
+        setConfig((current) => {
+          const currentExists = available.some((printer) => printer.name === current.printerName);
+          return currentExists ? current : {
+            ...current,
+            printerName: available.find((printer) => printer.isDefault)?.name || available[0].name,
+          };
+        });
+      }
+    }).catch((error) => {
+      if (!cancelled) setPrinterDiscoveryMessage(error instanceof Error ? error.message : 'No se pudieron consultar las impresoras.');
+    });
+    return () => { cancelled = true; };
+  }, []);
 
   // Smooth Ctrl+Wheel / touchpad pinch-to-zoom & vertical scroll in Print Preview
   useEffect(() => {
@@ -349,7 +375,7 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({
         marginsMm: adaptedPages[0].marginsMm,
         status: 'Enviado',
         pages: records,
-        notes: `${config.colorMode === 'grayscale' ? 'Escala de grises' : 'Color'} · Calidad ${config.quality} · ${config.duplex === 'double' ? 'Doble cara' : 'Una cara'}`,
+        notes: `${config.printerName} · ${config.colorMode === 'grayscale' ? 'Escala de grises' : 'Color'} · Calidad ${config.quality} · ${config.duplex === 'double' ? 'Doble cara' : 'Una cara'}`,
       };
 
       setActiveJob(job);
@@ -408,6 +434,7 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({
             pdfBytes,
             jobTitle: project.name,
             printOptions: {
+              printerName: config.printerName,
               copies: config.copies,
               collate: config.collate,
               orientation: config.orientation,
@@ -823,22 +850,22 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({
                 <div className="flex-1 min-w-0">
                   <select
                     value={config.printerName}
-                    onChange={(e) =>
-                      setConfig((c) => ({ ...c, printerName: e.target.value }))
-                    }
+                    onChange={(e) => setConfig((c) => ({ ...c, printerName: e.target.value }))}
                     className="w-full bg-transparent text-xs font-semibold text-slate-800 dark:text-slate-100 outline-hidden cursor-pointer truncate"
                   >
-                    <option value="Impresora del sistema (Diálogo SO)">
-                      Impresora predeterminada de Windows
-                    </option>
-                    <option value="Guardar como PDF (Print App)">
-                      Guardar como PDF (Print App)
-                    </option>
+                    {installedPrinters.map((printer) => (
+                      <option key={printer.name} value={printer.name}>
+                        {printer.name}{printer.isDefault ? ' · Predeterminada' : ''}
+                      </option>
+                    ))}
+                    <option value="Guardar como PDF (Print App)">Guardar como PDF (Print App)</option>
                   </select>
                   <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
                     {config.printerName === 'Guardar como PDF (Print App)'
                       ? 'Descarga archivo PDF listo para enviar'
-                      : 'Envía el trabajo directamente a la impresora predeterminada'}
+                      : installedPrinters.length > 0
+                        ? 'Motor nativo PDFium · Cola de impresión de Windows'
+                        : printerDiscoveryMessage || 'Buscando impresoras instaladas…'}
                   </p>
                 </div>
                 <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
