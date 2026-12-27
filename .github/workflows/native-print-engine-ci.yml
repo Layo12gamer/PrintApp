@@ -34,3 +34,14 @@ jobs:
         run: bun run lint
       - name: Build desktop web assets
         run: bun run build:desktop
+      - name: Build Windows installer and verify native engine packaging
+        run: bunx electron-builder --win nsis --x64 --publish never
+      - name: Upload Windows installer validation artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: print-app-native-engine-validation
+          path: |
+            release/*.exe
+            release/*.blockmap
+          if-no-files-found: error
+          retention-days: 7
