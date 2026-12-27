@@ -48,7 +48,7 @@ internal static class Program
         {
             try
             {
-                using var settings = new PrinterSettings { PrinterName = name };
+                var settings = new PrinterSettings { PrinterName = name };
                 printers.Add(new {
                     name,
                     isDefault = string.Equals(name, defaultName, StringComparison.OrdinalIgnoreCase),
@@ -79,7 +79,7 @@ internal static class Program
                 throw new InvalidDataException("El archivo no tiene una cabecera PDF válida.");
         }
 
-        using var printerSettings = new PrinterSettings { PrinterName = request.PrinterName };
+        var printerSettings = new PrinterSettings { PrinterName = request.PrinterName };
         if (!printerSettings.IsValid)
             throw new InvalidOperationException($"La impresora «{request.PrinterName}» no está instalada o no está disponible.");
 
