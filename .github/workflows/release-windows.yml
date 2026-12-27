@@ -11,10 +11,14 @@ permissions:
 
 concurrency:
   group: windows-release
-  cancel-in-progress: true
+  # Never cancel an active installer/release because another main push arrived.
+  cancel-in-progress: false
 
 jobs:
   build-windows:
+    # The version-bump commit below is pushed by this workflow. Do not start a
+    # second release for that bot-generated commit; the current run publishes it.
+    if: github.actor != 'github-actions[bot]'
     runs-on: windows-latest
     steps:
       - name: Checkout
@@ -108,8 +112,14 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          $assets = @(Get-ChildItem release -File | Where-Object { $_.Extension -eq '.exe' -or $_.Extension -eq '.blockmap' -or $_.Name -eq 'latest.yml' } | ForEach-Object { $_.FullName })
-          if ($assets.Count -lt 2) { throw 'No se encontraron el instalador y los metadatos de actualización.' }
+          $files = @(Get-ChildItem release -File)
+          $installer = $files | Where-Object { $_.Extension -eq '.exe' } | Select-Object -First 1
+          $metadata = $files | Where-Object { $_.Name -eq 'latest.yml' } | Select-Object -First 1
+          $blockmap = $files | Where-Object { $_.Name -like '*.exe.blockmap' } | Select-Object -First 1
+          if (-not $installer) { throw 'No se generó el instalador .exe de Windows.' }
+          if (-not $metadata) { throw 'No se generó latest.yml; el actualizador no podría detectar versiones.' }
+          if (-not $blockmap) { throw 'No se generó el blockmap del instalador.' }
+          $assets = @($installer.FullName, $metadata.FullName, $blockmap.FullName)
           gh release create $env:RELEASE_TAG @assets --title "Print App $env:VERSION" --generate-notes --target $env:RELEASE_COMMIT
 
       - name: Upload installer artifacts to workflow
