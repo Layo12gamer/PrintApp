@@ -3,7 +3,7 @@ using System.Text.Json;
 using PdfiumPrinter;
 
 internal sealed record PrintRequest(
-    string PdfPath, string PrinterName, string? PaperFormat,
+    string PdfPath, string PrinterName, string? PaperFormat, string? Orientation,
     double? PageWidthMm, double? PageHeightMm, bool UniformPageSize,
     int Copies, bool Collate, string ColorMode, string Duplex,
     string Quality, string JobTitle
@@ -96,6 +96,7 @@ internal static class Program
         document.OriginAtMargins = false;
 
         var pageSettings = new PageSettings(printerSettings) {
+            Landscape = string.Equals(request.Orientation, "horizontal", StringComparison.OrdinalIgnoreCase),
             Color = !string.Equals(request.ColorMode, "grayscale", StringComparison.OrdinalIgnoreCase),
             Margins = new Margins(0, 0, 0, 0)
         };
@@ -114,15 +115,29 @@ internal static class Program
             pageSettings.PaperSize = match.Paper;
         }
 
-        var resolutionKind = request.Quality switch {
-            "draft" => PrinterResolutionKind.Draft,
-            "normal" => PrinterResolutionKind.Medium,
-            _ => PrinterResolutionKind.High
+        // Prefer a real DPI value reported by the driver. If the driver only exposes
+        // named quality modes, use an exact mode match; otherwise keep its default.
+        var targetDpi = request.Quality switch {
+            "draft" => 150,
+            "normal" => 300,
+            _ => 600
         };
-        var bestResolution = printerSettings.PrinterResolutions.Cast<PrinterResolution>()
-            .OrderBy(r => r.Kind == resolutionKind ? 0 : r.Kind == PrinterResolutionKind.Custom ? 2 : 1)
+        var availableResolutions = printerSettings.PrinterResolutions.Cast<PrinterResolution>().ToArray();
+        var numericResolution = availableResolutions
+            .Where(r => r.X > 0 && r.Y > 0)
+            .OrderBy(r => Math.Abs(r.X - targetDpi) + Math.Abs(r.Y - targetDpi))
             .FirstOrDefault();
-        if (bestResolution != null) pageSettings.PrinterResolution = bestResolution;
+        if (numericResolution != null) {
+            pageSettings.PrinterResolution = numericResolution;
+        } else {
+            var resolutionKind = request.Quality switch {
+                "draft" => PrinterResolutionKind.Draft,
+                "normal" => PrinterResolutionKind.Medium,
+                _ => PrinterResolutionKind.High
+            };
+            var namedResolution = availableResolutions.FirstOrDefault(r => r.Kind == resolutionKind);
+            if (namedResolution != null) pageSettings.PrinterResolution = namedResolution;
+        }
 
         document.DefaultPageSettings = pageSettings;
         document.Print();
