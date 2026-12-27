@@ -11,7 +11,8 @@
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
     "build:desktop": "vite build",
-    "desktop:dist": "bunx electron-builder --win nsis --x64 --publish never"
+    "desktop:dist": "bunx electron-builder --win nsis --x64 --publish never",
+    "build:print-engine": "dotnet publish native/print-engine/PrintApp.PrintEngine.csproj -c Release -r win-x64 --self-contained true -o native/print-engine/publish"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
