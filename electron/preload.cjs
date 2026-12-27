@@ -4,6 +4,7 @@ contextBridge.exposeInMainWorld('printAppDesktop', Object.freeze({
   isElectron: true,
   platform: process.platform,
   getVersion: () => ipcRenderer.invoke('printapp:get-version'),
+  listPrinters: () => ipcRenderer.invoke('printapp:list-printers'),
   printPdf: (bytes, jobTitle, printOptions) => ipcRenderer.invoke('printapp:print-pdf', bytes, jobTitle, printOptions),
   checkForUpdates: () => ipcRenderer.invoke('printapp:check-for-updates'),
   downloadUpdate: () => ipcRenderer.invoke('printapp:download-update'),

@@ -56,6 +56,14 @@ jobs:
       - name: Install dependencies
         run: bun install
 
+      - name: Setup .NET SDK for native print engine
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Build native Windows PDFium print engine
+        run: dotnet publish native/print-engine/PrintApp.PrintEngine.csproj -c Release -r win-x64 --self-contained true -o native/print-engine/publish
+
       - name: Create Windows app icon from the Print App logo
         shell: pwsh
         run: |

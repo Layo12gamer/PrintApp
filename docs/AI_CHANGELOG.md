@@ -1,3 +1,29 @@
+## 2026-12-27 — Arquitectura inicial de impresión nativa de Windows (PDFium + GDI)
+
+- **Objetivo:** Sustituir la ruta de impresión PDF de Chromium/Electron por un motor Windows integrado que renderice PDFium directamente al contexto de dispositivo de impresión del controlador instalado.
+- **Motor añadido:** `native/print-engine/PrintApp.PrintEngine.csproj` y `Program.cs`, helper .NET 8 Windows autocontenido basado en PdfiumPrinter/PDFium. Renderiza páginas PDF directamente al HDC de impresión mediante la canalización GDI/PrintDocument; no crea PNG de página completa ni usa `webContents.print()`.
+- **Descubrimiento de impresoras:** Añade consulta de impresoras instaladas, impresora predeterminada, capacidad dúplex y tamaños de papel reportados por el controlador.
+- **Integración Electron:** El proceso principal ejecuta el helper nativo de forma aislada, valida el PDF, crea una solicitud temporal JSON y limpia los temporales; preload expone `listPrinters`; el Centro de impresión carga impresoras reales y envía el nombre seleccionado.
+- **Opciones iniciales:** impresora, copias, intercalado, color/grises, dúplex si el driver lo admite, formatos de papel estándar/tamaños próximos reportados y presets de resolución disponibles.
+- **Empaquetado:** el workflow Windows publica el helper `win-x64` y electron-builder lo incluye en `resources/native/print-engine`. Se añade CI Windows para publicar el helper, ejecutar TypeScript y construir assets web.
+- **Limitaciones conocidas:** opciones avanzadas de tinta/medio siguen siendo del controlador; tamaños mixtos se ajustan a la hoja elegida en esta primera versión; aún no se han añadido selección de bandeja por página ni perfiles ICC propios.
+- **Verificación pendiente:** no se ha ejecutado el workflow Windows ni se ha probado con una impresora física. El motor no debe considerarse producción-listo hasta que CI compile y se compare el mismo PDF con la Epson del usuario, midiendo tamaño y verificando color, transparencias y dúplex.
+- **Fuentes técnicas:** Microsoft GDI Print API (StartDoc/StartPage/EndPage/EndDoc) y el proyecto PDFiumPrinter (Apache-2.0), que renderiza PDFium directamente en el contexto de dispositivo Windows.
+ 
+---
+
+## 2026-12-27 — Native Windows print engine hardening and installer validation
+
+- **Audit findings:** The first native implementation compiled, but its first pass omitted the selected page orientation and duplicated copies: the PDF generator was already expanding copies while the Windows driver was also receiving the copy count. That would multiply requested copies.
+- **Corrections:** Pass portrait/landscape to the .NET print engine and apply it to PageSettings.Landscape. For Electron/native printing, generate one logical copy in the PDF and delegate copies/collation exactly once to the Windows printer driver. Browser printing retains its existing PDF copy handling.
+- **Quality selection:** Prefer the closest real DPI reported by the selected printer driver; use a named Draft/Medium/High mode only when the driver does not expose numeric DPI values, otherwise leave the driver default untouched.
+- **CI expansion:** Native Windows CI now also builds the NSIS installer and uploads it as a validation artifact, verifying that the self-contained .NET helper is actually included in the desktop package.
+- **Validation:** The initial Windows native-engine CI and web build both passed on commit 7a36673748cdda1f66a446346f311d7372dcd394. The expanded installer-packaging CI has been added but must complete on the updated branch. No physical Epson test has been performed; paper handling, driver quality behavior, color fidelity, and real spooler output remain unverified.
+- **Important:** Do not mark the native print engine production-ready until the updated Windows workflow passes and a packaged build is tested with the target printer using the same PDF sample.
+
+---
+
+
 ## 2026-12-26 — Nuevo Tipo de Proyecto GUION (Motor de Screenplay estilo Trelby) y Corrección de Renderizado de Texto en Presentaciones
 
 - **Goal:** (1) Fix the root cause causing text boxes not to render inside the active Presentation slide editor (`PresentationCanvasStage.tsx`) while appearing in previews, and (2) introduce a full third project modality (**Guion / Screenplay**) with a Trelby-inspired semantic screenplay engine, pagination, navigation, analytics, version comparison, templates, specialized import/export, and AI integration without disrupting Documents or Presentations.

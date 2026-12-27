@@ -46,10 +46,12 @@ export interface LaycoDesktopBridge {
     defaultFileName: string,
     filters?: SaveFileFilter[]
   ) => Promise<boolean>;
+  listPrinters?: () => Promise<{ ok: boolean; defaultPrinter?: string; printers: Array<{ name: string; isDefault: boolean; isValid: boolean; canDuplex: boolean; paperSizes?: Array<{ name: string; width: number; height: number }> }>; message?: string }>;
   printPdf?: (
     bytes: Uint8Array,
     jobTitle: string,
     options?: {
+      printerName?: string;
       copies?: number;
       collate?: boolean;
       orientation?: 'vertical' | 'horizontal';
@@ -457,6 +459,7 @@ export async function triggerPlatformPdfPrint(options: {
   pdfBytes?: Uint8Array | null;
   jobTitle: string;
   printOptions?: {
+    printerName?: string;
     copies?: number;
     collate?: boolean;
     orientation?: 'vertical' | 'horizontal';

@@ -1,0 +1,47 @@
+name: Native Windows print engine CI
+
+on:
+  pull_request:
+    paths:
+      - 'native/print-engine/**'
+      - 'electron/**'
+      - 'src/lib/platformAdapter.ts'
+      - 'src/components/PrintCenterView.tsx'
+      - 'electron-builder.yml'
+      - 'package.json'
+      - '.github/workflows/native-print-engine-ci.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows-build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Install JavaScript dependencies
+        run: bun install
+      - name: Build native PDFium print engine
+        run: dotnet publish native/print-engine/PrintApp.PrintEngine.csproj -c Release -r win-x64 --self-contained true -o native/print-engine/publish
+      - name: Type-check application
+        run: bun run lint
+      - name: Build desktop web assets
+        run: bun run build:desktop
+      - name: Build Windows installer and verify native engine packaging
+        run: bunx electron-builder --win nsis --x64 --publish never
+      - name: Upload Windows installer validation artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: print-app-native-engine-validation
+          path: |
+            release/*.exe
+            release/*.blockmap
+          if-no-files-found: error
+          retention-days: 7
