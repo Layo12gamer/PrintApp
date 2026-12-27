@@ -310,7 +310,7 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({
   const previewSheetPxW = Math.round(physicalSheetWMm * pxScale);
   const previewSheetPxH = Math.round(physicalSheetHMm * pxScale);
 
-  const buildCurrentPdfBytes = async () => {
+  const buildCurrentPdfBytes = async (nativePrinterCopies = false) => {
     const cacheKey = JSON.stringify({
       u: project.updatedAt,
       hf: project.headerFooter,
@@ -327,6 +327,7 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({
       })),
       copies: config.copies,
       collate: config.collate,
+      nativePrinterCopies,
       colorMode: config.colorMode,
       quality: config.quality,
       pagesPerSheet: config.pagesPerSheet,
@@ -336,8 +337,10 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({
 
     const result = await generateProjectPdf(project, {
       pagesOverride: adaptedPages,
-      copies: config.copies,
-      collate: config.collate,
+      // Native Windows printing delegates copy count and collation to the printer
+      // driver. The PDF must therefore contain one logical set only, or copies multiply.
+      copies: nativePrinterCopies ? 1 : config.copies,
+      collate: nativePrinterCopies ? true : config.collate,
       colorMode: config.colorMode,
       quality: config.quality,
       pagesPerSheet: config.pagesPerSheet,
@@ -427,7 +430,7 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({
             iframeElement: iframeRef.current,
           });
         } else {
-          const pdfBytes = await buildCurrentPdfBytes();
+          const pdfBytes = await buildCurrentPdfBytes(platformInfo.runtime === 'electron');
           printResult = await triggerPlatformPdfPrint({
             iframeElement: iframeRef.current,
             iframeWindow: iframeRef.current?.contentWindow,
