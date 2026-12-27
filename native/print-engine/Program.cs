@@ -100,21 +100,18 @@ internal static class Program
             Margins = new Margins(0, 0, 0, 0)
         };
 
-        var requestedPaper = ResolvePaperName(request.PaperFormat);
-        if (!string.IsNullOrEmpty(requestedPaper))
+        var requestedSize = ResolvePaperDimensions(request.PaperFormat, request.PageWidthMm, request.PageHeightMm, request.UniformPageSize);
+        if (requestedSize is not null)
         {
             var match = printerSettings.PaperSizes.Cast<PaperSize>()
-                .FirstOrDefault(p => p.PaperName.Contains(requestedPaper, StringComparison.OrdinalIgnoreCase));
-            if (match != null) pageSettings.PaperSize = match;
-        }
-        else if (request.UniformPageSize && request.PageWidthMm is > 10 && request.PageHeightMm is > 10)
-        {
-            var width = (int)Math.Round(request.PageWidthMm.Value / 25.4 * 100);
-            var height = (int)Math.Round(request.PageHeightMm.Value / 25.4 * 100);
-            var match = printerSettings.PaperSizes.Cast<PaperSize>()
-                .OrderBy(p => Math.Abs(p.Width - width) + Math.Abs(p.Height - height))
-                .FirstOrDefault(p => Math.Abs(p.Width - width) < 8 && Math.Abs(p.Height - height) < 8);
-            if (match != null) pageSettings.PaperSize = match;
+                .Select(p => new { Paper = p, Delta = Math.Min(
+                    Math.Abs(p.Width - requestedSize.Value.Width) + Math.Abs(p.Height - requestedSize.Value.Height),
+                    Math.Abs(p.Width - requestedSize.Value.Height) + Math.Abs(p.Height - requestedSize.Value.Width)) })
+                .OrderBy(x => x.Delta)
+                .FirstOrDefault();
+            if (match is null || match.Delta > 16)
+                throw new InvalidOperationException("El controlador de la impresora no ofrece el tamaño de papel seleccionado. Configura ese papel en las preferencias de Windows o elige otro formato.");
+            pageSettings.PaperSize = match.Paper;
         }
 
         var resolutionKind = request.Quality switch {
@@ -131,13 +128,16 @@ internal static class Program
         document.Print();
     }
 
-    private static string? ResolvePaperName(string? format)
+    private static (int Width, int Height)? ResolvePaperDimensions(string? format, double? widthMm, double? heightMm, bool uniform)
     {
-        if (string.IsNullOrWhiteSpace(format) || format.Equals("Original", StringComparison.OrdinalIgnoreCase)) return null;
-        return format switch {
-            "A4" => "A4", "Carta" or "Letter" => "Letter", "Legal" => "Legal",
-            "A3" => "A3", "Oficio" => "Folio", _ => format
-        };
+        if (string.Equals(format, "A4", StringComparison.OrdinalIgnoreCase)) return (827, 1169);
+        if (string.Equals(format, "Carta", StringComparison.OrdinalIgnoreCase) || string.Equals(format, "Letter", StringComparison.OrdinalIgnoreCase)) return (850, 1100);
+        if (string.Equals(format, "Legal", StringComparison.OrdinalIgnoreCase)) return (850, 1400);
+        if (string.Equals(format, "Oficio", StringComparison.OrdinalIgnoreCase)) return (850, 1300);
+        if (string.Equals(format, "A3", StringComparison.OrdinalIgnoreCase)) return (1169, 1654);
+        if (string.Equals(format, "Original", StringComparison.OrdinalIgnoreCase) && uniform && widthMm is > 10 && heightMm is > 10)
+            return ((int)Math.Round(widthMm.Value / 25.4 * 100), (int)Math.Round(heightMm.Value / 25.4 * 100));
+        return null;
     }
 
     private static void WriteJson(object value) => Console.WriteLine(JsonSerializer.Serialize(value, JsonOptions));
