@@ -12,6 +12,18 @@
  
 ---
 
+## 2026-12-27 — Native Windows print engine hardening and installer validation
+
+- **Audit findings:** The first native implementation compiled, but its first pass omitted the selected page orientation and duplicated copies: the PDF generator was already expanding copies while the Windows driver was also receiving the copy count. That would multiply requested copies.
+- **Corrections:** Pass portrait/landscape to the .NET print engine and apply it to PageSettings.Landscape. For Electron/native printing, generate one logical copy in the PDF and delegate copies/collation exactly once to the Windows printer driver. Browser printing retains its existing PDF copy handling.
+- **Quality selection:** Prefer the closest real DPI reported by the selected printer driver; use a named Draft/Medium/High mode only when the driver does not expose numeric DPI values, otherwise leave the driver default untouched.
+- **CI expansion:** Native Windows CI now also builds the NSIS installer and uploads it as a validation artifact, verifying that the self-contained .NET helper is actually included in the desktop package.
+- **Validation:** The initial Windows native-engine CI and web build both passed on commit 7a36673748cdda1f66a446346f311d7372dcd394. The expanded installer-packaging CI has been added but must complete on the updated branch. No physical Epson test has been performed; paper handling, driver quality behavior, color fidelity, and real spooler output remain unverified.
+- **Important:** Do not mark the native print engine production-ready until the updated Windows workflow passes and a packaged build is tested with the target printer using the same PDF sample.
+
+---
+
+
 ## 2026-12-26 — Nuevo Tipo de Proyecto GUION (Motor de Screenplay estilo Trelby) y Corrección de Renderizado de Texto en Presentaciones
 
 - **Goal:** (1) Fix the root cause causing text boxes not to render inside the active Presentation slide editor (`PresentationCanvasStage.tsx`) while appearing in previews, and (2) introduce a full third project modality (**Guion / Screenplay**) with a Trelby-inspired semantic screenplay engine, pagination, navigation, analytics, version comparison, templates, specialized import/export, and AI integration without disrupting Documents or Presentations.
