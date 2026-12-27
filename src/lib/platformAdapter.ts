@@ -56,6 +56,7 @@ export interface LaycoDesktopBridge {
       paperFormat?: PrintPaperFormat;
       pageWidthMm?: number;
       pageHeightMm?: number;
+      uniformPageSize?: boolean;
       duplex?: 'single' | 'double';
       colorMode?: 'color' | 'grayscale';
       quality?: 'draft' | 'normal' | 'high';
