@@ -6,6 +6,14 @@ directories:
 files:
   - dist/**
   - electron/**
+extraResources:
+  - from: native/print-engine/publish
+    to: native/print-engine
+    filter:
+      - PrintApp.PrintEngine.exe
+      - PrintApp.PrintEngine.dll
+      - '*.dll'
+      - '*.json'
   - package.json
   - '!**/*.map'
   - '!**/node_modules/{firebase,@firebase,pdfjs-dist,pdf-lib,fabric,tesseract.js,tesseract.js-core,@google,lucide-react,motion,framer-motion,jszip,idb,react,react-dom,vite,@vitejs,@tailwindcss,tailwindcss,lightningcss,@rollup,esbuild,tsx,dotenv}/**'
