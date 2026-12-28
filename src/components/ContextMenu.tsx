@@ -982,11 +982,14 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
                   </span>
                 </button>
 
-                <div className="px-3 py-1.5 space-y-1.5">
-                  <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-400 block">
-                    Ajustar texto
-                  </span>
-                  <div className="grid grid-cols-3 gap-1">
+                <div className="px-3 py-2 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-200">
+                      Ajustar texto
+                    </span>
+                    <span className="text-[9px] text-slate-400">Diseño de imagen</span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-1.5">
                     {(
                       [
                         ['inline', 'wrapInline', 'En línea'],
@@ -1002,19 +1005,37 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
                         <button
                           key={mode}
                           type="button"
+                          title={label}
+                          aria-pressed={active}
                           onClick={() => onAction(act)}
-                          className={`h-6 px-1 rounded border text-[9.5px] font-medium truncate cursor-pointer ${
+                          className={`min-h-[58px] rounded-lg border px-1 py-1.5 flex flex-col items-center justify-center gap-1 cursor-pointer transition-colors ${
                             active
-                              ? 'layco-pill-active'
-                              : 'border-slate-200 dark:border-[#252531] hover:bg-[#F5F3FF] dark:hover:bg-[#191922]'
+                              ? 'border-[#7C3AED] bg-[#F5F3FF] text-[#6D28D9] dark:bg-[#211832] dark:text-violet-200 shadow-[inset_0_0_0_1px_rgba(124,58,237,.15)]'
+                              : 'border-slate-200 dark:border-[#30303A] text-slate-600 dark:text-zinc-300 hover:bg-[#F8F7FC] dark:hover:bg-[#191922]'
                           }`}
                         >
-                          {label}
+                          <span className="relative w-9 h-7 flex items-center justify-center" aria-hidden="true">
+                            <span className="absolute inset-x-0 top-[3px] h-px bg-current opacity-60" />
+                            <span className="absolute inset-x-0 bottom-[3px] h-px bg-current opacity-60" />
+                            <span className={`relative w-4 h-3 border-2 rounded-[2px] bg-white dark:bg-[#252531] ${
+                              mode === 'inline' ? 'translate-y-1' :
+                              mode === 'behind' ? 'z-0' :
+                              mode === 'in-front' ? 'z-10 shadow-[2px_2px_0_currentColor]' : 'z-10'
+                            }`} />
+                            {mode === 'square' && <span className="absolute left-0 top-1/2 w-2 h-px bg-current" />}
+                            {mode === 'tight' && <span className="absolute left-0 right-0 top-0 bottom-0 border-y border-dotted border-current opacity-60" />}
+                            {mode === 'top-bottom' && <span className="absolute left-0 right-0 top-1/2 border-t border-dashed border-current opacity-70" />}
+                          </span>
+                          <span className="text-[9px] leading-none font-medium">{label}</span>
                         </button>
                       );
                     })}
                   </div>
-                  <div className="grid grid-cols-2 gap-1 pt-0.5">
+                  <div className="pt-0.5">
+                    <span className="text-[10px] font-semibold text-slate-500 dark:text-zinc-400 block mb-1">
+                      Posición
+                    </span>
+                    <div className="grid grid-cols-2 gap-1">
                     <button
                       type="button"
                       onClick={() => onAction('positionFixed')}
@@ -1037,6 +1058,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
                     >
                       Mover con texto
                     </button>
+                    </div>
                   </div>
                 </div>
 

@@ -1,3 +1,10 @@
+## 2026-12-27 — Image layout visual picker and rounded vector shapes
+
+- **Image text wrapping:** Replaced the dense text-only wrap-mode grid in the image context menu with six visual layout tiles: inline, square, tight, top/bottom, behind text, and in front of text. Added explicit visual selection state and grouped anchor-position controls.
+- **Shape corner rounding:** Added a reusable rounded-polygon path builder and applied it to polygonal vector primitives such as triangles, diamonds, pentagons, octagons, stars, arrows, hexagons, seals, and shields. The existing Properties panel corner-radius slider now changes actual vector geometry for these shapes instead of only storing a value.
+- **Compatibility:** Existing shape and image data remain backward-compatible; zero corner radius preserves the original sharp geometry.
+- **Validation:** Run TypeScript and production build CI before merging. Verify all vector shapes in editor, PDF export, and print output because the same vector path library is shared by those renderers.
+
 ## 2026-12-27 — Print App v9.0.5: Word import fidelity and template responsiveness
 
 - **Goal:** Improve editable DOCX import to retain the original page composition more faithfully, including headers, footers, drop caps, paragraph spacing/indents, and floating-image anchor coordinates.
