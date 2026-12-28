@@ -415,12 +415,28 @@ export async function parseDocxToStructuredPages(
         // Floating wrapped Word image -> emit as floating PageImageElement
         const wrapNone = getFirstDescendant(anchorEl, 'wrapNone');
         const behindDoc = anchorEl.getAttribute('behindDoc') === '1';
-        const wrapMode = wrapNone ? (behindDoc ? 'behind' : 'in-front') : 'square';
-        const centerXMm = Math.min(widthMm - marginsMm.right - imgWMm / 2, marginsMm.left + printableWMm / 2);
-        const centerYMm = Math.min(
-          heightMm - marginsMm.bottom - imgHMm / 2,
-          marginsMm.top + currentPage.estimatedHeightMm + imgHMm / 2 + 4
-        );
+        const wrapMode = behindDoc ? 'behind' : wrapNone ? 'in-front' : 'square';
+        const positionH = getFirstDescendant(anchorEl, 'positionH');
+        const positionV = getFirstDescendant(anchorEl, 'positionV');
+        const hOffsetEl = positionH ? getFirstDescendant(positionH, 'posOffset') : undefined;
+        const vOffsetEl = positionV ? getFirstDescendant(positionV, 'posOffset') : undefined;
+        const hAlign = positionH ? getFirstDescendant(positionH, 'align')?.textContent?.trim() : '';
+        const vAlign = positionV ? getFirstDescendant(positionV, 'align')?.textContent?.trim() : '';
+        const hRelative = positionH?.getAttribute('relativeFrom') || 'column';
+        const vRelative = positionV?.getAttribute('relativeFrom') || 'paragraph';
+        const hOffsetMm = hOffsetEl ? emuToMm(parseInt(hOffsetEl.textContent || '0', 10)) : 0;
+        const vOffsetMm = vOffsetEl ? emuToMm(parseInt(vOffsetEl.textContent || '0', 10)) : 0;
+        const baseX = hRelative === 'page' ? 0 : hRelative === 'margin' ? marginsMm.left : marginsMm.left;
+        const baseY = vRelative === 'page' ? 0 : vRelative === 'margin' ? marginsMm.top
+          : vRelative === 'paragraph' ? marginsMm.top + currentPage.estimatedHeightMm : marginsMm.top;
+        const alignedX = hAlign === 'center' ? (widthMm - imgWMm) / 2
+          : hAlign === 'right' ? widthMm - marginsMm.right - imgWMm
+          : baseX + hOffsetMm;
+        const alignedY = vAlign === 'center' ? (heightMm - imgHMm) / 2
+          : vAlign === 'bottom' ? heightMm - marginsMm.bottom - imgHMm
+          : baseY + vOffsetMm;
+        const centerXMm = Math.max(imgWMm / 2, Math.min(widthMm - imgWMm / 2, alignedX + imgWMm / 2));
+        const centerYMm = Math.max(imgHMm / 2, Math.min(heightMm - imgHMm / 2, alignedY + imgHMm / 2));
         currentPage.floatingImages.push({
           tempAssetId: asset.tempId,
           element: {
@@ -608,7 +624,7 @@ export async function parseDocxToStructuredPages(
         const initial = Array.from(plain)[0];
         if (initial) {
           const escapedInitial = escapeHtml(initial);
-          const remainder = token.replace(initial, '');
+          const remainder = token.replace(/>([^<\\s])/, (_match, first) => `>${String(first).slice(1)}`);
           const capHtml = `<span data-printapp-dropcap="true" contenteditable="false" style="float:left;display:inline-block;font-size:${(dropCapLines * 2.2).toFixed(1)}em;line-height:0.82;font-weight:700;margin:0 0.12em 0 0;vertical-align:top;">${escapedInitial}</span>`;
           innerHtml = innerHtml.replace(token, capHtml + remainder);
           styleAttrs.push('display:flow-root');
