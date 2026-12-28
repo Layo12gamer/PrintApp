@@ -234,6 +234,7 @@ export async function parseDocxToStructuredPages(
 
   // 3. Parse word/styles.xml for fonts/sizes/headings
   const stylesMap = new Map<string, StyleMeta>();
+  let defaultParagraphStyleMeta: StyleMeta | undefined;
   const stylesFile = zip.file('word/styles.xml');
   if (stylesFile) {
     try {
@@ -271,6 +272,11 @@ export async function parseDocxToStructuredPages(
           else if (jVal === 'both') meta.align = 'justify';
         }
         stylesMap.set(styleId, meta);
+        const styleType = st.getAttribute('w:type') || st.getAttribute('type') || '';
+        const isDefault = st.getAttribute('w:default') === '1' || st.getAttribute('default') === '1';
+        if (isDefault && (!styleType || styleType === 'paragraph')) {
+          defaultParagraphStyleMeta = meta;
+        }
       }
     } catch {
       // styles.xml optional
@@ -575,7 +581,7 @@ export async function parseDocxToStructuredPages(
     const pPr = getChildByLocalName(pEl, 'pPr');
     const pStyleEl = pPr ? getChildByLocalName(pPr, 'pStyle') : undefined;
     const styleId = pStyleEl?.getAttribute('w:val') || pStyleEl?.getAttribute('val') || '';
-    const styleMeta = styleId ? stylesMap.get(styleId) : undefined;
+    const styleMeta = (styleId ? stylesMap.get(styleId) : undefined) ?? defaultParagraphStyleMeta;
     const styleName = `${styleId} ${styleMeta?.name || ''}`.toLowerCase();
 
     let tag: 'p' | 'h1' | 'h2' | 'h3' = 'p';
