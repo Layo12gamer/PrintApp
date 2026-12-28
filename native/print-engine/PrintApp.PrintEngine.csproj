@@ -8,8 +8,10 @@
     <Nullable>enable</Nullable>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <SelfContained>true</SelfContained>
-    <PublishSingleFile>true</PublishSingleFile>
-    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <!-- PdfiumPrinter resolves pdfium.dll from runtimes/win-x64/native at runtime.
+         Keep native runtime assets as files so electron-builder can package that folder. -->
+    <PublishSingleFile>false</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>false</IncludeNativeLibrariesForSelfExtract>
     <AssemblyName>PrintApp.PrintEngine</AssemblyName>
   </PropertyGroup>
   <ItemGroup>

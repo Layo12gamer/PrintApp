@@ -68,6 +68,10 @@ jobs:
       - name: Build native Windows PDFium print engine
         run: dotnet publish native/print-engine/PrintApp.PrintEngine.csproj -c Release -r win-x64 --self-contained true -o native/print-engine/publish
 
+      - name: Prepare PDFium native runtime
+        shell: pwsh
+        run: ./native/print-engine/prepare-publish.ps1
+
       - name: Create Windows app icon from the Print App logo
         shell: pwsh
         run: |
