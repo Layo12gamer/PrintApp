@@ -45,6 +45,8 @@ export interface ParsedImportPage {
   importNotes: string[];
   customHeader?: string;
   customFooter?: string;
+  customHeaderStyle?: { align: 'left' | 'center' | 'right' };
+  customFooterStyle?: { align: 'left' | 'center' | 'right' };
 }
 
 export interface ParsedImportDocument {
@@ -623,6 +625,8 @@ async function parseDocxFile(file: File): Promise<ParsedImportDocument> {
       marginsMm: docPage.marginsMm,
       customHeader: docPage.headerText,
       customFooter: docPage.footerText,
+      customHeaderStyle: docPage.headerText ? { align: 'left' } : undefined,
+      customFooterStyle: docPage.footerText ? { align: 'right' } : undefined,
       documentContent: {
         enabled: true,
         html: docPage.html,
@@ -772,8 +776,10 @@ export async function materializeSelectedImportPages(
       documentContent: impPage.documentContent ?? { enabled: true, html: '<p><br></p>' },
       uniqueHeader: Boolean(impPage.customHeader),
       customHeader: impPage.customHeader,
+      customHeaderStyle: impPage.customHeaderStyle,
       uniqueFooter: Boolean(impPage.customFooter),
       customFooter: impPage.customFooter,
+      customFooterStyle: impPage.customFooterStyle,
       elements: mappedElements,
       thumbnailDataUrl: impPage.previewDataUrl,
       importNotes: impPage.importNotes.length > 0 ? impPage.importNotes : undefined,
