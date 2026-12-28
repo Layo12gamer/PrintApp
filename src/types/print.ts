@@ -1239,6 +1239,9 @@ export interface PageDocument {
   thumbnailDataUrl?: string;
   importNotes?: string[];
   uniqueHeader?: boolean;
+  /** Word-compatible distance from the physical page edge to the header/footer baseline band. */
+  headerDistanceMm?: number;
+  footerDistanceMm?: number;
   customHeader?: string;
   customHeaderStyle?: Partial<HeaderFooterBandConfig>;
   uniqueFooter?: boolean;

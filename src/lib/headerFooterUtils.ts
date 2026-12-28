@@ -797,14 +797,20 @@ export function getHeaderFooterBandRectMm(
   const topMm = Math.max(4, page.marginsMm.top);
   const bottomMm = Math.max(4, page.marginsMm.bottom);
   const heightMm = 9;
+  // Word's header/footer distances are measured from the physical page edge,
+  // independently of the body margins. Keeping the bands outside the body
+  // margin prevents the header from appearing as the first paragraph.
   if (band === 'header') {
-    const yMm = Math.min(page.heightMm - bottomMm - heightMm - 2, topMm + 0.5);
-    return { xMm: leftMm, yMm: Math.max(4, yMm), widthMm, heightMm };
+    const distance = Math.max(4, page.headerDistanceMm ?? 12.7);
+    const yMm = Math.min(topMm - heightMm - 1, distance);
+    return { xMm: leftMm, yMm: Math.max(2, yMm), widthMm, heightMm };
   }
-  const yMm = Math.max(topMm + heightMm + 2, page.heightMm - bottomMm - heightMm - 0.5);
+  const distance = Math.max(4, page.footerDistanceMm ?? 12.7);
+  const yMm = page.heightMm - distance - heightMm;
   return {
     xMm: leftMm,
-    yMm: Math.min(page.heightMm - heightMm - 4, yMm),
+    // Footer belongs in the bottom margin band, not inside the body text area.
+    yMm: Math.max(2, Math.min(page.heightMm - heightMm - 2, yMm)),
     widthMm,
     heightMm,
   };

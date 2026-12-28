@@ -5,6 +5,7 @@ import { saveImageAsset } from './db';
 import { parseDocxToStructuredPages } from './docxParser';
 import { renderPageDocumentBodyToCanvas } from './richTextRenderer';
 import type {
+  HeaderFooterBandConfig,
   ImageAsset,
   MarginsMm,
   PageDocument,
@@ -39,14 +40,16 @@ export interface ParsedImportPage {
   orientation: PaperOrientation;
   paperPreset: PaperPresetId;
   marginsMm: MarginsMm;
+  headerDistanceMm?: number;
+  footerDistanceMm?: number;
   documentContent?: { enabled: boolean; html: string };
   elements: PageElement[];
   pendingImages: PendingImportedImage[];
   importNotes: string[];
   customHeader?: string;
   customFooter?: string;
-  customHeaderStyle?: { align: 'left' | 'center' | 'right' };
-  customFooterStyle?: { align: 'left' | 'center' | 'right' };
+  customHeaderStyle?: Partial<HeaderFooterBandConfig>;
+  customFooterStyle?: Partial<HeaderFooterBandConfig>;
 }
 
 export interface ParsedImportDocument {
@@ -623,10 +626,12 @@ async function parseDocxFile(file: File): Promise<ParsedImportDocument> {
       orientation: docPage.orientation,
       paperPreset: docPage.paperPreset,
       marginsMm: docPage.marginsMm,
+      headerDistanceMm: docPage.headerDistanceMm,
+      footerDistanceMm: docPage.footerDistanceMm,
       customHeader: docPage.headerText,
       customFooter: docPage.footerText,
-      customHeaderStyle: docPage.headerText ? { align: 'left' } : undefined,
-      customFooterStyle: docPage.footerText ? { align: 'right' } : undefined,
+      customHeaderStyle: docPage.headerText ? docPage.headerStyle : undefined,
+      customFooterStyle: docPage.footerText ? docPage.footerStyle : undefined,
       documentContent: {
         enabled: true,
         html: docPage.html,
@@ -773,6 +778,8 @@ export async function materializeSelectedImportPages(
       widthMm: impPage.widthMm,
       heightMm: impPage.heightMm,
       marginsMm: impPage.marginsMm,
+      headerDistanceMm: impPage.headerDistanceMm,
+      footerDistanceMm: impPage.footerDistanceMm,
       documentContent: impPage.documentContent ?? { enabled: true, html: '<p><br></p>' },
       uniqueHeader: Boolean(impPage.customHeader),
       customHeader: impPage.customHeader,
