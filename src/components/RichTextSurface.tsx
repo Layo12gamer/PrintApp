@@ -604,19 +604,12 @@ export const RichTextSurface = forwardRef<
     }, [onChangeHtml, serializeCleanHtml, autoPaginateOverflow, checkOverflowPagination]);
 
     const scheduleInputWork = useCallback(() => {
-      if (wrapFrameRef.current === null) {
-        wrapFrameRef.current = requestAnimationFrame(() => {
-          wrapFrameRef.current = null;
-          applyWrapObstaclesToDom();
-        });
-      }
-      if (selectionFrameRef.current === null) {
-        selectionFrameRef.current = requestAnimationFrame(() => {
-          selectionFrameRef.current = null;
-          inspectSelectionFormat();
-        });
-      }
-    }, [applyWrapObstaclesToDom, inspectSelectionFormat]);
+      if (wrapFrameRef.current !== null) return;
+      wrapFrameRef.current = requestAnimationFrame(() => {
+        wrapFrameRef.current = null;
+        applyWrapObstaclesToDom();
+      });
+    }, [applyWrapObstaclesToDom]);
 
     useEffect(() => () => {
       if (emitFrameRef.current !== null) cancelAnimationFrame(emitFrameRef.current);
@@ -1662,6 +1655,12 @@ export const RichTextSurface = forwardRef<
           onInput={() => {
             scheduleInputWork();
             emitChange();
+            if (selectionFrameRef.current === null) {
+              selectionFrameRef.current = requestAnimationFrame(() => {
+                selectionFrameRef.current = null;
+                inspectSelectionFormat();
+              });
+            }
           }}
           onPaste={(e) => {
             if (!e.clipboardData) return;
