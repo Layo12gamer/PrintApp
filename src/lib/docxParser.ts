@@ -31,6 +31,8 @@ export interface DocxParsedPage {
     element: Omit<PageImageElement, 'assetId'>;
   }>;
   importNotes: string[];
+  headerText?: string;
+  footerText?: string;
 }
 
 export interface ParsedDocxDocument {
@@ -302,6 +304,38 @@ export async function parseDocxToStructuredPages(
     }
   }
 
+  // Resolve the section's linked Word header/footer parts. Word stores these
+  // outside document.xml and links them through section relationship IDs.
+  const readSectionBand = async (kind: 'header' | 'footer'): Promise<string> => {
+    const refEl = getAllDescendants(sectPr || body, kind).find((el) =>
+      (el.getAttribute('w:type') || el.getAttribute('type') || 'default') === 'default'
+    );
+    const relId = refEl?.getAttribute('r:id') || refEl?.getAttribute('id') || '';
+    const target = relId ? relMap.get(relId)?.target : '';
+    if (!target) return '';
+    const normalizedPath = target.startsWith('/') ? target.slice(1)
+      : target.startsWith('word/') ? target : `word/${target.replace(/^\.\.\//, '')}`;
+    const part = zip.file(normalizedPath);
+    if (!part) return '';
+    try {
+      const bandXml = parser.parseFromString(await part.async('text'), 'application/xml');
+      return getAllDescendants(bandXml.documentElement, 'p').map((paragraph) => {
+        const text = getAllDescendants(paragraph, 't').map((node) => node.textContent || '').join('');
+        const hasPageField = getAllDescendants(paragraph, 'instrText')
+          .some((node) => /\bPAGE\b/i.test(node.textContent || ''));
+        const hasTotalField = getAllDescendants(paragraph, 'instrText')
+          .some((node) => /\bNUMPAGES\b/i.test(node.textContent || ''));
+        return [text, hasPageField ? '{PAGE}' : '', hasTotalField ? '{NUMPAGES}' : ''].filter(Boolean).join(' ');
+      }).filter(Boolean).join(' · ');
+    } catch {
+      return '';
+    }
+  };
+  const [headerText, footerText] = await Promise.all([
+    readSectionBand('header'),
+    readSectionBand('footer'),
+  ]);
+
   const orientation: PaperOrientation = widthMm > heightMm ? 'horizontal' : 'vertical';
   const paperPreset = matchPaperPreset(widthMm, heightMm);
   const printableWMm = Math.max(40, widthMm - marginsMm.left - marginsMm.right);
@@ -502,6 +536,18 @@ export async function parseDocxToStructuredPages(
 
     const pageBreakBefore = Boolean(pPr && getChildByLocalName(pPr, 'pageBreakBefore'));
     const hasListNum = Boolean(pPr && getChildByLocalName(pPr, 'numPr'));
+    const framePr = pPr ? getChildByLocalName(pPr, 'framePr') : undefined;
+    const dropCapMode = framePr?.getAttribute('w:dropCap') || framePr?.getAttribute('dropCap') || '';
+    const dropCapLines = Math.max(2, Math.min(6, parseInt(framePr?.getAttribute('w:lines') || framePr?.getAttribute('lines') || '3', 10) || 3));
+    const ind = pPr ? getChildByLocalName(pPr, 'ind') : undefined;
+    const spacing = pPr ? getChildByLocalName(pPr, 'spacing') : undefined;
+    const leftIndent = parseInt(ind?.getAttribute('w:left') || ind?.getAttribute('left') || '0', 10);
+    const firstLineIndent = parseInt(ind?.getAttribute('w:firstLine') || ind?.getAttribute('firstLine') || '0', 10);
+    const hangingIndent = parseInt(ind?.getAttribute('w:hanging') || ind?.getAttribute('hanging') || '0', 10);
+    const beforeTwips = parseInt(spacing?.getAttribute('w:before') || spacing?.getAttribute('before') || '0', 10);
+    const afterTwips = parseInt(spacing?.getAttribute('w:after') || spacing?.getAttribute('after') || '0', 10);
+    const lineRule = spacing?.getAttribute('w:lineRule') || spacing?.getAttribute('lineRule') || '';
+    const lineTwips = parseInt(spacing?.getAttribute('w:line') || spacing?.getAttribute('line') || '0', 10);
 
     let innerHtml = '';
     let pageBreakAfter = false;
@@ -548,6 +594,27 @@ export async function parseDocxToStructuredPages(
     if (align !== 'left') styleAttrs.push(`text-align:${align}`);
     if (hasListNum) styleAttrs.push('padding-left:6mm');
 
+    if (leftIndent > 0) styleAttrs.push(`margin-left:${twipsToMm(leftIndent).toFixed(2)}mm`);
+    if (firstLineIndent > 0) styleAttrs.push(`text-indent:${twipsToMm(firstLineIndent).toFixed(2)}mm`);
+    if (hangingIndent > 0) styleAttrs.push(`text-indent:-${twipsToMm(hangingIndent).toFixed(2)}mm`);
+    if (beforeTwips > 0) styleAttrs.push(`margin-top:${twipsToMm(beforeTwips).toFixed(2)}mm`);
+    if (afterTwips > 0) styleAttrs.push(`margin-bottom:${twipsToMm(afterTwips).toFixed(2)}mm`);
+    if (lineTwips > 0) styleAttrs.push(`line-height:${lineRule === 'exact' ? twipsToMm(lineTwips).toFixed(2) + 'mm' : (lineTwips / 240).toFixed(2)}`);
+    if (dropCapMode && innerHtml.trim()) {
+      const firstText = innerHtml.match(/^(.*?<\/span>|.*?<\/strong>|.*?<\/em>|[^<]+)/);
+      if (firstText?.[0]) {
+        const token = firstText[0];
+        const plain = token.replace(/<[^>]+>/g, '');
+        const initial = Array.from(plain)[0];
+        if (initial) {
+          const escapedInitial = escapeHtml(initial);
+          const remainder = token.replace(initial, '');
+          const capHtml = `<span data-printapp-dropcap="true" contenteditable="false" style="float:left;display:inline-block;font-size:${(dropCapLines * 2.2).toFixed(1)}em;line-height:0.82;font-weight:700;margin:0 0.12em 0 0;vertical-align:top;">${escapedInitial}</span>`;
+          innerHtml = innerHtml.replace(token, capHtml + remainder);
+          styleAttrs.push('display:flow-root');
+        }
+      }
+    }
     const bulletPrefix = hasListNum && innerHtml.trim() ? '• ' : '';
     const styleStr = styleAttrs.length > 0 ? ` style="${styleAttrs.join(';')}"` : '';
     const html = innerHtml.trim()
@@ -645,6 +712,8 @@ export async function parseDocxToStructuredPages(
       marginsMm,
       html: p.htmlParts.join('\n') || '<p><br></p>',
       floatingImages: p.floatingImages,
+      headerText,
+      footerText,
       importNotes: globalNotes,
     })),
     assets,
