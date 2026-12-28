@@ -523,8 +523,12 @@ export async function parseDocxToStructuredPages(
       if (isItalic) safe = `<em>${safe}</em>`;
     }
 
+    const lineBreakHtml = brs
+      .filter((br) => (br.getAttribute('w:type') || br.getAttribute('type') || '').toLowerCase() !== 'page')
+      .map(() => '<br />')
+      .join('');
     return {
-      html: `${tabPrefix}${drawingHtml}${safe}`,
+      html: `${tabPrefix}${drawingHtml}${safe}${lineBreakHtml}`,
       hasPageBreak,
       estImageMm,
     };
