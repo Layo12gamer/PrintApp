@@ -823,6 +823,35 @@ export async function generateProjectPdf(
           );
           const docCanvas = renderPageDocumentBodyToCanvas(pageDoc, docScale);
           if (!docCanvas) return null;
+
+          // Avoid embedding a full-page transparent PNG. Some Windows print
+          // drivers mishandle its soft mask and may render a dark rectangle.
+          // If inspection is blocked (for example by a cross-origin image),
+          // preserve the canvas rather than dropping potentially valid content.
+          const docCtx = docCanvas.getContext('2d');
+          if (!docCtx) return null;
+          try {
+            const alpha = docCtx.getImageData(
+              0,
+              0,
+              docCanvas.width,
+              docCanvas.height
+            ).data;
+            let hasVisiblePixel = false;
+            for (let i = 3; i < alpha.length; i += 4) {
+              if (alpha[i] !== 0) {
+                hasVisiblePixel = true;
+                break;
+              }
+            }
+            if (!hasVisiblePixel) return null;
+          } catch (error) {
+            console.warn(
+              '[PDF] Could not inspect document canvas transparency; preserving content.',
+              error
+            );
+          }
+
           return {
             bytes: await canvasToPngBytes(docCanvas, grayscale),
             printableW,
