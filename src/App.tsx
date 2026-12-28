@@ -120,6 +120,7 @@ import {
 import { CompanionQuickWidget } from './components/CompanionQuickWidget';
 import { CompanionCallOverlay } from './components/CompanionCallOverlay';
 import { ImageAiModifierModal } from './components/ImageAiModifierModal';
+import { ImageViewerModal } from './components/ImageViewerModal';
 import { PrintAppBrandLogo } from './components/icons/PrintAppIcons';
 import { LeftStudioPanel } from './components/LeftStudioPanel';
 import { PrintCenterView } from './components/PrintCenterView';
@@ -384,6 +385,7 @@ export default function App() {
     null
   );
   const [cropTargetId, setCropTargetId] = useState<string | null>(null);
+  const [imageViewerTarget, setImageViewerTarget] = useState<PageImageElement | null>(null);
   const [replaceImageTargetId, setReplaceImageTargetId] = useState<
     string | null
   >(null);
@@ -5312,6 +5314,9 @@ export default function App() {
       case 'insertTable':
         handleInsertTable(3, 3);
         break;
+      case 'viewImage':
+        if (targetImageEl) setImageViewerTarget(targetImageEl);
+        break;
       case 'crop':
         if (targetImageEl) {
           setCropTargetId(targetImageEl.id);
@@ -10203,6 +10208,28 @@ export default function App() {
         onConfirmImport={(pagesNums, mode) =>
           void handleConfirmImportPages(pagesNums, mode)
         }
+      />
+
+      <ImageViewerModal
+        element={imageViewerTarget}
+        onClose={() => setImageViewerTarget(null)}
+        onApplyAdjustments={(elementId, adjustments) => {
+          handleUpdateSingleElement(elementId, (el) =>
+            isImageElement(el) ? { ...el, adjustments } : el
+          );
+          showToast('Ajustes de imagen aplicados.');
+        }}
+        onEditWithAi={(element) => {
+          setImageViewerTarget(null);
+          const perms = { ...DEFAULT_AI_PERMISSIONS, ...(settings.aiPermissions || {}) };
+          if (!perms.allowImageModify) {
+            showToast('Activa "Modificar imágenes con IA" en Configuración → Asistente IA.');
+            setSettingsInitialTab('ia');
+            setView('settings');
+          } else {
+            setAiModifierTarget(element);
+          }
+        }}
       />
 
       {/* AI Image Region Modifier Modal (v8.5.0) */}
