@@ -624,8 +624,8 @@ export async function parseDocxToStructuredPages(
         const initial = Array.from(plain)[0];
         if (initial) {
           const escapedInitial = escapeHtml(initial);
-          const remainder = token.startsWith('<') ? token.replace(/>([^<\\s])/, '>') : token.slice(initial.length);
-          const capHtml = `<span data-printapp-dropcap="true" contenteditable="false" style="float:left;display:inline-block;font-size:${(dropCapLines * 2.2).toFixed(1)}em;line-height:0.82;font-weight:700;margin:0 0.12em 0 0;vertical-align:top;">${escapedInitial}</span>`;
+          const remainder = token.startsWith('<') ? token.replace(/>([^<\s])/, '>') : token.slice(initial.length);
+          const capHtml = `<span data-printapp-dropcap="true"  style="display:inline-block;font-size:${(dropCapLines * 1.25).toFixed(1)}em;line-height:1;font-weight:700;vertical-align:baseline;">${escapedInitial}</span>`;
           innerHtml = innerHtml.replace(token, capHtml + remainder);
           styleAttrs.push('display:flow-root');
         }
