@@ -289,7 +289,7 @@ const PageSheetRendererBase: React.FC<PageSheetRendererProps> = ({
                   height: `${rect.heightMm * pxPerMm}px`,
                   color: style.color || '#000000',
                   fontFamily: style.fontFamily || 'Arial, Helvetica, sans-serif',
-                  fontWeight: style.bold ? 700 : 500,
+                  fontWeight: style.bold ? 700 : 400,
                   fontStyle: style.italic ? 'italic' : 'normal',
                   fontSize: `${(style.fontSizePt ?? 9) * ptToPx}px`,
                   backgroundColor: hasFill ? style.fillColor : 'transparent',
