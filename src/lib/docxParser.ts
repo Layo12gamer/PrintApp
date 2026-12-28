@@ -5,6 +5,7 @@ import type {
   PageImageElement,
   PaperOrientation,
   PaperPresetId,
+  HeaderFooterBandConfig,
 } from '../types/print';
 
 export interface DocxExtractedAsset {
@@ -25,6 +26,10 @@ export interface DocxParsedPage {
   orientation: PaperOrientation;
   paperPreset: PaperPresetId;
   marginsMm: MarginsMm;
+  headerDistanceMm: number;
+  footerDistanceMm: number;
+  headerStyle?: Partial<HeaderFooterBandConfig>;
+  footerStyle?: Partial<HeaderFooterBandConfig>;
   html: string;
   floatingImages: Array<{
     tempAssetId: string;
@@ -277,6 +282,8 @@ export async function parseDocxToStructuredPages(
   let widthMm = 210;
   let heightMm = 297;
   let marginsMm: MarginsMm = { top: 20, right: 20, bottom: 20, left: 20 };
+  let headerDistanceMm = 12.7;
+  let footerDistanceMm = 12.7;
 
   if (sectPr) {
     const pgSz = getChildByLocalName(sectPr, 'pgSz');
@@ -301,39 +308,70 @@ export async function parseDocxToStructuredPages(
         bottom: readMar('bottom', 20),
         left: readMar('left', 20),
       };
+      const readDistance = (attr: 'header' | 'footer', fallback: number) => {
+        const raw = parseInt(pgMar!.getAttribute(`w:${attr}`) || pgMar!.getAttribute(attr) || '', 10);
+        return Number.isFinite(raw) ? Math.max(2, Number(twipsToMm(raw).toFixed(1))) : fallback;
+      };
+      headerDistanceMm = readDistance('header', 12.7);
+      footerDistanceMm = readDistance('footer', 12.7);
     }
   }
 
-  // Resolve the section's linked Word header/footer parts. Word stores these
-  // outside document.xml and links them through section relationship IDs.
-  const readSectionBand = async (kind: 'header' | 'footer'): Promise<string> => {
+  // Resolve the section's linked Word header/footer parts and retain their
+  // typography instead of flattening every band to unstyled plain text.
+  const readSectionBand = async (kind: 'header' | 'footer'): Promise<{
+    text: string;
+    style: Partial<HeaderFooterBandConfig>;
+  }> => {
     const referenceTag = kind === 'header' ? 'headerReference' : 'footerReference';
     const refEl = getAllDescendants(sectPr || body, referenceTag).find((el) =>
       (el.getAttribute('w:type') || el.getAttribute('type') || 'default') === 'default'
     );
     const relId = refEl?.getAttribute('r:id') || refEl?.getAttribute('id') || '';
     const target = relId ? relMap.get(relId)?.target : '';
-    if (!target) return '';
+    if (!target) return { text: '', style: {} };
     const normalizedPath = target.startsWith('/') ? target.slice(1)
       : target.startsWith('word/') ? target : `word/${target.replace(/^\.\.\//, '')}`;
     const part = zip.file(normalizedPath);
-    if (!part) return '';
+    if (!part) return { text: '', style: {} };
     try {
       const bandXml = parser.parseFromString(await part.async('text'), 'application/xml');
-      return getAllDescendants(bandXml.documentElement, 'p').map((paragraph) => {
-        const text = getAllDescendants(paragraph, 't').map((node) => node.textContent || '').join('');
-        // Word stores the displayed result of PAGE/NUMPAGES fields in w:t
-        // alongside their instruction nodes; preserve the cached visible text.
-        return text;
-      }).filter(Boolean).join(' · ');
+      const paragraphs = getAllDescendants(bandXml.documentElement, 'p');
+      const text = paragraphs.map((paragraph) =>
+        getAllDescendants(paragraph, 't').map((node) => node.textContent || '').join('')
+      ).filter(Boolean).join(' · ');
+      const firstParagraph = paragraphs[0];
+      const pPr = firstParagraph ? getChildByLocalName(firstParagraph, 'pPr') : undefined;
+      const jc = pPr ? getChildByLocalName(pPr, 'jc') : undefined;
+      const alignVal = (jc?.getAttribute('w:val') || jc?.getAttribute('val') || '').toLowerCase();
+      const align = alignVal === 'center' ? 'center' : alignVal === 'right' ? 'right' : 'left';
+      const firstRun = firstParagraph ? getFirstDescendant(firstParagraph, 'r') : undefined;
+      const rPr = firstRun ? getChildByLocalName(firstRun, 'rPr') : undefined;
+      const fonts = rPr ? getChildByLocalName(rPr, 'rFonts') : undefined;
+      const fontFamily = fonts?.getAttribute('w:ascii') || fonts?.getAttribute('w:hAnsi') || fonts?.getAttribute('ascii');
+      const sz = rPr ? getChildByLocalName(rPr, 'sz') : undefined;
+      const szVal = parseInt(sz?.getAttribute('w:val') || sz?.getAttribute('val') || '', 10);
+      const colorEl = rPr ? getChildByLocalName(rPr, 'color') : undefined;
+      const colorVal = colorEl?.getAttribute('w:val') || colorEl?.getAttribute('val') || '';
+      const style: Partial<HeaderFooterBandConfig> = {
+        align,
+        ...(fontFamily ? { fontFamily } : {}),
+        ...(Number.isFinite(szVal) && szVal > 0 ? { fontSizePt: szVal / 2 } : {}),
+        ...(colorVal && colorVal !== 'auto' ? { color: `#${colorVal}` } : {}),
+        bold: Boolean(rPr && getChildByLocalName(rPr, 'b')),
+        italic: Boolean(rPr && getChildByLocalName(rPr, 'i')),
+      };
+      return { text, style };
     } catch {
-      return '';
+      return { text: '', style: {} };
     }
   };
-  const [headerText, footerText] = await Promise.all([
+  const [headerBand, footerBand] = await Promise.all([
     readSectionBand('header'),
     readSectionBand('footer'),
   ]);
+  const headerText = headerBand.text;
+  const footerText = footerBand.text;
 
   const orientation: PaperOrientation = widthMm > heightMm ? 'horizontal' : 'vertical';
   const paperPreset = matchPaperPreset(widthMm, heightMm);
@@ -729,6 +767,10 @@ export async function parseDocxToStructuredPages(
       orientation,
       paperPreset,
       marginsMm,
+      headerDistanceMm,
+      footerDistanceMm,
+      headerStyle: headerBand.style,
+      footerStyle: footerBand.style,
       html: p.htmlParts.join('\n') || '<p><br></p>',
       floatingImages: p.floatingImages,
       headerText,
