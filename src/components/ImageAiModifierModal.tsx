@@ -25,6 +25,7 @@ interface ImageAiModifierModalProps {
   element: PageImageElement | null;
   accentColor: string;
   onClose: () => void;
+  initialPrompt?: string;
   onApplyModified: (
     elementId: string,
     newDataUrl: string,
@@ -58,6 +59,7 @@ export const ImageAiModifierModal: React.FC<ImageAiModifierModalProps> = ({
   accentColor,
   onClose,
   onApplyModified,
+  initialPrompt,
 }) => {
   const [sourceUrl, setSourceUrl] = useState<string | null>(null);
   const [region, setRegion] = useState<RegionPct | null>(null);
@@ -77,7 +79,7 @@ export const ImageAiModifierModal: React.FC<ImageAiModifierModalProps> = ({
       setRegion(null);
       setResultUrl(null);
       setError(null);
-      setPrompt('');
+      setPrompt(initialPrompt || '');
       setFullImageMode(false);
       return;
     }
@@ -88,7 +90,7 @@ export const ImageAiModifierModal: React.FC<ImageAiModifierModalProps> = ({
     return () => {
       mounted = false;
     };
-  }, [open, element]);
+  }, [open, element, initialPrompt]);
 
   if (!open || !element) return null;
 

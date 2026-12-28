@@ -120,6 +120,7 @@ import {
 import { CompanionQuickWidget } from './components/CompanionQuickWidget';
 import { CompanionCallOverlay } from './components/CompanionCallOverlay';
 import { ImageAiModifierModal } from './components/ImageAiModifierModal';
+import { ImageViewerModal } from './components/ImageViewerModal';
 import { PrintAppBrandLogo } from './components/icons/PrintAppIcons';
 import { LeftStudioPanel } from './components/LeftStudioPanel';
 import { PrintCenterView } from './components/PrintCenterView';
@@ -384,6 +385,7 @@ export default function App() {
     null
   );
   const [cropTargetId, setCropTargetId] = useState<string | null>(null);
+  const [imageViewerTarget, setImageViewerTarget] = useState<PageImageElement | null>(null);
   const [replaceImageTargetId, setReplaceImageTargetId] = useState<
     string | null
   >(null);
@@ -494,6 +496,7 @@ export default function App() {
     html: string;
   }>({ text: '', html: '' });
   const [aiModifierTarget, setAiModifierTarget] = useState<PageImageElement | null>(null);
+  const [aiModifierInitialPrompt, setAiModifierInitialPrompt] = useState('');
   const [activeCommentId, setActiveCommentId] = useState<string | null>(null);
   const [commentBusyId, setCommentBusyId] = useState<string | null>(null);
   const [proactivePrompt, setProactivePrompt] = useState<string | null>(null);
@@ -1529,14 +1532,14 @@ export default function App() {
   const handleImportCuadroImageFile = useCallback(
     async (shapeId: string, file: File) => {
       if (!activePage) return;
-      const { imported, errors } = await importImageFiles([file]);
+      const { imported, errors } = await importImageFiles([file], { scope: 'document', projectId: currentProject?.id });
       if (errors.length > 0) setErrorBanner(errors.join(' '));
       if (imported.length === 0) return;
       const refreshed = await listImageAssets();
       setAssets(refreshed);
       assignAssetToCuadro(activePage.id, shapeId, imported[0].id);
     },
-    [activePage, assignAssetToCuadro]
+    [activePage, currentProject?.id, assignAssetToCuadro]
   );
 
   // Unified Import: Word (.docx), PDF (with OCR fallback), TXT or Image files
@@ -1583,7 +1586,7 @@ export default function App() {
           : null;
 
       if (targetPage && hitCuadro) {
-        const { imported, errors } = await importImageFiles([imageFiles[0]]);
+        const { imported, errors } = await importImageFiles([imageFiles[0]], { scope: 'document', projectId: currentProject.id });
         if (errors.length > 0) setErrorBanner(errors.join(' '));
         if (imported.length > 0) {
           const refreshed = await listImageAssets();
@@ -1613,16 +1616,18 @@ export default function App() {
           setErrorBanner(null);
           setDashboardImportingName(docFile.name);
           const parsed = await parseDocumentForImport(docFile);
+          const importedProjectId = crypto.randomUUID();
           const createdPages = await materializeSelectedImportPages(
             parsed,
-            parsed.pages.map((p) => p.pageNumber)
+            parsed.pages.map((p) => p.pageNumber),
+            importedProjectId
           );
           if (createdPages.length === 0) {
             throw new Error('No se detectaron páginas utilizables en el documento.');
           }
           const now = Date.now();
           const newProj: PrintProject = {
-            id: crypto.randomUUID(),
+            id: importedProjectId,
             name: docFile.name.replace(/\.[^/.]+$/, '') || 'Documento importado',
             unit: settings.defaultUnit,
             pages: createdPages,
@@ -1694,7 +1699,8 @@ export default function App() {
       setImportLoading(true);
       const createdPages = await materializeSelectedImportPages(
         parsedImportDoc,
-        selectedPageNumbers
+        selectedPageNumbers,
+        currentProject.id
       );
       if (createdPages.length === 0) {
         setImportLoading(false);
@@ -1749,13 +1755,15 @@ export default function App() {
   // Import Images from Device (scoped to current project by default)
   const handleImportImageFiles = async (files: File[]) => {
     if (!activePage || files.length === 0) return;
-    const { imported, errors } = await importImageFiles(files);
+    const projId = currentProject?.id;
+    const { imported, errors } = await importImageFiles(
+      files,
+      projId ? { scope: 'document', projectId: projId } : undefined
+    );
     if (errors.length > 0) {
       setErrorBanner(errors.join(' '));
     }
     if (imported.length === 0) return;
-
-    const projId = currentProject?.id;
     if (projId) {
       await Promise.all(
         imported.map((a) => updateImageAssetScope(a.id, 'document', projId))
@@ -1769,7 +1777,7 @@ export default function App() {
   // Import Images directly into Global Library (works with or without an open project)
   const handleImportGlobalImageFiles = async (files: File[]) => {
     if (files.length === 0) return;
-    const { imported, errors } = await importImageFiles(files);
+    const { imported, errors } = await importImageFiles(files, { scope: 'global' });
     if (errors.length > 0) {
       setErrorBanner(errors.join(' '));
     }
@@ -5309,6 +5317,9 @@ export default function App() {
       case 'insertTable':
         handleInsertTable(3, 3);
         break;
+      case 'viewImage':
+        if (targetImageEl) setImageViewerTarget(targetImageEl);
+        break;
       case 'crop':
         if (targetImageEl) {
           setCropTargetId(targetImageEl.id);
@@ -5322,6 +5333,7 @@ export default function App() {
         break;
       case 'modifyImageAi':
         if (targetImageEl) {
+          setAiModifierInitialPrompt('');
           const perms = { ...DEFAULT_AI_PERMISSIONS, ...(settings.aiPermissions || {}) };
           if (!perms.allowImageModify) {
             showToast('Activa "Modificar imágenes con IA" en Configuración → Asistente IA.');
@@ -10202,12 +10214,39 @@ export default function App() {
         }
       />
 
+      <ImageViewerModal
+        element={imageViewerTarget}
+        onClose={() => setImageViewerTarget(null)}
+        onApplyAdjustments={(elementId, adjustments) => {
+          handleUpdateSingleElement(elementId, (el) =>
+            isImageElement(el) ? { ...el, adjustments } : el
+          );
+          showToast('Ajustes de imagen aplicados.');
+        }}
+        onEditWithAi={(element) => {
+          setImageViewerTarget(null);
+          const perms = { ...DEFAULT_AI_PERMISSIONS, ...(settings.aiPermissions || {}) };
+          if (!perms.allowImageModify) {
+            showToast('Activa "Modificar imágenes con IA" en Configuración → Asistente IA.');
+            setSettingsInitialTab('ia');
+            setView('settings');
+          } else {
+            setAiModifierInitialPrompt('Elimina el fondo por completo y conserva únicamente el sujeto principal. Mantén sus bordes limpios, cabello y detalles finos, sin cambiar su forma, colores ni proporciones. Devuelve el sujeto con fondo transparente.');
+            setAiModifierTarget(element);
+          }
+        }}
+      />
+
       {/* AI Image Region Modifier Modal (v8.5.0) */}
       <ImageAiModifierModal
         open={Boolean(aiModifierTarget)}
         element={aiModifierTarget}
         accentColor={settings.accentColor}
-        onClose={() => setAiModifierTarget(null)}
+        initialPrompt={aiModifierInitialPrompt}
+        onClose={() => {
+          setAiModifierTarget(null);
+          setAiModifierInitialPrompt('');
+        }}
         onApplyModified={handleApplyAiModifiedImage}
       />
 

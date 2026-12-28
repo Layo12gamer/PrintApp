@@ -597,7 +597,7 @@ async function parseDocxFile(file: File): Promise<ParsedImportDocument> {
 
   const pages: ParsedImportPage[] = parsed.pages.map((docPage) => {
     const pendingImages: PendingImportedImage[] = [];
-    const elements: PageElement[] = [];
+    const elements: PageElement[] = [...docPage.floatingTextBoxes];
 
     for (const fi of docPage.floatingImages) {
       const asset = parsed.assets.find((a) => a.tempId === fi.tempAssetId);
@@ -723,7 +723,8 @@ export async function parseDocumentForImport(file: File): Promise<ParsedImportDo
  */
 export async function materializeSelectedImportPages(
   parsed: ParsedImportDocument,
-  selectedPageNumbers?: number[]
+  selectedPageNumbers?: number[],
+  projectId?: string
 ): Promise<PageDocument[]> {
   const allowedSet = selectedPageNumbers?.length
     ? new Set(selectedPageNumbers)
@@ -748,6 +749,8 @@ export async function materializeSelectedImportPages(
         heightPx: img.heightPx,
         blob: img.blob,
         createdAt: Date.now(),
+        scope: 'document',
+        projectId,
       };
       await saveImageAsset(asset);
       tempToRealAssetId.set(img.tempId, realId);

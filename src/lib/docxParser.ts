@@ -3,6 +3,7 @@ import type {
   ImageCropRect,
   MarginsMm,
   PageImageElement,
+  PageTextElement,
   PaperOrientation,
   PaperPresetId,
   HeaderFooterBandConfig,
@@ -35,6 +36,7 @@ export interface DocxParsedPage {
     tempAssetId: string;
     element: Omit<PageImageElement, 'assetId'>;
   }>;
+  floatingTextBoxes: PageTextElement[];
   importNotes: string[];
   headerText?: string;
   footerText?: string;
@@ -391,15 +393,20 @@ export async function parseDocxToStructuredPages(
       tempAssetId: string;
       element: Omit<PageImageElement, 'assetId'>;
     }>;
+    floatingTextBoxes: PageTextElement[];
     estimatedHeightMm: number;
   }
 
-  const pages: PageBucket[] = [{ htmlParts: [], floatingImages: [], estimatedHeightMm: 0 }];
+  const pages: PageBucket[] = [{ htmlParts: [], floatingImages: [], floatingTextBoxes: [], estimatedHeightMm: 0 }];
   let currentPage = pages[0];
   let unsupportedCount = 0;
+  // Floating objects are staged while a paragraph is parsed, then attached
+  // only after pagination decides which page owns that paragraph.
+  let pendingFloatingImages: PageBucket['floatingImages'] = [];
+  let pendingFloatingTextBoxes: PageTextElement[] = [];
 
   const pushNewPage = () => {
-    const next: PageBucket = { htmlParts: [], floatingImages: [], estimatedHeightMm: 0 };
+    const next: PageBucket = { htmlParts: [], floatingImages: [], floatingTextBoxes: [], estimatedHeightMm: 0 };
     pages.push(next);
     currentPage = next;
   };
@@ -410,6 +417,7 @@ export async function parseDocxToStructuredPages(
 
     // Detect explicit page break inside run
     const brs = getAllDescendants(r, 'br');
+    if (getFirstDescendant(r, 'lastRenderedPageBreak')) hasPageBreak = true;
     for (const br of brs) {
       const bType = (br.getAttribute('w:type') || br.getAttribute('type') || '').toLowerCase();
       if (bType === 'page') hasPageBreak = true;
@@ -469,18 +477,23 @@ export async function parseDocxToStructuredPages(
         const vRelative = positionV?.getAttribute('relativeFrom') || 'paragraph';
         const hOffsetMm = hOffsetEl ? emuToMm(parseInt(hOffsetEl.textContent || '0', 10)) : 0;
         const vOffsetMm = vOffsetEl ? emuToMm(parseInt(vOffsetEl.textContent || '0', 10)) : 0;
-        const baseX = hRelative === 'page' ? 0 : hRelative === 'margin' ? marginsMm.left : marginsMm.left;
-        const baseY = vRelative === 'page' ? 0 : vRelative === 'margin' ? marginsMm.top
-          : vRelative === 'paragraph' ? marginsMm.top + currentPage.estimatedHeightMm : marginsMm.top;
-        const alignedX = hAlign === 'center' ? (widthMm - imgWMm) / 2
-          : hAlign === 'right' ? widthMm - marginsMm.right - imgWMm
-          : baseX + hOffsetMm;
-        const alignedY = vAlign === 'center' ? (heightMm - imgHMm) / 2
-          : vAlign === 'bottom' ? heightMm - marginsMm.bottom - imgHMm
-          : baseY + vOffsetMm;
+        const hRegionStart = hRelative === 'page' ? 0 : marginsMm.left;
+        const hRegionWidth = hRelative === 'page' ? widthMm : printableWMm;
+        const vRegionStart = vRelative === 'page' ? 0
+          : vRelative === 'margin' ? marginsMm.top
+          : marginsMm.top + currentPage.estimatedHeightMm;
+        const vRegionHeight = vRelative === 'page' ? heightMm
+          : vRelative === 'margin' ? printableHMm
+          : Math.max(imgHMm, 5.6);
+        const alignedX = hAlign === 'center' ? hRegionStart + (hRegionWidth - imgWMm) / 2
+          : hAlign === 'right' ? hRegionStart + hRegionWidth - imgWMm
+          : hRegionStart + hOffsetMm;
+        const alignedY = vAlign === 'center' ? vRegionStart + (vRegionHeight - imgHMm) / 2
+          : vAlign === 'bottom' ? vRegionStart + vRegionHeight - imgHMm
+          : vRegionStart + vOffsetMm;
         const centerXMm = Math.max(imgWMm / 2, Math.min(widthMm - imgWMm / 2, alignedX + imgWMm / 2));
         const centerYMm = Math.max(imgHMm / 2, Math.min(heightMm - imgHMm / 2, alignedY + imgHMm / 2));
-        currentPage.floatingImages.push({
+        pendingFloatingImages.push({
           tempAssetId: asset.tempId,
           element: {
             kind: 'image',
@@ -504,6 +517,90 @@ export async function parseDocxToStructuredPages(
         // Inline Word image -> render directly inside HTML paragraph
         drawingHtml += `<img src="${asset.dataUrl}" data-asset-id="${asset.tempId}" alt="${escapeHtml(asset.name)}" style="width:${imgWMm.toFixed(1)}mm;height:${imgHMm.toFixed(1)}mm;max-width:100%;display:inline-block;vertical-align:middle;margin:2mm 1mm;" />`;
         estImageMm += imgHMm + 3;
+      }
+    }
+
+    // Word text boxes (w:txbxContent) are independent drawing objects. The
+    // previous importer ignored them completely, which made whole pages such
+    // as synopses disappear. Keep them as editable positioned text elements.
+    for (const drawing of drawings) {
+      const txbx = getFirstDescendant(drawing, 'txbxContent');
+      if (!txbx) continue;
+      const anchor = getFirstDescendant(drawing, 'anchor');
+      const extent = getFirstDescendant(drawing, 'extent');
+      const cx = parseInt(extent?.getAttribute('cx') || '', 10);
+      const cy = parseInt(extent?.getAttribute('cy') || '', 10);
+      const boxW = Math.max(18, Math.min(printableWMm, Number.isFinite(cx) && cx > 0 ? emuToMm(cx) : 90));
+      const boxH = Math.max(8, Math.min(printableHMm, Number.isFinite(cy) && cy > 0 ? emuToMm(cy) : 45));
+      const posH = anchor ? getFirstDescendant(anchor, 'positionH') : undefined;
+      const posV = anchor ? getFirstDescendant(anchor, 'positionV') : undefined;
+      const hOffset = posH ? getFirstDescendant(posH, 'posOffset') : undefined;
+      const vOffset = posV ? getFirstDescendant(posV, 'posOffset') : undefined;
+      const hAlign = posH ? getFirstDescendant(posH, 'align')?.textContent?.trim() : '';
+      const vAlign = posV ? getFirstDescendant(posV, 'align')?.textContent?.trim() : '';
+      const hRelative = posH?.getAttribute('relativeFrom') || 'column';
+      const vRelative = posV?.getAttribute('relativeFrom') || 'paragraph';
+      const xRegionStart = hRelative === 'page' ? 0 : marginsMm.left;
+      const xRegionWidth = hRelative === 'page' ? widthMm : printableWMm;
+      const yRegionStart = vRelative === 'page' ? 0
+        : vRelative === 'margin' ? marginsMm.top
+        : marginsMm.top + currentPage.estimatedHeightMm;
+      const yRegionHeight = vRelative === 'page' ? heightMm
+        : vRelative === 'margin' ? printableHMm
+        : Math.max(boxH, 5.6);
+      const x = hAlign === 'center' ? xRegionStart + (xRegionWidth - boxW) / 2
+        : hAlign === 'right' ? xRegionStart + xRegionWidth - boxW
+        : xRegionStart + (hOffset ? emuToMm(parseInt(hOffset.textContent || '0', 10)) : 0);
+      const y = vAlign === 'center' ? yRegionStart + (yRegionHeight - boxH) / 2
+        : vAlign === 'bottom' ? yRegionStart + yRegionHeight - boxH
+        : yRegionStart + (vOffset ? emuToMm(parseInt(vOffset.textContent || '0', 10)) : 0);
+
+      const paragraphs = getAllDescendants(txbx, 'p');
+      const html = paragraphs.map((paragraph) => {
+        const pPr = getChildByLocalName(paragraph, 'pPr');
+        const jc = pPr ? getChildByLocalName(pPr, 'jc') : undefined;
+        const align = jc?.getAttribute('w:val') || jc?.getAttribute('val') || 'left';
+        const runs = getAllDescendants(paragraph, 'r').map((run) => {
+          const text = getAllDescendants(run, 't').map((node) => node.textContent || '').join('');
+          if (!text) return '';
+          const props = getChildByLocalName(run, 'rPr');
+          const fonts = props ? getChildByLocalName(props, 'rFonts') : undefined;
+          const font = fonts?.getAttribute('w:ascii') || fonts?.getAttribute('w:hAnsi');
+          const size = props ? getChildByLocalName(props, 'sz') : undefined;
+          const halfPoints = parseInt(size?.getAttribute('w:val') || '', 10);
+          const color = props ? getChildByLocalName(props, 'color') : undefined;
+          const colorValue = color?.getAttribute('w:val');
+          const styles = [
+            font ? `font-family:${escapeHtml(font)},sans-serif` : '',
+            Number.isFinite(halfPoints) && halfPoints > 0 ? `font-size:${halfPoints / 2}pt` : '',
+            colorValue && colorValue !== 'auto' ? `color:#${colorValue}` : '',
+          ].filter(Boolean).join(';');
+          let value = escapeHtml(text);
+          if (styles) value = `<span style="${styles}">${value}</span>`;
+          if (props && getChildByLocalName(props, 'b')) value = `<strong>${value}</strong>`;
+          if (props && getChildByLocalName(props, 'i')) value = `<em>${value}</em>`;
+          if (props && getChildByLocalName(props, 'u')) value = `<u>${value}</u>`;
+          return value;
+        }).join('');
+        return `<p style="text-align:${['left','center','right','justify'].includes(align) ? align : 'left'};margin:0 0 2mm 0;">${runs || '<br />'}</p>`;
+      }).join('');
+      if (html.trim()) {
+        pendingFloatingTextBoxes.push({
+          kind: 'text',
+          id: crypto.randomUUID(),
+          name: 'Cuadro de texto importado de Word',
+          centerXMm: Math.max(boxW / 2, Math.min(widthMm - boxW / 2, x + boxW / 2)),
+          centerYMm: Math.max(boxH / 2, Math.min(heightMm - boxH / 2, y + boxH / 2)),
+          widthMm: boxW,
+          heightMm: boxH,
+          angle: 0,
+          opacity: 1,
+          visible: true,
+          html,
+          backgroundColor: 'transparent',
+          paddingMm: 1,
+          verticalAlign: 'top',
+        });
       }
     }
 
@@ -598,6 +695,10 @@ export async function parseDocxToStructuredPages(
     }
 
     const pageBreakBefore = Boolean(pPr && getChildByLocalName(pPr, 'pageBreakBefore'));
+    const paragraphSection = pPr ? getChildByLocalName(pPr, 'sectPr') : undefined;
+    const sectionType = paragraphSection ? getChildByLocalName(paragraphSection, 'type') : undefined;
+    const sectionBreakType = sectionType?.getAttribute('w:val') || sectionType?.getAttribute('val') || 'nextPage';
+    const hasSectionPageBreak = Boolean(paragraphSection && sectionBreakType !== 'continuous');
     const hasListNum = Boolean(pPr && getChildByLocalName(pPr, 'numPr'));
     const framePr = pPr ? getChildByLocalName(pPr, 'framePr') : undefined;
     const dropCapMode = framePr?.getAttribute('w:dropCap') || framePr?.getAttribute('dropCap') || '';
@@ -613,7 +714,7 @@ export async function parseDocxToStructuredPages(
     const lineTwips = parseInt(spacing?.getAttribute('w:line') || spacing?.getAttribute('line') || '0', 10);
 
     let innerHtml = '';
-    let pageBreakAfter = false;
+    let pageBreakAfter = hasSectionPageBreak;
     let estImageMm = 0;
 
     for (const child of Array.from(pEl.children)) {
@@ -688,10 +789,12 @@ export async function parseDocxToStructuredPages(
   };
 
   for (const child of Array.from(body.children)) {
+    pendingFloatingImages = [];
+    pendingFloatingTextBoxes = [];
     const ln = (child.localName || child.nodeName.split(':').pop() || '').toLowerCase();
     if (ln === 'p') {
       const pRes = renderParagraphElement(child);
-      if (pRes.pageBreakBefore && currentPage.htmlParts.length > 0) {
+      if (pRes.pageBreakBefore && (currentPage.htmlParts.length > 0 || currentPage.floatingImages.length > 0 || currentPage.floatingTextBoxes.length > 0)) {
         pushNewPage();
       }
       if (
@@ -701,6 +804,8 @@ export async function parseDocxToStructuredPages(
         pushNewPage();
       }
       currentPage.htmlParts.push(pRes.html);
+      currentPage.floatingImages.push(...pendingFloatingImages);
+      currentPage.floatingTextBoxes.push(...pendingFloatingTextBoxes);
       currentPage.estimatedHeightMm += pRes.estMm;
       if (pRes.pageBreakAfter) {
         pushNewPage();
@@ -743,6 +848,8 @@ export async function parseDocxToStructuredPages(
         pushNewPage();
       }
       currentPage.htmlParts.push(tableHtml);
+      currentPage.floatingImages.push(...pendingFloatingImages);
+      currentPage.floatingTextBoxes.push(...pendingFloatingTextBoxes);
       currentPage.estimatedHeightMm += estTblMm;
     } else if (ln !== 'sectpr') {
       unsupportedCount++;
@@ -779,6 +886,7 @@ export async function parseDocxToStructuredPages(
       footerStyle: footerBand.style,
       html: p.htmlParts.join('\n') || '<p><br></p>',
       floatingImages: p.floatingImages,
+      floatingTextBoxes: p.floatingTextBoxes,
       headerText,
       footerText,
       importNotes: globalNotes,

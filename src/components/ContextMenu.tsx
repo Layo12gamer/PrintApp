@@ -158,7 +158,8 @@ export type ContextMenuAction =
   | 'editCardSingle'
   | 'editCardAll'
   | 'leaveComment'
-  | 'modifyImageAi';
+  | 'modifyImageAi'
+  | 'viewImage';
 
 export interface ContextMenuState {
   x: number;
@@ -259,12 +260,12 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
     };
     const handleWindowChange = () => onClose();
 
-    window.addEventListener('mousedown', handleOutside, true);
+    window.addEventListener('pointerdown', handleOutside, true);
     window.addEventListener('keydown', handleEsc, true);
     window.addEventListener('blur', handleWindowChange);
     window.addEventListener('resize', handleWindowChange);
     return () => {
-      window.removeEventListener('mousedown', handleOutside, true);
+      window.removeEventListener('pointerdown', handleOutside, true);
       window.removeEventListener('keydown', handleEsc, true);
       window.removeEventListener('blur', handleWindowChange);
       window.removeEventListener('resize', handleWindowChange);
@@ -941,6 +942,16 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
 
             {isImageElement(activeSubject) && (
               <>
+                <button
+                  type="button"
+                  className={itemCls}
+                  onClick={() => onAction('viewImage')}
+                >
+                  <span className={labelLeftCls}>
+                    <Maximize2 className="w-3.5 h-3.5 layco-accent-text" />
+                    <span className="font-semibold">Vista previa y herramientas...</span>
+                  </span>
+                </button>
                 <button
                   type="button"
                   className={itemCls}

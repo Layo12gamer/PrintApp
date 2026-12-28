@@ -491,7 +491,9 @@ export const LeftStudioPanel: React.FC<LeftStudioPanelProps> = ({
   const uniqueAssets = useMemo(() => {
     const seen = new Set<string>();
     return assets.filter((a) => {
-      const key = a.contentHash ? `h:${a.contentHash}` : `i:${a.id}`;
+      const key = a.contentHash
+        ? `h:${a.contentHash}:${a.scope ?? 'global'}:${a.projectId ?? ''}`
+        : `i:${a.id}`;
       if (seen.has(key)) return false;
       seen.add(key);
       return true;

@@ -93,17 +93,28 @@ async function computeBlobSha256(blob: Blob): Promise<string> {
   return `fnv-${blob.size}-${(hash >>> 0).toString(16)}`;
 }
 
+type ImageAssetImportScope = { scope: 'document' | 'global'; projectId?: string };
+
 async function findDuplicateAsset(
   blob: Blob,
-  contentHash: string
+  contentHash: string,
+  scope?: ImageAssetImportScope
 ): Promise<ImageAsset | undefined> {
+  // Without an explicit destination, do not reuse an asset from another
+  // project/library scope. This prevents an import from moving a global asset
+  // into a document (or vice versa) when the caller later changes its scope.
   try {
     const existingAssets = await listImageAssets();
     for (const candidate of existingAssets) {
-      if (candidate.contentHash && candidate.contentHash === contentHash) {
+      const sameScope = scope
+        ? scope.scope === 'global'
+          ? !candidate.scope || candidate.scope === 'global'
+          : candidate.scope === 'document' && candidate.projectId === scope.projectId
+        : false;
+      if (sameScope && candidate.contentHash && candidate.contentHash === contentHash) {
         return candidate;
       }
-      if (!candidate.contentHash && candidate.sizeBytes === blob.size && candidate.blob) {
+      if (sameScope && !candidate.contentHash && candidate.sizeBytes === blob.size && candidate.blob) {
         try {
           const candidateHash = await computeBlobSha256(candidate.blob);
           const updatedCandidate: ImageAsset = {
@@ -128,10 +139,11 @@ async function findDuplicateAsset(
 export async function importImageBlob(
   blob: Blob,
   name: string,
-  mimeTypeHint?: string
+  mimeTypeHint?: string,
+  scope?: ImageAssetImportScope
 ): Promise<ImageAsset> {
   const contentHash = await computeBlobSha256(blob);
-  const duplicate = await findDuplicateAsset(blob, contentHash);
+  const duplicate = await findDuplicateAsset(blob, contentHash, scope);
   if (duplicate) {
     if (!objectUrlCache.has(duplicate.id)) {
       objectUrlCache.set(duplicate.id, URL.createObjectURL(duplicate.blob));
@@ -159,6 +171,7 @@ export async function importImageBlob(
     blob,
     createdAt: Date.now(),
     contentHash,
+    ...(scope ? { scope: scope.scope, projectId: scope.scope === 'document' ? scope.projectId : undefined } : {}),
   };
 
   await saveImageAsset(asset);
@@ -167,7 +180,7 @@ export async function importImageBlob(
   return asset;
 }
 
-export async function importImageFiles(files: File[]): Promise<{
+export async function importImageFiles(files: File[], scope?: ImageAssetImportScope): Promise<{
   imported: ImageAsset[];
   errors: string[];
 }> {
@@ -183,7 +196,7 @@ export async function importImageFiles(files: File[]): Promise<{
     }
 
     try {
-      const asset = await importImageBlob(file, file.name, file.type);
+      const asset = await importImageBlob(file, file.name, file.type, scope);
       imported.push(asset);
     } catch (err) {
       const msg =
