@@ -586,22 +586,30 @@ export const RichTextSurface = forwardRef<
     // Coalesce rapid keystrokes into one DOM serialization/state update per
     // animation frame. This avoids cloning and diffing the whole document for
     // every key while keeping edits responsive and lossless.
+    const flushChange = useCallback(() => {
+      if (emitFrameRef.current !== null) {
+        cancelAnimationFrame(emitFrameRef.current);
+        emitFrameRef.current = null;
+      }
+      const el = editorRef.current;
+      if (!el) return;
+      const next = serializeCleanHtml(el);
+      if (next !== lastEmittedHtmlRef.current) {
+        lastEmittedHtmlRef.current = next;
+        onChangeHtml(next);
+      }
+      if (autoPaginateOverflow) {
+        requestAnimationFrame(() => checkOverflowPagination());
+      }
+    }, [onChangeHtml, serializeCleanHtml, autoPaginateOverflow, checkOverflowPagination]);
+
     const emitChange = useCallback(() => {
       if (emitFrameRef.current !== null) return;
       emitFrameRef.current = requestAnimationFrame(() => {
         emitFrameRef.current = null;
-        const el = editorRef.current;
-        if (!el) return;
-        const next = serializeCleanHtml(el);
-        if (next !== lastEmittedHtmlRef.current) {
-          lastEmittedHtmlRef.current = next;
-          onChangeHtml(next);
-        }
-        if (autoPaginateOverflow) {
-          requestAnimationFrame(() => checkOverflowPagination());
-        }
+        flushChange();
       });
-    }, [onChangeHtml, serializeCleanHtml, autoPaginateOverflow, checkOverflowPagination]);
+    }, [flushChange]);
 
     const scheduleInputWork = useCallback(() => {
       if (wrapFrameRef.current !== null) return;
@@ -1649,7 +1657,7 @@ export const RichTextSurface = forwardRef<
           }}
           onBlur={() => {
             saveSelection();
-            emitChange();
+            flushChange();
             onBlurSurface?.();
           }}
           onInput={() => {
