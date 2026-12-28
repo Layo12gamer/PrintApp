@@ -137,6 +137,7 @@ function matchesFilterTab(tpl: StarterProjectTemplate, tab: ModalFilterTab): boo
 }
 
 // Global cache so switching tabs or reopening Templates never recomputes pages
+const liveProjectPageCache = new Map<string, PageDocument[]>();
 const starterPreviewPageCache = new Map<string, PageDocument>();
 function getCachedStarterPreviewPage(template: StarterProjectTemplate): PageDocument {
   const key = `${template.id}:${template.paperPreset}:${template.orientation}:v9`;
@@ -445,16 +446,27 @@ export const NewProjectTemplateModal: React.FC<NewProjectTemplateModalProps> = (
         }),
       ];
     }
-    return buildProjectPagesFromStarterTemplate(
+    const cacheKey = JSON.stringify({
+      id: selectedTpl.id,
+      preset,
+      orientation,
+      marginMm,
+      customization,
+    });
+    const cachedPages = liveProjectPageCache.get(cacheKey);
+    if (cachedPages) return cachedPages;
+    const builtPages = buildProjectPagesFromStarterTemplate(
       selectedTpl.id,
-      {
-        preset,
-        orientation,
-        marginMm,
-        spacingMm: 4,
-      },
+      { preset, orientation, marginMm, spacingMm: 4 },
       customization
     );
+    // Bound the cache so a long editing session cannot grow it indefinitely.
+    if (liveProjectPageCache.size >= 48) {
+      const oldestKey = liveProjectPageCache.keys().next().value;
+      if (oldestKey) liveProjectPageCache.delete(oldestKey);
+    }
+    liveProjectPageCache.set(cacheKey, builtPages);
+    return builtPages;
   }, [
     activeSavedTemplate,
     customHeightMm,
