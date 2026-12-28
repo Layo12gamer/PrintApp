@@ -1841,6 +1841,45 @@ export function drawSpeechBubblePath(
   ctx.closePath();
 }
 
+function drawRoundedPolygonPath(
+  ctx: CanvasRenderingContext2D,
+  points: Array<{ x: number; y: number }>,
+  radiusPx: number
+) {
+  if (points.length < 3 || radiusPx <= 0.01) {
+    ctx.beginPath();
+    points.forEach((point, index) =>
+      index === 0 ? ctx.moveTo(point.x, point.y) : ctx.lineTo(point.x, point.y)
+    );
+    ctx.closePath();
+    return;
+  }
+
+  const corners = points.map((point, index) => {
+    const prev = points[(index - 1 + points.length) % points.length];
+    const next = points[(index + 1) % points.length];
+    const prevLength = Math.hypot(prev.x - point.x, prev.y - point.y);
+    const nextLength = Math.hypot(next.x - point.x, next.y - point.y);
+    const cut = Math.min(radiusPx, prevLength * 0.45, nextLength * 0.45);
+    const toPrev = { x: point.x + ((prev.x - point.x) / Math.max(0.001, prevLength)) * cut,
+      y: point.y + ((prev.y - point.y) / Math.max(0.001, prevLength)) * cut };
+    const toNext = { x: point.x + ((next.x - point.x) / Math.max(0.001, nextLength)) * cut,
+      y: point.y + ((next.y - point.y) / Math.max(0.001, nextLength)) * cut };
+    return { point, toPrev, toNext };
+  });
+
+  ctx.beginPath();
+  const first = corners[0];
+  ctx.moveTo(first.toPrev.x, first.toPrev.y);
+  for (let step = 0; step < corners.length; step++) {
+    const corner = corners[step];
+    ctx.quadraticCurveTo(corner.point.x, corner.point.y, corner.toNext.x, corner.toNext.y);
+    const next = corners[(step + 1) % corners.length];
+    ctx.lineTo(next.toPrev.x, next.toPrev.y);
+  }
+  ctx.closePath();
+}
+
 export function drawShapePathOnCtx(
   ctx: CanvasRenderingContext2D,
   el: PageShapeElement,
@@ -1874,58 +1913,37 @@ export function drawShapePathOnCtx(
       break;
     }
     case 'triangle': {
-      ctx.beginPath();
-      ctx.moveTo(centerXPx, y);
-      ctx.lineTo(x + wPx, y + hPx);
-      ctx.lineTo(x, y + hPx);
-      ctx.closePath();
+      drawRoundedPolygonPath(ctx, [
+        { x: centerXPx, y }, { x: x + wPx, y: y + hPx }, { x, y: y + hPx },
+      ], (el.cornerRadiusMm ?? 0) * pxPerMm);
       break;
     }
     case 'diamond':
     case 'flow-decision': {
-      ctx.beginPath();
-      ctx.moveTo(centerXPx, y);
-      ctx.lineTo(x + wPx, centerYPx);
-      ctx.lineTo(centerXPx, y + hPx);
-      ctx.lineTo(x, centerYPx);
-      ctx.closePath();
+      drawRoundedPolygonPath(ctx, [
+        { x: centerXPx, y }, { x: x + wPx, y: centerYPx },
+        { x: centerXPx, y: y + hPx }, { x, y: centerYPx },
+      ], (el.cornerRadiusMm ?? 0) * pxPerMm);
       break;
     }
     case 'pentagon': {
       const pts = buildPolygonPoints(5, wPx / 2, hPx / 2);
-      ctx.beginPath();
-      pts.forEach((p, idx) =>
-        idx === 0
-          ? ctx.moveTo(centerXPx + p.x, centerYPx + p.y)
-          : ctx.lineTo(centerXPx + p.x, centerYPx + p.y)
-      );
-      ctx.closePath();
+      drawRoundedPolygonPath(ctx, pts.map((p) => ({ x: centerXPx + p.x, y: centerYPx + p.y })), (el.cornerRadiusMm ?? 0) * pxPerMm);
       break;
     }
     case 'octagon': {
       const cutX = wPx * 0.28;
       const cutY = hPx * 0.28;
-      ctx.beginPath();
-      ctx.moveTo(x + cutX, y);
-      ctx.lineTo(x + wPx - cutX, y);
-      ctx.lineTo(x + wPx, y + cutY);
-      ctx.lineTo(x + wPx, y + hPx - cutY);
-      ctx.lineTo(x + wPx - cutX, y + hPx);
-      ctx.lineTo(x + cutX, y + hPx);
-      ctx.lineTo(x, y + hPx - cutY);
-      ctx.lineTo(x, y + cutY);
-      ctx.closePath();
+      drawRoundedPolygonPath(ctx, [
+        { x: x + cutX, y }, { x: x + wPx - cutX, y }, { x: x + wPx, y: y + cutY },
+        { x: x + wPx, y: y + hPx - cutY }, { x: x + wPx - cutX, y: y + hPx },
+        { x: x + cutX, y: y + hPx }, { x, y: y + hPx - cutY }, { x, y: y + cutY },
+      ], (el.cornerRadiusMm ?? 0) * pxPerMm);
       break;
     }
     case 'star': {
       const pts = buildStarPoints(5, Math.min(wPx, hPx) / 2, Math.min(wPx, hPx) * 0.22);
-      ctx.beginPath();
-      pts.forEach((p, idx) =>
-        idx === 0
-          ? ctx.moveTo(centerXPx + p.x, centerYPx + p.y)
-          : ctx.lineTo(centerXPx + p.x, centerYPx + p.y)
-      );
-      ctx.closePath();
+      drawRoundedPolygonPath(ctx, pts.map((p) => ({ x: centerXPx + p.x, y: centerYPx + p.y })), (el.cornerRadiusMm ?? 0) * pxPerMm);
       break;
     }
     case 'arrow': {
@@ -1974,25 +1992,18 @@ export function drawShapePathOnCtx(
     }
     case 'banner': {
       const notch = Math.min(wPx * 0.14, hPx * 0.45);
-      ctx.beginPath();
-      ctx.moveTo(x, y);
-      ctx.lineTo(x + wPx, y);
-      ctx.lineTo(x + wPx - notch, centerYPx);
-      ctx.lineTo(x + wPx, y + hPx);
-      ctx.lineTo(x, y + hPx);
-      ctx.lineTo(x + notch, centerYPx);
-      ctx.closePath();
+      drawRoundedPolygonPath(ctx, [
+        { x, y }, { x: x + wPx, y }, { x: x + wPx - notch, y: centerYPx },
+        { x: x + wPx, y: y + hPx }, { x, y: y + hPx }, { x: x + notch, y: centerYPx },
+      ], (el.cornerRadiusMm ?? 0) * pxPerMm);
       break;
     }
     case 'tag-label': {
       const tipW = Math.min(wPx * 0.24, hPx * 0.6);
-      ctx.beginPath();
-      ctx.moveTo(x, y);
-      ctx.lineTo(x + wPx - tipW, y);
-      ctx.lineTo(x + wPx, centerYPx);
-      ctx.lineTo(x + wPx - tipW, y + hPx);
-      ctx.lineTo(x, y + hPx);
-      ctx.closePath();
+      drawRoundedPolygonPath(ctx, [
+        { x, y }, { x: x + wPx - tipW, y }, { x: x + wPx, y: centerYPx },
+        { x: x + wPx - tipW, y: y + hPx }, { x, y: y + hPx },
+      ], (el.cornerRadiusMm ?? 0) * pxPerMm);
       break;
     }
     case 'speech-bubble': {
