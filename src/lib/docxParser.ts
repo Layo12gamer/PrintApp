@@ -477,15 +477,20 @@ export async function parseDocxToStructuredPages(
         const vRelative = positionV?.getAttribute('relativeFrom') || 'paragraph';
         const hOffsetMm = hOffsetEl ? emuToMm(parseInt(hOffsetEl.textContent || '0', 10)) : 0;
         const vOffsetMm = vOffsetEl ? emuToMm(parseInt(vOffsetEl.textContent || '0', 10)) : 0;
-        const baseX = hRelative === 'page' ? 0 : hRelative === 'margin' ? marginsMm.left : marginsMm.left;
-        const baseY = vRelative === 'page' ? 0 : vRelative === 'margin' ? marginsMm.top
-          : vRelative === 'paragraph' ? marginsMm.top + currentPage.estimatedHeightMm : marginsMm.top;
-        const alignedX = hAlign === 'center' ? (widthMm - imgWMm) / 2
-          : hAlign === 'right' ? widthMm - marginsMm.right - imgWMm
-          : baseX + hOffsetMm;
-        const alignedY = vAlign === 'center' ? (heightMm - imgHMm) / 2
-          : vAlign === 'bottom' ? heightMm - marginsMm.bottom - imgHMm
-          : baseY + vOffsetMm;
+        const hRegionStart = hRelative === 'page' ? 0 : marginsMm.left;
+        const hRegionWidth = hRelative === 'page' ? widthMm : printableWMm;
+        const vRegionStart = vRelative === 'page' ? 0
+          : vRelative === 'margin' ? marginsMm.top
+          : marginsMm.top + currentPage.estimatedHeightMm;
+        const vRegionHeight = vRelative === 'page' ? heightMm
+          : vRelative === 'margin' ? printableHMm
+          : Math.max(imgHMm, 5.6);
+        const alignedX = hAlign === 'center' ? hRegionStart + (hRegionWidth - imgWMm) / 2
+          : hAlign === 'right' ? hRegionStart + hRegionWidth - imgWMm
+          : hRegionStart + hOffsetMm;
+        const alignedY = vAlign === 'center' ? vRegionStart + (vRegionHeight - imgHMm) / 2
+          : vAlign === 'bottom' ? vRegionStart + vRegionHeight - imgHMm
+          : vRegionStart + vOffsetMm;
         const centerXMm = Math.max(imgWMm / 2, Math.min(widthMm - imgWMm / 2, alignedX + imgWMm / 2));
         const centerYMm = Math.max(imgHMm / 2, Math.min(heightMm - imgHMm / 2, alignedY + imgHMm / 2));
         pendingFloatingImages.push({
@@ -535,14 +540,20 @@ export async function parseDocxToStructuredPages(
       const vAlign = posV ? getFirstDescendant(posV, 'align')?.textContent?.trim() : '';
       const hRelative = posH?.getAttribute('relativeFrom') || 'column';
       const vRelative = posV?.getAttribute('relativeFrom') || 'paragraph';
-      const xBase = hRelative === 'page' ? 0 : marginsMm.left;
-      const yBase = vRelative === 'page' ? 0 : vRelative === 'margin' ? marginsMm.top : marginsMm.top + currentPage.estimatedHeightMm;
-      const x = hAlign === 'center' ? (widthMm - boxW) / 2
-        : hAlign === 'right' ? widthMm - (hRelative === 'page' ? 0 : marginsMm.right) - boxW
-        : xBase + (hOffset ? emuToMm(parseInt(hOffset.textContent || '0', 10)) : 0);
-      const y = vAlign === 'center' ? (heightMm - boxH) / 2
-        : vAlign === 'bottom' ? heightMm - marginsMm.bottom - boxH
-        : yBase + (vOffset ? emuToMm(parseInt(vOffset.textContent || '0', 10)) : 0);
+      const xRegionStart = hRelative === 'page' ? 0 : marginsMm.left;
+      const xRegionWidth = hRelative === 'page' ? widthMm : printableWMm;
+      const yRegionStart = vRelative === 'page' ? 0
+        : vRelative === 'margin' ? marginsMm.top
+        : marginsMm.top + currentPage.estimatedHeightMm;
+      const yRegionHeight = vRelative === 'page' ? heightMm
+        : vRelative === 'margin' ? printableHMm
+        : Math.max(boxH, 5.6);
+      const x = hAlign === 'center' ? xRegionStart + (xRegionWidth - boxW) / 2
+        : hAlign === 'right' ? xRegionStart + xRegionWidth - boxW
+        : xRegionStart + (hOffset ? emuToMm(parseInt(hOffset.textContent || '0', 10)) : 0);
+      const y = vAlign === 'center' ? yRegionStart + (yRegionHeight - boxH) / 2
+        : vAlign === 'bottom' ? yRegionStart + yRegionHeight - boxH
+        : yRegionStart + (vOffset ? emuToMm(parseInt(vOffset.textContent || '0', 10)) : 0);
 
       const paragraphs = getAllDescendants(txbx, 'p');
       const html = paragraphs.map((paragraph) => {
