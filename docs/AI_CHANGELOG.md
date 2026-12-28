@@ -1,3 +1,11 @@
+## 2026-12-28 — DOCX header/footer layout and typography correction
+
+- **Separate header/footer geometry:** Import the Word `w:pgMar/@header` and `@footer` distances as physical page-edge offsets instead of incorrectly placing both bands at the body text margin.
+- **Typography preservation:** Read the header/footer paragraph alignment and first run's font family, point size, bold, italic, and color; carry these settings into the existing independent header/footer band renderer.
+- **Body separation:** Keep the body content within the imported Word page margins while the header and footer remain in their own regions.
+- **Backward compatibility:** The new distance fields are optional. Existing documents without imported Word offsets retain the previous header/footer placement.
+- **Validation:** Type-check and production build; visually inspect DOCX import with top/bottom headers, script fonts, centered/right-aligned headers, and multiple pages. Verify PDF export uses the same band geometry.
+
 ## 2026-12-27 — Print App v9.0.7: PDF transparency fix and advanced Word formatting
 
 - **PDF export/printing:** Before embedding the document-body raster, inspect its alpha channel and omit it when every pixel is fully transparent. This avoids unnecessary full-page PNG soft masks that can be mishandled by some Windows printer drivers. If pixel inspection is blocked (for example, by a cross-origin image), preserve the raster and log a warning rather than silently losing content.
