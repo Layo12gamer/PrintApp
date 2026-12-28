@@ -137,6 +137,7 @@ function matchesFilterTab(tpl: StarterProjectTemplate, tab: ModalFilterTab): boo
 }
 
 // Global cache so switching tabs or reopening Templates never recomputes pages
+const liveProjectPageCache = new Map<string, PageDocument[]>();
 const starterPreviewPageCache = new Map<string, PageDocument>();
 function getCachedStarterPreviewPage(template: StarterProjectTemplate): PageDocument {
   const key = `${template.id}:${template.paperPreset}:${template.orientation}:v9`;
@@ -167,9 +168,18 @@ const LazySheetSlot: React.FC<{
     if (!el || ready) return;
     let rafId = 0;
     let timerId = 0;
+    let idleId: number | undefined;
+    const idleWindow = window as Window & {
+      requestIdleCallback?: (callback: () => void, options?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
     const scheduleMount = () => {
       rafId = requestAnimationFrame(() => {
-        timerId = window.setTimeout(() => setReady(true), 12);
+        if (idleWindow.requestIdleCallback) {
+          idleId = idleWindow.requestIdleCallback(() => setReady(true), { timeout: 700 });
+        } else {
+          timerId = window.setTimeout(() => setReady(true), 60);
+        }
       });
     };
     if (typeof IntersectionObserver === 'undefined') {
@@ -177,6 +187,7 @@ const LazySheetSlot: React.FC<{
       return () => {
         cancelAnimationFrame(rafId);
         clearTimeout(timerId);
+        if (idleId !== undefined) idleWindow.cancelIdleCallback?.(idleId);
       };
     }
     const obs = new IntersectionObserver(
@@ -193,13 +204,19 @@ const LazySheetSlot: React.FC<{
       obs.disconnect();
       cancelAnimationFrame(rafId);
       clearTimeout(timerId);
+      if (idleId !== undefined) idleWindow.cancelIdleCallback?.(idleId);
     };
   }, [ready]);
 
   return (
     <div
       ref={slotRef}
-      style={{ width: widthPx, height: heightPx }}
+      style={{
+        width: widthPx,
+        height: heightPx,
+        contentVisibility: 'auto',
+        containIntrinsicSize: `${widthPx}px ${heightPx}px`,
+      }}
       className="relative pointer-events-none shadow-sm border border-slate-200 dark:border-[#2E2644] bg-white overflow-hidden"
     >
       {ready ? (
@@ -445,16 +462,27 @@ export const NewProjectTemplateModal: React.FC<NewProjectTemplateModalProps> = (
         }),
       ];
     }
-    return buildProjectPagesFromStarterTemplate(
+    const cacheKey = JSON.stringify({
+      id: selectedTpl.id,
+      preset,
+      orientation,
+      marginMm,
+      customization,
+    });
+    const cachedPages = liveProjectPageCache.get(cacheKey);
+    if (cachedPages) return cachedPages;
+    const builtPages = buildProjectPagesFromStarterTemplate(
       selectedTpl.id,
-      {
-        preset,
-        orientation,
-        marginMm,
-        spacingMm: 4,
-      },
+      { preset, orientation, marginMm, spacingMm: 4 },
       customization
     );
+    // Bound the cache so a long editing session cannot grow it indefinitely.
+    if (liveProjectPageCache.size >= 48) {
+      const oldestKey = liveProjectPageCache.keys().next().value;
+      if (oldestKey) liveProjectPageCache.delete(oldestKey);
+    }
+    liveProjectPageCache.set(cacheKey, builtPages);
+    return builtPages;
   }, [
     activeSavedTemplate,
     customHeightMm,
