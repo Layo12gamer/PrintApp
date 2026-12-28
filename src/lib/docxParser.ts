@@ -33,6 +33,10 @@ export interface DocxParsedPage {
   importNotes: string[];
   headerText?: string;
   footerText?: string;
+  headerStyle?: { align?: 'left' | 'center' | 'right'; fontFamily?: string; fontSizePt?: number; bold?: boolean; italic?: boolean; color?: string };
+  footerStyle?: { align?: 'left' | 'center' | 'right'; fontFamily?: string; fontSizePt?: number; bold?: boolean; italic?: boolean; color?: string };
+  headerDistanceMm?: number;
+  footerDistanceMm?: number;
 }
 
 export interface ParsedDocxDocument {
@@ -306,34 +310,70 @@ export async function parseDocxToStructuredPages(
 
   // Resolve the section's linked Word header/footer parts. Word stores these
   // outside document.xml and links them through section relationship IDs.
-  const readSectionBand = async (kind: 'header' | 'footer'): Promise<string> => {
+  type ImportedBand = {
+    text: string;
+    style: { align?: 'left' | 'center' | 'right'; fontFamily?: string; fontSizePt?: number; bold?: boolean; italic?: boolean; color?: string };
+  };
+  const readSectionBand = async (kind: 'header' | 'footer'): Promise<ImportedBand> => {
     const referenceTag = kind === 'header' ? 'headerReference' : 'footerReference';
     const refEl = getAllDescendants(sectPr || body, referenceTag).find((el) =>
       (el.getAttribute('w:type') || el.getAttribute('type') || 'default') === 'default'
     );
     const relId = refEl?.getAttribute('r:id') || refEl?.getAttribute('id') || '';
     const target = relId ? relMap.get(relId)?.target : '';
-    if (!target) return '';
+    if (!target) return { text: '', style: {} };
     const normalizedPath = target.startsWith('/') ? target.slice(1)
       : target.startsWith('word/') ? target : `word/${target.replace(/^\.\.\//, '')}`;
     const part = zip.file(normalizedPath);
-    if (!part) return '';
+    if (!part) return { text: '', style: {} };
     try {
       const bandXml = parser.parseFromString(await part.async('text'), 'application/xml');
-      return getAllDescendants(bandXml.documentElement, 'p').map((paragraph) => {
+      const paragraphs = getAllDescendants(bandXml.documentElement, 'p');
+      const texts: string[] = [];
+      let style: ImportedBand['style'] = {};
+      for (const paragraph of paragraphs) {
         const text = getAllDescendants(paragraph, 't').map((node) => node.textContent || '').join('');
-        // Word stores the displayed result of PAGE/NUMPAGES fields in w:t
-        // alongside their instruction nodes; preserve the cached visible text.
-        return text;
-      }).filter(Boolean).join(' · ');
+        if (text) texts.push(text);
+        if (Object.keys(style).length === 0) {
+          const pPr = getChildByLocalName(paragraph, 'pPr');
+          const jc = pPr ? getChildByLocalName(pPr, 'jc') : undefined;
+          const alignValue = (jc?.getAttribute('w:val') || jc?.getAttribute('val') || '').toLowerCase();
+          if (alignValue === 'left' || alignValue === 'center' || alignValue === 'right') style.align = alignValue;
+          const firstRun = getFirstDescendant(paragraph, 'r');
+          const rPr = firstRun ? getChildByLocalName(firstRun, 'rPr') : undefined;
+          if (rPr) {
+            const fonts = getChildByLocalName(rPr, 'rFonts');
+            const family = fonts?.getAttribute('w:ascii') || fonts?.getAttribute('w:hAnsi') || fonts?.getAttribute('w:eastAsia');
+            if (family) style.fontFamily = family;
+            const size = getChildByLocalName(rPr, 'sz');
+            const halfPoints = parseInt(size?.getAttribute('w:val') || size?.getAttribute('val') || '', 10);
+            if (Number.isFinite(halfPoints) && halfPoints > 0) style.fontSizePt = halfPoints / 2;
+            const color = getChildByLocalName(rPr, 'color');
+            const colorValue = color?.getAttribute('w:val') || color?.getAttribute('val');
+            if (colorValue && colorValue !== 'auto' && /^[0-9a-f]{6}$/i.test(colorValue)) style.color = `#${colorValue}`;
+            style.bold = Boolean(getChildByLocalName(rPr, 'b'));
+            style.italic = Boolean(getChildByLocalName(rPr, 'i'));
+          }
+        }
+      }
+      // Word stores cached PAGE/NUMPAGES field results in w:t; keep their visible values.
+      return { text: texts.join(' · '), style };
     } catch {
-      return '';
+      return { text: '', style: {} };
     }
   };
-  const [headerText, footerText] = await Promise.all([
+  const [headerBand, footerBand] = await Promise.all([
     readSectionBand('header'),
     readSectionBand('footer'),
   ]);
+  const headerText = headerBand.text;
+  const footerText = footerBand.text;
+  const readBandDistance = (attr: 'header' | 'footer', fallback: number) => {
+    const raw = parseInt(pgMar?.getAttribute(`w:${attr}`) || pgMar?.getAttribute(attr) || '', 10);
+    return Number.isFinite(raw) && raw >= 0 ? Number(twipsToMm(raw).toFixed(2)) : fallback;
+  };
+  const headerDistanceMm = readBandDistance('header', 12.7);
+  const footerDistanceMm = readBandDistance('footer', 12.7);
 
   const orientation: PaperOrientation = widthMm > heightMm ? 'horizontal' : 'vertical';
   const paperPreset = matchPaperPreset(widthMm, heightMm);
@@ -733,6 +773,10 @@ export async function parseDocxToStructuredPages(
       floatingImages: p.floatingImages,
       headerText,
       footerText,
+      headerStyle: headerBand.style,
+      footerStyle: footerBand.style,
+      headerDistanceMm,
+      footerDistanceMm,
       importNotes: globalNotes,
     })),
     assets,
