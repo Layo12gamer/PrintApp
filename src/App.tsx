@@ -1531,7 +1531,7 @@ export default function App() {
   const handleImportCuadroImageFile = useCallback(
     async (shapeId: string, file: File) => {
       if (!activePage) return;
-      const { imported, errors } = await importImageFiles([file]);
+      const { imported, errors } = await importImageFiles([file], { scope: 'document', projectId: currentProject.id });
       if (errors.length > 0) setErrorBanner(errors.join(' '));
       if (imported.length === 0) return;
       const refreshed = await listImageAssets();
@@ -1585,7 +1585,7 @@ export default function App() {
           : null;
 
       if (targetPage && hitCuadro) {
-        const { imported, errors } = await importImageFiles([imageFiles[0]]);
+        const { imported, errors } = await importImageFiles([imageFiles[0]], { scope: 'document', projectId: currentProject.id });
         if (errors.length > 0) setErrorBanner(errors.join(' '));
         if (imported.length > 0) {
           const refreshed = await listImageAssets();
@@ -1754,13 +1754,15 @@ export default function App() {
   // Import Images from Device (scoped to current project by default)
   const handleImportImageFiles = async (files: File[]) => {
     if (!activePage || files.length === 0) return;
-    const { imported, errors } = await importImageFiles(files);
+    const projId = currentProject?.id;
+    const { imported, errors } = await importImageFiles(
+      files,
+      projId ? { scope: 'document', projectId: projId } : undefined
+    );
     if (errors.length > 0) {
       setErrorBanner(errors.join(' '));
     }
     if (imported.length === 0) return;
-
-    const projId = currentProject?.id;
     if (projId) {
       await Promise.all(
         imported.map((a) => updateImageAssetScope(a.id, 'document', projId))
@@ -1774,7 +1776,7 @@ export default function App() {
   // Import Images directly into Global Library (works with or without an open project)
   const handleImportGlobalImageFiles = async (files: File[]) => {
     if (files.length === 0) return;
-    const { imported, errors } = await importImageFiles(files);
+    const { imported, errors } = await importImageFiles(files, { scope: 'global' });
     if (errors.length > 0) {
       setErrorBanner(errors.join(' '));
     }
