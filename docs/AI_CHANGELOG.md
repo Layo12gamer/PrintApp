@@ -1,3 +1,11 @@
+## 2026-12-27 — Print App v9.0.5: Word import fidelity and template responsiveness
+
+- **Goal:** Improve editable DOCX import to retain the original page composition more faithfully, including headers, footers, drop caps, paragraph spacing/indents, and floating-image anchor coordinates.
+- **DOCX parsing:** Read default section header/footer relationships from the DOCX package; preserve their text as per-page overrides; import Word drop-cap paragraph framing into an editable large initial; respect paragraph indents and before/after spacing, explicit line breaks, and line-height rules; use Word floating-image position offsets/alignments instead of placing every floating image at the estimated text cursor.
+- **Template performance:** Schedule template thumbnails during browser idle time and cache live starter-template page builds with a bounded cache.
+- **Version:** Set package version to 9.0.5 and align the Bun workspace name with Print App.
+- **Validation:** Web and Windows CI are required before merge. DOCX fidelity still needs comparison against representative real Word files; complex multi-section documents, first/even-page header variants, section-specific page geometry, and exact Word pagination remain limitations until tested.
+
 ## 2026-12-27 — Arquitectura inicial de impresión nativa de Windows (PDFium + GDI)
 
 - **Objetivo:** Sustituir la ruta de impresión PDF de Chromium/Electron por un motor Windows integrado que renderice PDFium directamente al contexto de dispositivo de impresión del controlador instalado.
