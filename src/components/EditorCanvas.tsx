@@ -4958,12 +4958,10 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
                                 const selEl = page.elements.find(
                                   (el) => el.id === selectedElementIds[0]
                                 );
-                                const isRoundableElement =
-                                  Boolean(selEl && (isImageElement(selEl) ||
-                                    (isShapeElement(selEl) && !isLineLikeShape(selEl.shapeType))));
                                 if (
                                   !selEl ||
-                                  !isRoundableElement ||
+                                  (!isImageElement(selEl) && !isShapeElement(selEl)) ||
+                                  (isShapeElement(selEl) && isLineLikeShape(selEl.shapeType)) ||
                                   selEl.anchoring?.lockPosition ||
                                   selEl.anchoring?.lockSize
                                 ) {
