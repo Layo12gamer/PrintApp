@@ -1,3 +1,12 @@
+## 2026-12-28 — Print App v9.0.9: DOCX page fidelity, asset isolation and image workspace
+
+- **DOCX text boxes:** Extract Word DrawingML text-box contents as editable positioned text elements, preserving common run typography (font family, point size, color, bold, italic and underline) and paragraph alignment. This restores text-box-based pages/sections that were previously omitted.
+- **DOCX pagination:** Honor Word's rendered page-break markers and non-continuous section breaks. Stage anchored images and text boxes until paragraph pagination is resolved, so objects are attached to the page that owns their paragraph instead of being stranded on the previous page.
+- **Document asset isolation:** Assets extracted from imported DOCX/PDF pages are saved with `scope: 'document'` and the destination project ID. Image deduplication now reuses only an asset from the same requested scope/project; a document import cannot silently move a global asset into a project or the reverse. Identical files in different scopes remain separately visible in the asset panel.
+- **Image workspace:** Added a dedicated image preview modal with zoom, rotate, flip, 3D perspective preview, brightness, contrast, saturation, temperature, grayscale and monochrome controls. Applying adjustments updates the document image element. The AI editor remains the route for background removal and generative edits.
+- **Context menu:** Added an explicit "Vista previa y herramientas" action for selected images.
+- **Validation:** TypeScript and production build must pass. Test a DOCX containing page breaks, text boxes, anchored images and multiple sections; verify page count/order and image positions. Verify imported images remain project-only, while explicit global uploads remain in the global library. Verify image viewer adjustments persist and export to PDF.
+
 ## 2026-12-28 — DOCX layout, header/footer fidelity, and editor responsiveness
 
 - **Word header/footer positioning:** Added page-edge distance metadata to pages and parse Word section header/footer offsets. Header and footer bands now render independently of the body margins; the footer stays in the bottom margin band.
