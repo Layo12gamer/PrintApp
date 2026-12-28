@@ -379,6 +379,9 @@ export const RichTextSurface = forwardRef<
     const lastEmittedHtmlRef = useRef<string>(html);
     const savedRangeRef = useRef<Range | null>(null);
     const overflowGuardRef = useRef(false);
+    const emitFrameRef = useRef<number | null>(null);
+    const wrapFrameRef = useRef<number | null>(null);
+    const selectionFrameRef = useRef<number | null>(null);
 
     const serializeCleanHtml = useCallback((sourceEl: HTMLElement): string => {
       const clone = sourceEl.cloneNode(true) as HTMLElement;
@@ -580,16 +583,46 @@ export const RichTextSurface = forwardRef<
       }
     }, [autoPaginateOverflow, onOverflowContent, onChangeHtml, serializeCleanHtml]);
 
+    // Coalesce rapid keystrokes into one DOM serialization/state update per
+    // animation frame. This avoids cloning and diffing the whole document for
+    // every key while keeping edits responsive and lossless.
     const emitChange = useCallback(() => {
-      const el = editorRef.current;
-      if (!el) return;
-      const next = serializeCleanHtml(el);
-      lastEmittedHtmlRef.current = next;
-      onChangeHtml(next);
-      if (autoPaginateOverflow) {
-        requestAnimationFrame(() => checkOverflowPagination());
-      }
+      if (emitFrameRef.current !== null) return;
+      emitFrameRef.current = requestAnimationFrame(() => {
+        emitFrameRef.current = null;
+        const el = editorRef.current;
+        if (!el) return;
+        const next = serializeCleanHtml(el);
+        if (next !== lastEmittedHtmlRef.current) {
+          lastEmittedHtmlRef.current = next;
+          onChangeHtml(next);
+        }
+        if (autoPaginateOverflow) {
+          requestAnimationFrame(() => checkOverflowPagination());
+        }
+      });
     }, [onChangeHtml, serializeCleanHtml, autoPaginateOverflow, checkOverflowPagination]);
+
+    const scheduleInputWork = useCallback(() => {
+      if (wrapFrameRef.current === null) {
+        wrapFrameRef.current = requestAnimationFrame(() => {
+          wrapFrameRef.current = null;
+          applyWrapObstaclesToDom();
+        });
+      }
+      if (selectionFrameRef.current === null) {
+        selectionFrameRef.current = requestAnimationFrame(() => {
+          selectionFrameRef.current = null;
+          inspectSelectionFormat();
+        });
+      }
+    }, [applyWrapObstaclesToDom, inspectSelectionFormat]);
+
+    useEffect(() => () => {
+      if (emitFrameRef.current !== null) cancelAnimationFrame(emitFrameRef.current);
+      if (wrapFrameRef.current !== null) cancelAnimationFrame(wrapFrameRef.current);
+      if (selectionFrameRef.current !== null) cancelAnimationFrame(selectionFrameRef.current);
+    }, []);
 
     const saveSelection = useCallback(() => {
       const el = editorRef.current;
@@ -1627,9 +1660,8 @@ export const RichTextSurface = forwardRef<
             onBlurSurface?.();
           }}
           onInput={() => {
-            applyWrapObstaclesToDom();
+            scheduleInputWork();
             emitChange();
-            inspectSelectionFormat();
           }}
           onPaste={(e) => {
             if (!e.clipboardData) return;
@@ -1758,7 +1790,10 @@ export const RichTextSurface = forwardRef<
           }}
           style={{
             width: '100%',
-            minHeight: '100%',
+            height: '100%',
+            minHeight: 0,
+            overflowY: interactive ? 'auto' : 'hidden',
+            overscrollBehavior: 'contain',
             outline: 'none',
             wordBreak: 'break-word',
             whiteSpace: 'pre-wrap',
