@@ -6,6 +6,7 @@ import { parseDocxToStructuredPages } from './docxParser';
 import { renderPageDocumentBodyToCanvas } from './richTextRenderer';
 import type {
   ImageAsset,
+  HeaderFooterBandConfig,
   MarginsMm,
   PageDocument,
   PageElement,
@@ -45,8 +46,10 @@ export interface ParsedImportPage {
   importNotes: string[];
   customHeader?: string;
   customFooter?: string;
-  customHeaderStyle?: { align: 'left' | 'center' | 'right' };
-  customFooterStyle?: { align: 'left' | 'center' | 'right' };
+  customHeaderStyle?: Partial<HeaderFooterBandConfig>;
+  customFooterStyle?: Partial<HeaderFooterBandConfig>;
+  headerDistanceMm?: number;
+  footerDistanceMm?: number;
 }
 
 export interface ParsedImportDocument {
@@ -623,10 +626,26 @@ async function parseDocxFile(file: File): Promise<ParsedImportDocument> {
       orientation: docPage.orientation,
       paperPreset: docPage.paperPreset,
       marginsMm: docPage.marginsMm,
+      headerDistanceMm: docPage.headerDistanceMm,
+      footerDistanceMm: docPage.footerDistanceMm,
       customHeader: docPage.headerText,
       customFooter: docPage.footerText,
-      customHeaderStyle: docPage.headerText ? { align: 'left' } : undefined,
-      customFooterStyle: docPage.footerText ? { align: 'right' } : undefined,
+      customHeaderStyle: docPage.headerText ? {
+        align: docPage.headerStyle?.align ?? 'left',
+        fontFamily: docPage.headerStyle?.fontFamily,
+        fontSizePt: docPage.headerStyle?.fontSizePt,
+        bold: docPage.headerStyle?.bold,
+        italic: docPage.headerStyle?.italic,
+        color: docPage.headerStyle?.color,
+      } : undefined,
+      customFooterStyle: docPage.footerText ? {
+        align: docPage.footerStyle?.align ?? 'right',
+        fontFamily: docPage.footerStyle?.fontFamily,
+        fontSizePt: docPage.footerStyle?.fontSizePt,
+        bold: docPage.footerStyle?.bold,
+        italic: docPage.footerStyle?.italic,
+        color: docPage.footerStyle?.color,
+      } : undefined,
       documentContent: {
         enabled: true,
         html: docPage.html,
