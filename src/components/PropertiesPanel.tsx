@@ -209,6 +209,7 @@ const ColorField: React.FC<{
       <div className="flex items-center gap-1.5 w-full">
         <button
           type="button"
+          onMouseDown={(e) => e.preventDefault()}
           onClick={() => setOpen((prev) => !prev)}
           className="flex-1 h-7 px-2 rounded-lg border border-slate-200 dark:border-[#252531] bg-white dark:bg-[#121218] flex items-center gap-2 cursor-pointer hover:border-[var(--layco-accent)] transition-colors shadow-2xs"
         >
@@ -877,23 +878,63 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
               </PropRow>
 
               <PropRow label="Tamaño">
-                <select
-                  value={activeTextFormat.fontSizePt}
-                  onChange={(e) => {
-                    const pt = Number(e.target.value) || 12;
-                    ensureTextEditable(
-                      () => onRichTextCommand((api) => api.setFontSizePt(pt)),
-                      true
-                    );
-                  }}
-                  className="w-full h-7 px-2 rounded-lg border border-slate-200 dark:border-[#252531] bg-white dark:bg-[#121218] text-[11px] font-mono tabular-nums"
-                >
-                  {FONT_SIZES_PT.map((pt) => (
-                    <option key={pt} value={pt}>
-                      {pt} pt
-                    </option>
-                  ))}
-                </select>
+                <div className="flex items-center gap-1 w-full">
+                  <button
+                    type="button"
+                    title="Disminuir tamaño de fuente"
+                    aria-label="Disminuir tamaño de fuente"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() =>
+                      ensureTextEditable(() =>
+                        onRichTextCommand((api) =>
+                          api.setFontSizePt(Math.max(6, Number((activeTextFormat.fontSizePt - 1).toFixed(1))))
+                        )
+                      )
+                    }
+                    className="h-7 w-7 shrink-0 rounded-md border border-slate-200 dark:border-[#252531] text-[12px] font-semibold hover:bg-slate-50 dark:hover:bg-[#191922]"
+                  >
+                    A−
+                  </button>
+                  <select
+                    value={activeTextFormat.fontSizePt}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onChange={(e) => {
+                      const pt = Number(e.target.value) || 12;
+                      ensureTextEditable(
+                        () => onRichTextCommand((api) => api.setFontSizePt(pt)),
+                        true
+                      );
+                    }}
+                    className="min-w-0 flex-1 h-7 px-1.5 rounded-lg border border-slate-200 dark:border-[#252531] bg-white dark:bg-[#121218] text-[11px] font-mono tabular-nums"
+                  >
+                    {!FONT_SIZES_PT.includes(activeTextFormat.fontSizePt) && (
+                      <option value={activeTextFormat.fontSizePt}>
+                        {activeTextFormat.fontSizePt} pt
+                      </option>
+                    )}
+                    {FONT_SIZES_PT.map((pt) => (
+                      <option key={pt} value={pt}>
+                        {pt} pt
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    title="Aumentar tamaño de fuente"
+                    aria-label="Aumentar tamaño de fuente"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() =>
+                      ensureTextEditable(() =>
+                        onRichTextCommand((api) =>
+                          api.setFontSizePt(Math.min(144, Number((activeTextFormat.fontSizePt + 1).toFixed(1))))
+                        )
+                      )
+                    }
+                    className="h-7 w-7 shrink-0 rounded-md border border-slate-200 dark:border-[#252531] text-[12px] font-semibold hover:bg-slate-50 dark:hover:bg-[#191922]"
+                  >
+                    A+
+                  </button>
+                </div>
               </PropRow>
 
               <PropRow label="Estilo">
@@ -968,7 +1009,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                 />
               </PropRow>
 
-              <PropRow label="Resaltado">
+              <PropRow label="Resaltado de texto">
                 <ColorField
                   value={activeTextFormat.highlightColor || 'transparent'}
                   recentColors={settings.recentColors}
@@ -992,7 +1033,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
               </PropRow>
             </SectionBlock>
 
-            <SectionBlock title="Color y relleno">
+            <SectionBlock title="Fondos">
               {primaryText ? (
                 <>
                   <PropRow label="Color de fondo">
@@ -1045,7 +1086,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                   </div>
                 </>
               ) : (
-                <PropRow label="Fondo párrafo">
+                <PropRow label="Fondo del párrafo">
                   <ColorField
                     value={activeTextFormat.paragraphBgColor || 'transparent'}
                     onChange={(hex) => {
