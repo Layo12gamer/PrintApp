@@ -798,13 +798,23 @@ export function getHeaderFooterBandRectMm(
   const bottomMm = Math.max(4, page.marginsMm.bottom);
   const heightMm = 9;
   if (band === 'header') {
-    const yMm = Math.min(page.heightMm - bottomMm - heightMm - 2, topMm + 0.5);
+    // Imported DOCX stores header distance from the physical top page edge,
+    // not relative to the body top margin. Respect it to keep the header in
+    // Word's separate header region and prevent overlap with body text.
+    const requestedY = page.headerDistanceMm;
+    const yMm = requestedY !== undefined
+      ? Math.max(0, Math.min(page.heightMm - bottomMm - heightMm - 2, requestedY))
+      : Math.min(page.heightMm - bottomMm - heightMm - 2, topMm + 0.5);
     return { xMm: leftMm, yMm: Math.max(4, yMm), widthMm, heightMm };
   }
-  const yMm = Math.max(topMm + heightMm + 2, page.heightMm - bottomMm - heightMm - 0.5);
+  // Word's footer distance is measured from the physical bottom page edge.
+  const requestedFooterDistance = page.footerDistanceMm;
+  const yMm = requestedFooterDistance !== undefined
+    ? page.heightMm - requestedFooterDistance - heightMm
+    : Math.max(topMm + heightMm + 2, page.heightMm - bottomMm - heightMm - 0.5);
   return {
     xMm: leftMm,
-    yMm: Math.min(page.heightMm - heightMm - 4, yMm),
+    yMm: Math.max(topMm + heightMm + 2, Math.min(page.heightMm - heightMm - 4, yMm)),
     widthMm,
     heightMm,
   };
