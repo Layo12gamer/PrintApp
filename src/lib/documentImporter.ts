@@ -43,6 +43,8 @@ export interface ParsedImportPage {
   elements: PageElement[];
   pendingImages: PendingImportedImage[];
   importNotes: string[];
+  customHeader?: string;
+  customFooter?: string;
 }
 
 export interface ParsedImportDocument {
@@ -619,6 +621,8 @@ async function parseDocxFile(file: File): Promise<ParsedImportDocument> {
       orientation: docPage.orientation,
       paperPreset: docPage.paperPreset,
       marginsMm: docPage.marginsMm,
+      customHeader: docPage.headerText,
+      customFooter: docPage.footerText,
       documentContent: {
         enabled: true,
         html: docPage.html,
@@ -766,6 +770,10 @@ export async function materializeSelectedImportPages(
       heightMm: impPage.heightMm,
       marginsMm: impPage.marginsMm,
       documentContent: impPage.documentContent ?? { enabled: true, html: '<p><br></p>' },
+      uniqueHeader: Boolean(impPage.customHeader),
+      customHeader: impPage.customHeader,
+      uniqueFooter: Boolean(impPage.customFooter),
+      customFooter: impPage.customFooter,
       elements: mappedElements,
       thumbnailDataUrl: impPage.previewDataUrl,
       importNotes: impPage.importNotes.length > 0 ? impPage.importNotes : undefined,
