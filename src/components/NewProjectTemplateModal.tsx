@@ -168,9 +168,18 @@ const LazySheetSlot: React.FC<{
     if (!el || ready) return;
     let rafId = 0;
     let timerId = 0;
+    let idleId: number | undefined;
+    const idleWindow = window as Window & {
+      requestIdleCallback?: (callback: () => void, options?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
     const scheduleMount = () => {
       rafId = requestAnimationFrame(() => {
-        timerId = window.setTimeout(() => setReady(true), 12);
+        if (idleWindow.requestIdleCallback) {
+          idleId = idleWindow.requestIdleCallback(() => setReady(true), { timeout: 700 });
+        } else {
+          timerId = window.setTimeout(() => setReady(true), 60);
+        }
       });
     };
     if (typeof IntersectionObserver === 'undefined') {
@@ -178,6 +187,7 @@ const LazySheetSlot: React.FC<{
       return () => {
         cancelAnimationFrame(rafId);
         clearTimeout(timerId);
+        if (idleId !== undefined) idleWindow.cancelIdleCallback?.(idleId);
       };
     }
     const obs = new IntersectionObserver(
@@ -194,6 +204,7 @@ const LazySheetSlot: React.FC<{
       obs.disconnect();
       cancelAnimationFrame(rafId);
       clearTimeout(timerId);
+      if (idleId !== undefined) idleWindow.cancelIdleCallback?.(idleId);
     };
   }, [ready]);
 
@@ -201,7 +212,7 @@ const LazySheetSlot: React.FC<{
     <div
       ref={slotRef}
       style={{ width: widthPx, height: heightPx }}
-      className="relative pointer-events-none shadow-sm border border-slate-200 dark:border-[#2E2644] bg-white overflow-hidden"
+      className="relative pointer-events-none shadow-sm border border-slate-200 dark:border-[#2E2644] bg-white overflow-hidden" style={{ width: widthPx, height: heightPx, contentVisibility: 'auto', containIntrinsicSize: `${widthPx}px ${heightPx}px` }}
     >
       {ready ? (
         <div className="layco-reveal w-full h-full">{renderSheet()}</div>
