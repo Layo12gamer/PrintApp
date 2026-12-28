@@ -400,6 +400,10 @@ export async function parseDocxToStructuredPages(
   const pages: PageBucket[] = [{ htmlParts: [], floatingImages: [], floatingTextBoxes: [], estimatedHeightMm: 0 }];
   let currentPage = pages[0];
   let unsupportedCount = 0;
+  // Floating objects are staged while a paragraph is parsed, then attached
+  // only after pagination decides which page owns that paragraph.
+  let pendingFloatingImages: PageBucket['floatingImages'] = [];
+  let pendingFloatingTextBoxes: PageTextElement[] = [];
 
   const pushNewPage = () => {
     const next: PageBucket = { htmlParts: [], floatingImages: [], floatingTextBoxes: [], estimatedHeightMm: 0 };
@@ -484,7 +488,7 @@ export async function parseDocxToStructuredPages(
           : baseY + vOffsetMm;
         const centerXMm = Math.max(imgWMm / 2, Math.min(widthMm - imgWMm / 2, alignedX + imgWMm / 2));
         const centerYMm = Math.max(imgHMm / 2, Math.min(heightMm - imgHMm / 2, alignedY + imgHMm / 2));
-        currentPage.floatingImages.push({
+        pendingFloatingImages.push({
           tempAssetId: asset.tempId,
           element: {
             kind: 'image',
@@ -570,7 +574,7 @@ export async function parseDocxToStructuredPages(
         return `<p style="text-align:${['left','center','right','justify'].includes(align) ? align : 'left'};margin:0 0 2mm 0;">${runs || '<br />'}</p>`;
       }).join('');
       if (html.trim()) {
-        currentPage.floatingTextBoxes.push({
+        pendingFloatingTextBoxes.push({
           kind: 'text',
           id: crypto.randomUUID(),
           name: 'Cuadro de texto importado de Word',
@@ -774,6 +778,8 @@ export async function parseDocxToStructuredPages(
   };
 
   for (const child of Array.from(body.children)) {
+    pendingFloatingImages = [];
+    pendingFloatingTextBoxes = [];
     const ln = (child.localName || child.nodeName.split(':').pop() || '').toLowerCase();
     if (ln === 'p') {
       const pRes = renderParagraphElement(child);
@@ -787,6 +793,8 @@ export async function parseDocxToStructuredPages(
         pushNewPage();
       }
       currentPage.htmlParts.push(pRes.html);
+      currentPage.floatingImages.push(...pendingFloatingImages);
+      currentPage.floatingTextBoxes.push(...pendingFloatingTextBoxes);
       currentPage.estimatedHeightMm += pRes.estMm;
       if (pRes.pageBreakAfter) {
         pushNewPage();
@@ -829,6 +837,8 @@ export async function parseDocxToStructuredPages(
         pushNewPage();
       }
       currentPage.htmlParts.push(tableHtml);
+      currentPage.floatingImages.push(...pendingFloatingImages);
+      currentPage.floatingTextBoxes.push(...pendingFloatingTextBoxes);
       currentPage.estimatedHeightMm += estTblMm;
     } else if (ln !== 'sectpr') {
       unsupportedCount++;
