@@ -59,7 +59,15 @@ export const ImageViewerModal: React.FC<ImageViewerModalProps> = ({ element, onC
           </div>
         </header>
         <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_290px]">
-          <main className="min-h-[320px] overflow-auto bg-[#17171d] relative flex items-center justify-center p-8">
+          <main
+            onWheel={(e) => {
+              if (!e.ctrlKey && !e.metaKey) return;
+              e.preventDefault();
+              setZoom((v) => Math.max(0.2, Math.min(5, Number((v + (e.deltaY < 0 ? 0.1 : -0.1)).toFixed(2)))));
+            }}
+            className="min-h-[320px] overflow-auto bg-[#17171d] relative flex items-center justify-center p-8"
+            title="Usa Ctrl + rueda del ratón para ampliar o reducir"
+          >
             {!src ? <div className="text-sm text-zinc-400">Cargando imagen...</div> : (
               <div className="relative flex items-center justify-center min-w-full min-h-full" style={{ perspective: '1100px' }}>
                 <img src={src} alt={element.name} draggable={false} className="max-w-none max-h-none select-none shadow-2xl" style={{
