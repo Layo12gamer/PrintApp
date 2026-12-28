@@ -1948,24 +1948,12 @@ export function drawShapePathOnCtx(
     }
     case 'arrow': {
       const pts = buildArrowPoints(wPx, hPx);
-      ctx.beginPath();
-      pts.forEach((p, idx) =>
-        idx === 0
-          ? ctx.moveTo(centerXPx + p.x, centerYPx + p.y)
-          : ctx.lineTo(centerXPx + p.x, centerYPx + p.y)
-      );
-      ctx.closePath();
+      drawRoundedPolygonPath(ctx, pts.map((p) => ({ x: centerXPx + p.x, y: centerYPx + p.y })), (el.cornerRadiusMm ?? 0) * pxPerMm);
       break;
     }
     case 'polygon': {
       const pts = buildPolygonPoints(6, wPx / 2, hPx / 2);
-      ctx.beginPath();
-      pts.forEach((p, idx) =>
-        idx === 0
-          ? ctx.moveTo(centerXPx + p.x, centerYPx + p.y)
-          : ctx.lineTo(centerXPx + p.x, centerYPx + p.y)
-      );
-      ctx.closePath();
+      drawRoundedPolygonPath(ctx, pts.map((p) => ({ x: centerXPx + p.x, y: centerYPx + p.y })), (el.cornerRadiusMm ?? 0) * pxPerMm);
       break;
     }
     case 'flow-process':
@@ -2069,25 +2057,16 @@ export function drawShapePathOnCtx(
       break;
     }
     case 'shield': {
-      ctx.beginPath();
-      ctx.moveTo(centerXPx, y);
-      ctx.lineTo(x + wPx, y + hPx * 0.16);
-      ctx.lineTo(x + wPx, y + hPx * 0.52);
-      ctx.quadraticCurveTo(x + wPx, y + hPx * 0.84, centerXPx, y + hPx);
-      ctx.quadraticCurveTo(x, y + hPx * 0.84, x, y + hPx * 0.52);
-      ctx.lineTo(x, y + hPx * 0.16);
-      ctx.closePath();
+      drawRoundedPolygonPath(ctx, [
+        { x: centerXPx, y }, { x: x + wPx, y: y + hPx * 0.16 },
+        { x: x + wPx, y: y + hPx * 0.52 }, { x: centerXPx, y: y + hPx },
+        { x, y: y + hPx * 0.52 }, { x, y: y + hPx * 0.16 },
+      ], (el.cornerRadiusMm ?? 0) * pxPerMm);
       break;
     }
     case 'seal': {
       const pts = buildStarPoints(12, Math.min(wPx, hPx) / 2, Math.min(wPx, hPx) * 0.41);
-      ctx.beginPath();
-      pts.forEach((p, idx) =>
-        idx === 0
-          ? ctx.moveTo(centerXPx + p.x, centerYPx + p.y)
-          : ctx.lineTo(centerXPx + p.x, centerYPx + p.y)
-      );
-      ctx.closePath();
+      drawRoundedPolygonPath(ctx, pts.map((p) => ({ x: centerXPx + p.x, y: centerYPx + p.y })), (el.cornerRadiusMm ?? 0) * pxPerMm);
       break;
     }
     case 'ribbon': {
