@@ -4950,7 +4950,7 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
                               </div>
                             )}
 
-                            {/* Corner Rounding Dark Bar Handle for selected shapes */}
+                            {/* Universal corner-radius handle for selected images and non-line shapes */}
                             {selectedElementIds.length === 1 &&
                               drawingTool === 'select' &&
                               !croppingElementId &&
@@ -4958,30 +4958,17 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
                                 const selEl = page.elements.find(
                                   (el) => el.id === selectedElementIds[0]
                                 );
+                                const isRoundableElement =
+                                  Boolean(selEl && (isImageElement(selEl) ||
+                                    (isShapeElement(selEl) && !isLineLikeShape(selEl.shapeType))));
                                 if (
                                   !selEl ||
-                                  !isShapeElement(selEl) ||
+                                  !isRoundableElement ||
                                   selEl.anchoring?.lockPosition ||
                                   selEl.anchoring?.lockSize
                                 ) {
                                   return null;
                                 }
-                                const roundable = new Set<ShapeKind>([
-                                  'rect',
-                                  'rounded-rect',
-                                  'square',
-                                  'card-frame',
-                                  'callout-pill',
-                                  'marco-clasico',
-                                  'marco-doble',
-                                  'marco-punteado',
-                                  'marco-moderno',
-                                  'borde-esquinas-doble',
-                                  'borde-editorial',
-                                  'cuadro-rect',
-                                  'cuadro-redondeado',
-                                ]);
-                                if (!roundable.has(selEl.shapeType)) return null;
                                 const scale = SCENE_PX_PER_MM * zoom;
                                 const leftPx = (selEl.centerXMm - selEl.widthMm / 2) * scale;
                                 const topPx = (selEl.centerYMm - selEl.heightMm / 2) * scale;
@@ -4998,12 +4985,8 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
                                 return (
                                   <div
                                     data-no-context-menu="true"
-                                    style={{
-                                      left: trackLeft,
-                                      top: trackTop,
-                                      width: trackW,
-                                    }}
-                                    title="Arrastra de lado a lado para redondear esquinas"
+                                    style={{ left: trackLeft, top: trackTop, width: trackW }}
+                                    title="Arrastra para redondear las esquinas de la imagen o forma"
                                     onMouseDown={(e) => {
                                       e.preventDefault();
                                       e.stopPropagation();
@@ -5021,7 +5004,8 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
                                         setCornerDragInfo({ elementId: selEl.id, radiusMm: nextR });
                                         onUpdateElements(
                                           pageRef.current.elements.map((item) =>
-                                            item.id === selEl.id && isShapeElement(item)
+                                            item.id === selEl.id &&
+                                            (isShapeElement(item) || isImageElement(item))
                                               ? {
                                                   ...item,
                                                   cornerRadiusMm: nextR,
