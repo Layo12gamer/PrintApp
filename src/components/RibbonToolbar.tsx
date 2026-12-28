@@ -536,6 +536,48 @@ export const RibbonToolbar: React.FC<RibbonToolbarProps> = ({
               </div>
             </RibbonGroup>
 
+            <RibbonGroup label="Formato avanzado">
+              <RibbonTileButton
+                icon={<span className="text-sm font-bold leading-none">x²</span>}
+                label="Superíndice"
+                active={activeTextFormat.superscript}
+                disabled={!isEditingRichText}
+                title="Aplicar superíndice al texto seleccionado"
+                onClick={() => onRichTextCommand((api) => api.toggleSuperscript())}
+              />
+              <RibbonTileButton
+                icon={<span className="text-sm font-bold leading-none">x₂</span>}
+                label="Subíndice"
+                active={activeTextFormat.subscript}
+                disabled={!isEditingRichText}
+                title="Aplicar subíndice al texto seleccionado"
+                onClick={() => onRichTextCommand((api) => api.toggleSubscript())}
+              />
+              <RibbonTileButton
+                icon={<Ban className="w-4 h-4" />}
+                label="Quitar formato"
+                disabled={!isEditingRichText}
+                title="Quitar formato directo y volver al estilo base"
+                onClick={() => onRichTextCommand((api) => api.clearFormatting())}
+              />
+              <div className="flex flex-col gap-0.5 px-1">
+                <button
+                  type="button"
+                  disabled={!isEditingRichText}
+                  title="Reducir tamaño de fuente"
+                  onClick={() => onRichTextCommand((api) => api.setFontSizePt(Math.max(6, activeTextFormat.fontSizePt - 1)))}
+                  className="h-5 w-7 rounded text-[10px] font-bold text-slate-600 hover:bg-slate-100 disabled:opacity-40"
+                >A−</button>
+                <button
+                  type="button"
+                  disabled={!isEditingRichText}
+                  title="Aumentar tamaño de fuente"
+                  onClick={() => onRichTextCommand((api) => api.setFontSizePt(Math.min(144, activeTextFormat.fontSizePt + 1)))}
+                  className="h-5 w-7 rounded text-[10px] font-bold text-slate-600 hover:bg-slate-100 disabled:opacity-40"
+                >A+</button>
+              </div>
+            </RibbonGroup>
+
             <RibbonGroup label="Gramática">
               <RibbonTileButton
                 icon={<SpellCheck className="w-4 h-4" />}
