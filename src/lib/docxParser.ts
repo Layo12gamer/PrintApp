@@ -281,6 +281,7 @@ export async function parseDocxToStructuredPages(
   let widthMm = 210;
   let heightMm = 297;
   let marginsMm: MarginsMm = { top: 20, right: 20, bottom: 20, left: 20 };
+  const pgMar = sectPr ? getChildByLocalName(sectPr, 'pgMar') : undefined;
 
   if (sectPr) {
     const pgSz = getChildByLocalName(sectPr, 'pgSz');
@@ -290,7 +291,6 @@ export async function parseDocxToStructuredPages(
       if (Number.isFinite(wTw) && wTw > 500) widthMm = Number(twipsToMm(wTw).toFixed(1));
       if (Number.isFinite(hTw) && hTw > 500) heightMm = Number(twipsToMm(hTw).toFixed(1));
     }
-    const pgMar = getChildByLocalName(sectPr, 'pgMar');
     if (pgMar) {
       const readMar = (attr: string, fallback: number) => {
         const raw = parseInt(
