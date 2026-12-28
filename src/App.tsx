@@ -1531,14 +1531,14 @@ export default function App() {
   const handleImportCuadroImageFile = useCallback(
     async (shapeId: string, file: File) => {
       if (!activePage) return;
-      const { imported, errors } = await importImageFiles([file], { scope: 'document', projectId: currentProject.id });
+      const { imported, errors } = await importImageFiles([file], { scope: 'document', projectId: currentProject?.id });
       if (errors.length > 0) setErrorBanner(errors.join(' '));
       if (imported.length === 0) return;
       const refreshed = await listImageAssets();
       setAssets(refreshed);
       assignAssetToCuadro(activePage.id, shapeId, imported[0].id);
     },
-    [activePage, assignAssetToCuadro]
+    [activePage, currentProject?.id, assignAssetToCuadro]
   );
 
   // Unified Import: Word (.docx), PDF (with OCR fallback), TXT or Image files
