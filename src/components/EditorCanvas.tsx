@@ -3825,7 +3825,7 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
                                         height: `${(rect.heightMm / page.heightMm) * 100}%`,
                                         color: style.color || '#000000',
                                         fontFamily: style.fontFamily || 'Arial, Helvetica, sans-serif',
-                                        fontWeight: style.bold ? 700 : 500,
+                                        fontWeight: style.bold ? 700 : 400,
                                         fontStyle: style.italic ? 'italic' : 'normal',
                                         fontSize: `${Math.max(4, (style.fontSizePt ?? 9) * ((SCENE_PX_PER_MM * 25.4 * zoom) / 72))}px`,
                                         backgroundColor: hasFill ? style.fillColor : 'transparent',
