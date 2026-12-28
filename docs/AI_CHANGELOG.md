@@ -566,3 +566,12 @@ This is a shared, append-only handoff log for assistants and maintainers. Newest
 - **Files added:** `AI_HANDOFF.md`, `docs/PROJECT_CONTEXT.md`, `docs/AI_CHANGELOG.md`.
 - **Tests:** Documentation-only changes; no application build or runtime test was run as part of this entry.
 - **Next actions:** Reinspect repository state, implement/test desktop packaging, add Windows installer and GitHub Releases automation, and verify a real update cycle before advertising automatic updates.
+
+## 2026-12-27 — Native print and release hardening
+
+- Corrected the native print quality mapping to match the Print Center labels: Draft 150 DPI, Standard 200 DPI, and High 300 DPI (using the closest resolution exposed by the printer driver).
+- Print jobs are now persisted only after the PDF has been saved or the print request has been successfully dispatched. A failed native print no longer leaves a misleading "Enviado" record in the queue.
+- Windows release workflows no longer cancel an active release when another push arrives.
+- The release job ignores the workflow's own bot-generated version-bump commit, preventing a second release run for the same change.
+- Release publication now verifies the installer executable, update metadata (latest.yml), and installer blockmap individually before creating a GitHub Release.
+- The Windows physical printer output (including Epson color/brightness) still requires a real-device test; CI validates compilation and packaging, not the paper result.

@@ -117,10 +117,12 @@ internal static class Program
 
         // Prefer a real DPI value reported by the driver. If the driver only exposes
         // named quality modes, use an exact mode match; otherwise keep its default.
+        // Keep the selected quality aligned with the Print Center labels:
+        // Draft = 150 DPI, Standard = 200 DPI, High = 300 DPI.
         var targetDpi = request.Quality switch {
             "draft" => 150,
-            "normal" => 300,
-            _ => 600
+            "normal" => 200,
+            _ => 300
         };
         var availableResolutions = printerSettings.PrinterResolutions.Cast<PrinterResolution>().ToArray();
         var numericResolution = availableResolutions
