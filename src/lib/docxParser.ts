@@ -307,7 +307,8 @@ export async function parseDocxToStructuredPages(
   // Resolve the section's linked Word header/footer parts. Word stores these
   // outside document.xml and links them through section relationship IDs.
   const readSectionBand = async (kind: 'header' | 'footer'): Promise<string> => {
-    const refEl = getAllDescendants(sectPr || body, kind).find((el) =>
+    const referenceTag = kind === 'header' ? 'headerReference' : 'footerReference';
+    const refEl = getAllDescendants(sectPr || body, referenceTag).find((el) =>
       (el.getAttribute('w:type') || el.getAttribute('type') || 'default') === 'default'
     );
     const relId = refEl?.getAttribute('r:id') || refEl?.getAttribute('id') || '';
@@ -321,11 +322,9 @@ export async function parseDocxToStructuredPages(
       const bandXml = parser.parseFromString(await part.async('text'), 'application/xml');
       return getAllDescendants(bandXml.documentElement, 'p').map((paragraph) => {
         const text = getAllDescendants(paragraph, 't').map((node) => node.textContent || '').join('');
-        const hasPageField = getAllDescendants(paragraph, 'instrText')
-          .some((node) => /\bPAGE\b/i.test(node.textContent || ''));
-        const hasTotalField = getAllDescendants(paragraph, 'instrText')
-          .some((node) => /\bNUMPAGES\b/i.test(node.textContent || ''));
-        return [text, hasPageField ? '{PAGE}' : '', hasTotalField ? '{NUMPAGES}' : ''].filter(Boolean).join(' ');
+        // Word stores the displayed result of PAGE/NUMPAGES fields in w:t
+        // alongside their instruction nodes; preserve the cached visible text.
+        return text;
       }).filter(Boolean).join(' · ');
     } catch {
       return '';
