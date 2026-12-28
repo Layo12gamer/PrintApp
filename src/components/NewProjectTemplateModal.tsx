@@ -211,8 +211,13 @@ const LazySheetSlot: React.FC<{
   return (
     <div
       ref={slotRef}
-      style={{ width: widthPx, height: heightPx }}
-      className="relative pointer-events-none shadow-sm border border-slate-200 dark:border-[#2E2644] bg-white overflow-hidden" style={{ width: widthPx, height: heightPx, contentVisibility: 'auto', containIntrinsicSize: `${widthPx}px ${heightPx}px` }}
+      style={{
+        width: widthPx,
+        height: heightPx,
+        contentVisibility: 'auto',
+        containIntrinsicSize: `${widthPx}px ${heightPx}px`,
+      }}
+      className="relative pointer-events-none shadow-sm border border-slate-200 dark:border-[#2E2644] bg-white overflow-hidden"
     >
       {ready ? (
         <div className="layco-reveal w-full h-full">{renderSheet()}</div>
