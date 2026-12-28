@@ -1,3 +1,12 @@
+## 2026-12-28 — DOCX layout, header/footer fidelity, and editor responsiveness
+
+- **Word header/footer positioning:** Added page-edge distance metadata to pages and parse Word section header/footer offsets. Header and footer bands now render independently of the body margins; the footer stays in the bottom margin band.
+- **Header/footer typography:** DOCX import now reads alignment, font family, font size, color, bold, and italic from the first header/footer run and carries those styles into the page model instead of forcing generic Arial styling.
+- **Body margins:** Keeps the DOCX page's own top/right/bottom/left margins as the body text bounds; the header/footer are no longer placed at the body text's top margin.
+- **Typing performance:** Coalesces HTML serialization/state updates and wrap recalculation to animation frames instead of doing full-document work for every keystroke. Pending edits are flushed synchronously on blur to avoid losing the last input.
+- **Editing viewport:** Constrains the contenteditable area to the printable page height and enables internal scrolling while editing, so the caret remains visible and long content does not disappear below the clipped page.
+- **Validation:** TypeScript, production web build, Windows installer build, and manual DOCX comparisons are required before merge. Check headers/footers with custom fonts, margins, page numbering, and long paragraphs.
+
 ## 2026-12-27 — Print App v9.0.7: PDF transparency fix and advanced Word formatting
 
 - **PDF export/printing:** Before embedding the document-body raster, inspect its alpha channel and omit it when every pixel is fully transparent. This avoids unnecessary full-page PNG soft masks that can be mishandled by some Windows printer drivers. If pixel inspection is blocked (for example, by a cross-origin image), preserve the raster and log a warning rather than silently losing content.
