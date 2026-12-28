@@ -496,6 +496,7 @@ export default function App() {
     html: string;
   }>({ text: '', html: '' });
   const [aiModifierTarget, setAiModifierTarget] = useState<PageImageElement | null>(null);
+  const [aiModifierInitialPrompt, setAiModifierInitialPrompt] = useState('');
   const [activeCommentId, setActiveCommentId] = useState<string | null>(null);
   const [commentBusyId, setCommentBusyId] = useState<string | null>(null);
   const [proactivePrompt, setProactivePrompt] = useState<string | null>(null);
@@ -5332,6 +5333,7 @@ export default function App() {
         break;
       case 'modifyImageAi':
         if (targetImageEl) {
+          setAiModifierInitialPrompt('');
           const perms = { ...DEFAULT_AI_PERMISSIONS, ...(settings.aiPermissions || {}) };
           if (!perms.allowImageModify) {
             showToast('Activa "Modificar imágenes con IA" en Configuración → Asistente IA.');
@@ -10229,6 +10231,7 @@ export default function App() {
             setSettingsInitialTab('ia');
             setView('settings');
           } else {
+            setAiModifierInitialPrompt('Elimina el fondo por completo y conserva únicamente el sujeto principal. Mantén sus bordes limpios, cabello y detalles finos, sin cambiar su forma, colores ni proporciones. Devuelve el sujeto con fondo transparente.');
             setAiModifierTarget(element);
           }
         }}
@@ -10239,7 +10242,11 @@ export default function App() {
         open={Boolean(aiModifierTarget)}
         element={aiModifierTarget}
         accentColor={settings.accentColor}
-        onClose={() => setAiModifierTarget(null)}
+        initialPrompt={aiModifierInitialPrompt}
+        onClose={() => {
+          setAiModifierTarget(null);
+          setAiModifierInitialPrompt('');
+        }}
         onApplyModified={handleApplyAiModifiedImage}
       />
 
