@@ -1167,7 +1167,7 @@ export type PageNumberPosition =
   | 'footer-center'
   | 'footer-right';
 
-export export interface HeaderFooterBandConfig {
+export interface HeaderFooterBandConfig {
   enabled: boolean;
   text: string;
   align?: 'left' | 'center' | 'right';
