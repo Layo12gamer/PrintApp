@@ -1058,6 +1058,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
                     >
                       Mover con texto
                     </button>
+                    </div>
                   </div>
                 </div>
 
