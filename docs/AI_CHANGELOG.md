@@ -1,3 +1,10 @@
+## 2026-12-27 — Print App v9.0.7: PDF transparency fix and advanced Word formatting
+
+- **PDF export/printing:** Before embedding the document-body raster, inspect its alpha channel and omit it when every pixel is fully transparent. This avoids unnecessary full-page PNG soft masks that can be mishandled by some Windows printer drivers. If pixel inspection is blocked (for example, by a cross-origin image), preserve the raster and log a warning rather than silently losing content.
+- **Word-style editing:** Added direct ribbon controls for superscript, subscript, clear formatting, and one-point font-size increase/decrease (bounded to 6–144 pt). Controls are disabled unless rich-text editing is active and reflect superscript/subscript selection state.
+- **Compatibility:** Uses existing rich-text commands and document HTML; no new serialized document fields or migration required.
+- **Validation:** TypeScript and production build CI must pass. Verify superscript/subscript persistence, selection behavior, clear formatting, and PDF export with empty and non-empty document body layers.
+
 ## 2026-12-27 — Image layout visual picker and rounded vector shapes
 
 - **Image text wrapping:** Replaced the dense text-only wrap-mode grid in the image context menu with six visual layout tiles: inline, square, tight, top/bottom, behind text, and in front of text. Added explicit visual selection state and grouped anchor-position controls.
