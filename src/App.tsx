@@ -1613,16 +1613,18 @@ export default function App() {
           setErrorBanner(null);
           setDashboardImportingName(docFile.name);
           const parsed = await parseDocumentForImport(docFile);
+          const importedProjectId = crypto.randomUUID();
           const createdPages = await materializeSelectedImportPages(
             parsed,
-            parsed.pages.map((p) => p.pageNumber)
+            parsed.pages.map((p) => p.pageNumber),
+            importedProjectId
           );
           if (createdPages.length === 0) {
             throw new Error('No se detectaron páginas utilizables en el documento.');
           }
           const now = Date.now();
           const newProj: PrintProject = {
-            id: crypto.randomUUID(),
+            id: importedProjectId,
             name: docFile.name.replace(/\.[^/.]+$/, '') || 'Documento importado',
             unit: settings.defaultUnit,
             pages: createdPages,
@@ -1694,7 +1696,8 @@ export default function App() {
       setImportLoading(true);
       const createdPages = await materializeSelectedImportPages(
         parsedImportDoc,
-        selectedPageNumbers
+        selectedPageNumbers,
+        currentProject.id
       );
       if (createdPages.length === 0) {
         setImportLoading(false);
