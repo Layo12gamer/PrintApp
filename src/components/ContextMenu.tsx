@@ -260,12 +260,12 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
     };
     const handleWindowChange = () => onClose();
 
-    window.addEventListener('mousedown', handleOutside, true);
+    window.addEventListener('pointerdown', handleOutside, true);
     window.addEventListener('keydown', handleEsc, true);
     window.addEventListener('blur', handleWindowChange);
     window.addEventListener('resize', handleWindowChange);
     return () => {
-      window.removeEventListener('mousedown', handleOutside, true);
+      window.removeEventListener('pointerdown', handleOutside, true);
       window.removeEventListener('keydown', handleEsc, true);
       window.removeEventListener('blur', handleWindowChange);
       window.removeEventListener('resize', handleWindowChange);
