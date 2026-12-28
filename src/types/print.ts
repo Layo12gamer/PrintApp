@@ -1232,6 +1232,9 @@ export interface PageDocument {
   widthMm: number;
   heightMm: number;
   marginsMm: MarginsMm;
+  /** Imported Word header/footer offsets measured from the physical page edges. */
+  headerDistanceMm?: number;
+  footerDistanceMm?: number;
   spacingMm: number;
   elements: PageElement[];
   documentContent?: PageDocumentBody;
