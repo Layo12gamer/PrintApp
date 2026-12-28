@@ -809,7 +809,8 @@ export function getHeaderFooterBandRectMm(
   const yMm = page.heightMm - distance - heightMm;
   return {
     xMm: leftMm,
-    yMm: Math.max(topMm + 2, Math.min(page.heightMm - bottomMm - 2, yMm)),
+    // Footer belongs in the bottom margin band, not inside the body text area.
+    yMm: Math.max(2, Math.min(page.heightMm - heightMm - 2, yMm)),
     widthMm,
     heightMm,
   };
