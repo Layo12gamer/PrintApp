@@ -158,7 +158,8 @@ export type ContextMenuAction =
   | 'editCardSingle'
   | 'editCardAll'
   | 'leaveComment'
-  | 'modifyImageAi';
+  | 'modifyImageAi'
+  | 'viewImage';
 
 export interface ContextMenuState {
   x: number;
@@ -941,6 +942,16 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
 
             {isImageElement(activeSubject) && (
               <>
+                <button
+                  type="button"
+                  className={itemCls}
+                  onClick={() => onAction('viewImage')}
+                >
+                  <span className={labelLeftCls}>
+                    <Maximize2 className="w-3.5 h-3.5 layco-accent-text" />
+                    <span className="font-semibold">Vista previa y herramientas...</span>
+                  </span>
+                </button>
                 <button
                   type="button"
                   className={itemCls}
